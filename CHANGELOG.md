@@ -1,5 +1,11 @@
 # Changelog — OpenSees Studio
 
+## 1.2.2 — 2026-12-01
+- Smooth animation: playback and video export now interpolate the displacements between stored steps (60 fps).
+- Export Animation dialog: video duration, frame rate (30/60), hold last frame; hint to raise Stored steps for time histories.
+- Step bar: playback duration selector (4/8/15/30 s).
+- UI: remaining Indonesian labels translated (Analysis Options, Create Report, toasts).
+
 ## Validation — 2026-12-01
 - app/contoh/Noh2017_Exp1_FBN_bare.oss.json and Noh2017_Exp2_M1_bare.oss.json: bare RC frames of Mohammad Noh et al. (2017), Model 1 (fiber, forceBeamColumn 5 IP, Concrete01 K = 1.3, Steel02). Generator: test/val_noh2017.js.
 - New CI workflow "Validation (real OpenSees)" runs them with OpenSeesPy 3.8 and prints the curves (tools/print_curves.py).

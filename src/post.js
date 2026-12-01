@@ -60,17 +60,20 @@
     stepsOf(r) { return (r && r.snaps) ? r.snaps.length : 0; },
     data() {
       const st = this.st, r = this.cur(); if (!r) return null;
-      const key = `${st.src}|${st.key}|${st.side}|${st.step}|${st.mode}|${st.modeNo}`; if (this.cache.key === key) return this.cache.d;
+      const key = `${st.src}|${st.key}|${st.side}|${st.step}|${st.tw || 0}|${st.mode}|${st.modeNo}`; if (this.cache.key === key) return this.cache.d;
       const d = { disp: new Map(), shell: new Map(), fib: new Map(), forces: null, label: '' };
       if (st.mode === 'mode' && r.modes) { const md = r.modes[st.modeNo - 1]; if (md) Object.entries(md.shape).forEach(([t, v]) => d.disp.set(+t, v)); d.label = md ? `Mode ${md.mode} · T = ${md.T.toFixed(4)} s` : ''; }
       else if (st.step >= 0 && r.snaps && r.snaps[st.step]) {
-        const sn = r.snaps[st.step], O = this.ord;
-        O.nodes.forEach((t, i) => d.disp.set(t, [sn.disp[3 * i], sn.disp[3 * i + 1], sn.disp[3 * i + 2]]));
+        // smooth playback / video: st.tw (0..1) blends the displacements towards the next stored step;
+        // the other quantities (forces, hinges, fibers, cracks) are taken from the nearest stored step
+        const O = this.ord, tw = st.tw > 0 && r.snaps[st.step + 1] ? st.tw : 0, s0 = r.snaps[st.step], s1 = tw ? r.snaps[st.step + 1] : s0;
+        const sn = tw >= 0.5 ? s1 : s0, lerp = (a, b) => a + (b - a) * tw;
+        O.nodes.forEach((t, i) => d.disp.set(t, [lerp(s0.disp[3 * i], s1.disp[3 * i]), lerp(s0.disp[3 * i + 1], s1.disp[3 * i + 1]), lerp(s0.disp[3 * i + 2], s1.disp[3 * i + 2])]));
         const sw = O.shells.length ? Math.round(sn.shell.length / O.shells.length) : 10;
         O.shells.forEach((t, i) => { const a = sn.shell.slice(sw * i, sw * i + sw); d.shell.set(t, { N: a.slice(0, 3), M: a.slice(3, 6), ep: [a[6], a[7]], th: [a[8], a[9]], es: sw > 10 ? a[10] : null }); });
         d.hp = sn.hp || null; d.inf = sn.inf || null; d.mv = sn.mv || null;
         O.fibers.forEach(t => { const o = this.fibOff.get(t), n = 6 * (this.fnp[t] || 5); d.fib.set(t, sn.fib.slice(o, o + n)); });
-        d.label = `Step ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`;
+        d.label = `Step ${tw ? Math.round(lerp(s0.step, s1.step)) : sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(tw ? lerp(s0.x, s1.x) : sn.x)}`;
       } else {
         const side = st.side === 'env' ? 'max' : st.side;
         const pick = (o) => o ? (o[side] || o.max) : null;
@@ -427,12 +430,18 @@
     stepBar() {
       let sb = $('#stepbar'); if (sb) sb.remove(); const r = this.cur(); const n = this.stepsOf(r); if (!n) return;
       const st = this.st;
-      const sl = h('input', { type: 'range', min: 0, max: n, step: 1, value: st.step < 0 ? n : st.step, style: { flex: '1' }, oninput: e => { const k = +e.target.value; st.step = k >= n ? -1 : k; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); } });
+      const sl = h('input', { type: 'range', min: 0, max: n, step: 1, value: st.step < 0 ? n : st.step, style: { flex: '1' }, oninput: e => { const k = +e.target.value; st.step = k >= n ? -1 : k; st.tw = 0; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); } });
       const lab = h('span', { id: 'steplab', style: { minWidth: '210px', fontSize: '12px' } });
-      const go = (k) => { st.step = k >= n || k < 0 ? -1 : k; sl.value = st.step < 0 ? n : st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); };
-      const play = h('button', { class: 'btn', onclick: () => { st.play = !st.play; play.textContent = st.play ? '❚❚' : '▶'; if (st.play) { if (st.step < 0) go(0); const tick = () => { if (!st.play) return; const k = st.step < 0 ? 0 : st.step + 1; if (k >= n) { st.play = false; play.textContent = '▶'; go(-1); return; } go(k); setTimeout(tick, 350); }; setTimeout(tick, 350); } } }, '▶');
+      const go = (k) => { st.step = k >= n || k < 0 ? -1 : k; st.tw = 0; sl.value = st.step < 0 ? n : st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); };
+      const play = h('button', { class: 'btn', onclick: () => { st.play = !st.play; play.textContent = st.play ? '❚❚' : '▶'; if (st.play) { // smooth: interpolated frames at the display rate, total duration = st.playSec (s)
+          if (st.step < 0) go(0); const p0 = st.step, t0 = performance.now(), dur = 1000 * (st.playSec || 8);
+          const tick = (now) => { if (!st.play) { st.tw = 0; this.cache = {}; A().viewer.dirty = true; return; }
+            const p = p0 + (now - t0) / dur * (n - 1);
+            if (p >= n - 1) { st.play = false; play.textContent = '▶'; go(-1); return; }
+            st.step = Math.floor(p); st.tw = p - st.step; sl.value = st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); requestAnimationFrame(tick); };
+          requestAnimationFrame(tick); } } }, '▶');
       sb = h('div', { id: 'stepbar', style: { position: 'absolute', left: '10px', right: '10px', bottom: '8px', display: 'flex', gap: '6px', alignItems: 'center', background: 'rgba(255,255,255,0.94)', border: '1px solid #9aa7b8', borderRadius: '6px', padding: '4px 8px', zIndex: 5 } },
-        h('b', { style: { fontSize: '12px' } }, 'Step'), h('button', { class: 'btn', onclick: () => go(0) }, '⏮'), h('button', { class: 'btn', onclick: () => go(Math.max(0, (st.step < 0 ? n : st.step) - 1)) }, '◀'), play, h('button', { class: 'btn', onclick: () => go((st.step < 0 ? n : st.step) + 1) }, '▶▏'), sl, lab);
+        h('b', { style: { fontSize: '12px' } }, 'Step'), h('button', { class: 'btn', onclick: () => go(0) }, '⏮'), h('button', { class: 'btn', onclick: () => go(Math.max(0, (st.step < 0 ? n : st.step) - 1)) }, '◀'), play, h('select', { title: 'Playback duration (smooth, interpolated)', style: { fontSize: '11px' }, onchange: e => { st.playSec = +e.target.value; } }, ...[4, 8, 15, 30].map(v => h('option', { value: v, selected: (st.playSec || 8) === v }, v + ' s'))), h('button', { class: 'btn', onclick: () => go((st.step < 0 ? n : st.step) + 1) }, '▶▏'), sl, lab);
       $('#vpwrap').append(sb); this.syncStepBar();
     },
     syncStepBar() { const lab = $('#steplab'); if (!lab) return; const r = this.cur(), n = this.stepsOf(r), st = this.st; if (st.step < 0) lab.textContent = `Final (${n} stored steps)`; else { const sn = r.snaps[st.step]; lab.textContent = `${st.step + 1}/${n} · step ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`; } },

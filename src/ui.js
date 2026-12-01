@@ -482,7 +482,7 @@
     pickFile(accept, cb) { const i = h('input', { type: 'file', accept, style: { display: 'none' }, onchange: () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(r.result, f.name); r.readAsText(f); i.remove(); } }); document.body.append(i); i.click(); },
     openFile() {
       this.pickFile('.json', (txt) => {
-        try { const o = JSON.parse(txt); if (o.format === 'opensees-studio-results') return this.loadResults(o); this.snapshot(); this.M = OS.migrate(o); this.sel.clear(); this.R = null; this.refreshAll(); this.viewer.fit(); this.toast('Model dibuka'); }
+        try { const o = JSON.parse(txt); if (o.format === 'opensees-studio-results') return this.loadResults(o); this.snapshot(); this.M = OS.migrate(o); this.sel.clear(); this.R = null; this.refreshAll(); this.viewer.fit(); this.toast('Model opened'); }
         catch (e) { OS.say('Invalid file: ' + e.message); }
       });
     },
