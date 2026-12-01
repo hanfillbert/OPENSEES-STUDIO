@@ -1,0 +1,35 @@
+# Runs the validation models with the REAL OpenSeesPy and uploads the results (base shear vs top displacement).
+name: Validation (real OpenSees)
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'test/val_*.js', '.github/workflows/validate.yml']
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: pip install "openseespy>=3.8.0.0"
+      - name: Generate the models and their OpenSees scripts
+        run: node test/val_noh2017.js
+      - name: Run with OpenSees
+        working-directory: test
+        shell: pwsh
+        run: |
+          foreach ($k in 'exp1','exp2') {
+            python -u "${k}_val.py" "--out=${k}_res.json" | Select-String -NotMatch '^@@P'
+            if (-not (Test-Path "${k}_res.json")) { throw "$k produced no results" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validation-results
+          path: |
+            test/*_res.json
+            app/contoh/Noh2017_*.oss.json
