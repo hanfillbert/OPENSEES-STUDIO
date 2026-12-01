@@ -1,5 +1,8 @@
 # Changelog — OpenSees Studio
 
+## 1.2.3 — 2026-12-01
+- **Bug fix (plastic hinges, fiber elements):** hinges were flagged "B" when OpenSees 'plasticDeformation' exceeded 2e-4 rad. For RC that quantity also contains concrete cracking, so cracked but elastic members (e.g. lightly loaded top-storey columns) showed false hinges. B now requires steel yield (|eps_s| >= fy/Es) in the end integration section; theta_p for IO/LS/CP is counted from that moment. Verified with real OpenSees: shear-wall exercise (drift 0.14%) now shows 0 hinges; portal Exp 1 first yield at 3.5 mm top displacement.
+
 ## 1.2.2 — 2026-12-01
 - Smooth animation: playback and video export now interpolate the displacements between stored steps (60 fps).
 - Export Animation dialog: video duration, frame rate (30/60), hold last frame; hint to raise Stored steps for time histories.
