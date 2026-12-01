@@ -38,6 +38,9 @@
     hole: '<rect x="2" y="2" width="16" height="16"/><rect x="7" y="7" width="6" height="6" stroke-dasharray="2 1.5"/>',
     del: '<path d="M4 6h12M8 6V3h4v3M6 6l1 11h6l1-11"/>', sup: '<path d="M10 4v8M4 16l6-4 6 4z"/>', load: '<path d="M10 2v12M6 10l4 4 4-4M3 18h14"/>', ext: '<path d="M3 7l5-4h9v10l-5 4H3zM8 3v10h9M3 7h9v10"/>',
   };
+  ICON.orbit = '<path d="M10 3a7 7 0 1 1-6.3 4"/><path d="M2 3v4h4"/>'; ICON.pan = '<path d="M10 2v16M2 10h16M10 2l-2 2M10 2l2 2M10 18l-2-2M10 18l2-2M2 10l2-2M2 10l2 2M18 10l-2-2M18 10l-2 2"/>';
+  ICON.zoom = '<circle cx="8" cy="8" r="5"/><path d="M12 12l6 6"/>'; ICON.zin = '<circle cx="8" cy="8" r="5"/><path d="M12 12l6 6M6 8h4M8 6v4"/>'; ICON.zout = '<circle cx="8" cy="8" r="5"/><path d="M12 12l6 6M6 8h4"/>';
+  ICON.snap = '<path d="M4 4h4v4H4zM12 12h4v4h-4zM8 6h4M6 8v4"/>';
   ICON.grid = '<path d="M6 2v16M14 2v16M2 6h16M2 14h16"/><circle cx="6" cy="2.5" r="1.6"/><circle cx="14" cy="2.5" r="1.6"/>';
   const ico = (k) => `<svg viewBox="0 0 20 20">${ICON[k]}</svg>`;
 
@@ -86,7 +89,7 @@
       return [
         ['File', [['New Model (Template)…', () => D.newModel(), 'Ctrl+N'], ['Open Model (.json)…', () => this.openFile()], ['Save Model (.json)', () => this.saveFile(), 'Ctrl+S'], '-',
           ['Import ETABS (.e2k) / SAP2000 (.s2k)…', () => OS.Import.dialog()], ['Export Script OpenSeesPy (.py)…', () => (D.exportPy || D.runDialog)()], ['Import Analysis Results (.json)…', () => this.importResults()], '-', ['Example: Building + core wall', () => this.loadExample('core')], ['Example: 3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Example: Base isolation', () => this.loadExample('iso')]]],
-        ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
+        ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Move…', () => OS.Edit.move(), 'Ctrl+M'], ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
         ['Define', [['#Properties'], ['Rebar / Profile / Grade Database…', () => D.database()], ['Material…', () => D.materials()], ['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab/Wall)…', () => D.shellSections()], ['Link / Spring…', () => D.links()], '-', ['#Loads'], ['Functions (Spectrum & Time History)…', () => D.functions()], ['Load Pattern…', () => D.patterns()], ['Load Case…', () => D.cases()], ['Load Combination…', () => D.combos()], ['Mass Source…', () => D.massSource()], '-', ['Floor Diaphragms…', () => D.diaphragms()], ['Stories & Grids…', () => D.storiesGrids()]]],
         ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
         ['Assign', [['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
@@ -125,13 +128,21 @@
         btn('d3', '3D view', () => this.viewer.setView('3D'), 'v3d', '3D'),
         vsel('vsPlan', 'Plan @ story', v => this.viewer.setView('Plan', +v)), btn('up', 'Story above', () => this.stepStory(1), null, 'Up'), btn('dn', 'Story below', () => this.stepStory(-1), null, 'Down'),
         vsel('vsElev', 'Elevation @ grid', v => { const [ax, id] = v.split('|'); const g = this.M.grids[ax].find(x => String(x.id) === id); if (g) this.viewer.setView('Elev', { axis: ax, c: g.c, id: g.id }); }),
+        h('span', { class: 'sep' }),
+        btn('orbit', 'Orbit with the left mouse button (3D)', () => this.setNav('orbit'), 'nav_orbit', 'Orbit'), btn('pan', 'Pan with the left mouse button', () => this.setNav('pan'), 'nav_pan', 'Pan'), btn('zoom', 'Zoom by dragging up/down', () => this.setNav('zoom'), 'nav_zoom', 'Zoom'),
+        btn('zin', 'Zoom in', () => this.viewer.zoomBy(1.25), null, 'In'), btn('zout', 'Zoom out', () => this.viewer.zoomBy(0.8), null, 'Out'),
+        h('label', { class: 'vsel' }, 'View', h('select', { id: 'vsPreset', onchange: e => { if (e.target.value) this.viewer.preset(e.target.value); e.target.value = ''; } }, ...[['', '3D presets…'], ['iso', 'Isometric'], ['top', 'Top (XY)'], ['front', 'Front (XZ)'], ['side', 'Side (YZ)']].map(([v, l]) => h('option', { value: v }, l)))),
+        btn('snap', 'Snap options', (e) => OS.Edit.snapMenu(e.currentTarget), 'tbSnap', 'Snap'),
         btn('fit', 'Zoom to fit', () => this.viewer.fit(), null, 'Fit'), btn('ext', 'Show extruded sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }, null, 'Solid'),
         btn('run', 'Run analysis — F5', () => OS.Dlg.runDialog(), 'tbRun', 'Run'),
       );
       this.updateToolbar();
     },
+    setNav(k) { this.viewer.nav = this.viewer.nav === k ? null : k; if (this.viewer.nav) this.setTool('select'); this.updateToolbar(); this.toast(this.viewer.nav ? `Left mouse: ${this.viewer.nav} (click again or Esc to stop)` : 'Navigation off', 1500); },
     updateToolbar() {
       document.querySelectorAll('#toolbar .tb').forEach(b => b.classList.remove('on'));
+      if (this.viewer && this.viewer.nav) { const nb = $('#nav_' + this.viewer.nav); nb && nb.classList.add('on'); }
+      if (this.viewer && this.viewer.snapOpt && this.viewer.snapOpt.ortho && $('#tbSnap')) $('#tbSnap').classList.add('on');
       const tb = $('#t_' + this.tool); tb && tb.classList.add('on');
       const vt = this.viewer ? this.viewer.view.type : '3D'; const vb = { '3D': '#v3d', Plan: '#vplan', Elev: '#velev' }[vt]; vb && $(vb) && $(vb).classList.add('on');
       const vp = $('#vsPlan'), ve = $('#vsElev'), V_ = this.viewer && this.viewer.view;
@@ -245,7 +256,8 @@
       else if (so.nodes.length === 1 && this.sel.size === 1) P.append(this.nodeProps(so.nodes[0]));
       else if (so.areas.length === 1 && this.sel.size === 1) P.append(this.areaProps(so.areas[0]));
       else {
-        P.append(h('h4', {}, 'Assign to selection'));
+        P.append(OS.Edit.quickAssign());
+        P.append(h('h4', {}, 'More assignments'));
         const b = h('div', { class: 'btns' });
         if (so.frames.length) b.append(h('button', { class: 'btn', onclick: () => D.assignFrameSection() }, 'Frame Section'), h('button', { class: 'btn', onclick: () => D.assignReleases() }, 'Release'), h('button', { class: 'btn', onclick: () => D.assignFrameLoad() }, 'Frame Loads'));
         if (so.areas.length) b.append(h('button', { class: 'btn', onclick: () => D.assignShellSection() }, 'Shell Section'), h('button', { class: 'btn', onclick: () => D.assignAreaLoad() }, 'Area Load'));
@@ -446,9 +458,14 @@
       else if (e.ctrlKey && k === 'y') { e.preventDefault(); this.doRedo(); }
       else if (e.ctrlKey && k === 's') { e.preventDefault(); this.saveFile(); }
       else if (e.ctrlKey && k === 'a') { e.preventDefault(); this.selectAll(); }
+      else if (e.ctrlKey && k === 'c') { e.preventDefault(); OS.Edit.copy(); }
+      else if (e.ctrlKey && k === 'v') { e.preventDefault(); OS.Edit.paste(); }
+      else if (e.ctrlKey && k === 'd') { e.preventDefault(); OS.Edit.replicate(); }
+      else if (e.ctrlKey && k === 'm') { e.preventDefault(); OS.Edit.move(); }
+      else if (k === 'f8') { e.preventDefault(); this.viewer.snapOpt.ortho = !this.viewer.snapOpt.ortho; this.updateToolbar(); this.toast('Ortho ' + (this.viewer.snapOpt.ortho ? 'on' : 'off'), 1200); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); OS.Dlg.newModel(); }
       else if (k === 'enter' && this.viewer.poly && this.drawPts.length >= 3) this.finishPoly();
-      else if (k === 'escape') { if ($('#modal').classList.contains('show')) OS.Dlg.close(); else if (this.tool !== 'select') this.setTool('select'); else { this.sel.clear(); this.refreshSel(); } }
+      else if (k === 'escape') { if (this.viewer.nav) { this.viewer.nav = null; this.updateToolbar(); } else if ($('#modal').classList.contains('show')) OS.Dlg.close(); else if (this.tool !== 'select') this.setTool('select'); else { this.sel.clear(); this.refreshSel(); } }
       else if (k === 'delete') this.deleteSel();
       else if (k === 'f5') { e.preventDefault(); OS.Dlg.runDialog(); }
       else if (k === 'pageup') this.stepStory(1); else if (k === 'pagedown') this.stepStory(-1);

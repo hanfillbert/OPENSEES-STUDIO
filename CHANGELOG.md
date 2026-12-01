@@ -1,0 +1,15 @@
+# Changelog — OpenSees Studio
+
+## 1.2 — 2026-12-01
+- Fixed: File/Edit/… menus were clipped by the title bar.
+- View navigation: Orbit / Pan / Zoom modes for the left mouse button, Zoom in/out, 3D presets (Isometric, Top, Front, Side).
+- Snapping: grid intersections, joints, midpoints, 1/4 · 1/3 points, along grid lines (Plan), Ortho (F8); the snap type and coordinates are shown at the cursor.
+- Editing: Copy (Ctrl+C), Paste with offset/copies or to a story (Ctrl+V), Move (Ctrl+M), linear Replicate (Ctrl+D); loads, releases and supports travel with the objects.
+- Quick assign panel for multi-selections: section, releases, frame type, frame/area loads, supports.
+- CI: GitHub Actions workflow that builds the Windows app (GUI + Python + OpenSeesPy) and the installer, with an OpenSeesPy smoke test.
+
+## 1.1
+- English user interface, drafting-sheet theme (light/dark), docked editors, Pre-processing / Analysis / Post-processing tabs, Plan @ story and Elevation @ grid selectors.
+
+## 1.0 and earlier
+- See the User guide (Help › Quick Guide) for the feature list: materials, fiber/hinge elements, MVLEM walls, isolators, IDA/fragility, ASCE 41 tools, report, ETABS/SAP2000 import, local runner with progress.

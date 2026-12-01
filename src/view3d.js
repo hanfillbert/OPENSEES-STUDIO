@@ -19,6 +19,7 @@
       this.cv = canvas; this.ctx = canvas.getContext('2d'); this.app = app;
       this.cam = { yaw: -0.62, pitch: -0.45, scale: 30, tx: 0, ty: 0, tz: 0, ox: 0, oy: 0 };
       this.view = { type: '3D', story: null, line: null }; // type: 3D|Plan|Elev ; line: {axis:'x'|'y', c, id}
+      this.snapOpt = { grid: true, node: true, mid: true, quarter: false, gridline: false, ortho: false }; this.nav = null;
       this.prims = []; this.dirty = true; this.hover = null; this.snap = null; this.rubber = null; this.box = null;
       this.overlay = null; // post-processing drawing callback
       this.opts = { labels: false, extrude: false, showLoads: null, colorBy: 'kind', supports: true, grid: true, axes: true };
@@ -38,6 +39,11 @@
       const x1 = dx * cy + dy * sy, y1 = -dx * sy + dy * cy;
       const sx = x1, syy = dz * cp - y1 * sp, depth = y1 * cp + dz * sp;
       return [this.W / 2 + c.ox + sx * c.scale, this.H / 2 + c.oy - syy * c.scale, depth];
+    }
+    unproj(X, Y, z) { // screen point → world point on the horizontal plane at elevation z
+      const c = this.cam, cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch); if (Math.abs(sp) < 1e-6) return null;
+      const x1 = (X - this.W / 2 - c.ox) / c.scale, syy = -(Y - this.H / 2 - c.oy) / c.scale, dz = z - c.tz, y1 = (dz * cp - syy) / sp;
+      return [c.tx + x1 * cy - y1 * sy, c.ty + x1 * sy + y1 * cy, z];
     }
     bounds() {
       const M = this.app.M; let pts = M.nodes.map(n => [n.x, n.y, n.z]);
@@ -163,7 +169,9 @@
       if (this.opts.axes) this.drawTriad(ctx);
       // hover + snap + rubber band
       if (this.hover && !this.app.tool.startsWith('draw')) this.drawHover(ctx, this.hover, P);
-      if (this.snap) { const s = this.proj(this.snap.p); ctx.strokeStyle = COL.sel; ctx.lineWidth = 1.5; ctx.strokeRect(s[0] - 6, s[1] - 6, 12, 12); }
+      if (this.snap) { const s = this.proj(this.snap.p); ctx.strokeStyle = COL.sel; ctx.lineWidth = 1.5; ctx.strokeRect(s[0] - 6, s[1] - 6, 12, 12);
+        ctx.font = '11px ' + (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace'); ctx.fillStyle = COL.sel; ctx.textAlign = 'left';
+        ctx.fillText(`${this.snap.kind}  (${this.snap.p.map(v_ => (+v_).toFixed(2)).join(', ')})`, s[0] + 10, s[1] - 8); }
       if (this.poly && this.poly.length) { ctx.strokeStyle = COL.sel; ctx.lineWidth = 1.5; ctx.beginPath(); this.poly.forEach((p, i) => { const q = this.proj(p); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); if (this.snap) { const q = this.proj(this.snap.p); ctx.lineTo(q[0], q[1]); } ctx.stroke(); const f = this.proj(this.poly[0]); ctx.strokeRect(f[0] - 5, f[1] - 5, 10, 10); }
       if (this.rubber && this.snap) { const a = this.proj(this.rubber), b = this.proj(this.snap.p); ctx.strokeStyle = COL.sel; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); }
       if (this.box) { const b = this.box; ctx.strokeStyle = b.x1 > b.x0 ? '#8fc1ff' : '#7CFF8A'; ctx.setLineDash(b.x1 > b.x0 ? [] : [5, 4]); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.fillStyle = 'rgba(143,193,255,0.08)'; ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.setLineDash([]); }
@@ -365,14 +373,27 @@
       return out;
     }
     snapPoint(x, y) {
-      const M = this.app.M, v = this.view; let best = null, bd = 14;
-      const test = (p, kind) => { const s = this.proj(p); const d = Math.hypot(s[0] - x, s[1] - y); if (d < bd) { bd = d; best = { p, kind }; } };
+      const M = this.app.M, v = this.view, o = this.snapOpt; let best = null, bd = 14;
+      const test = (p, kind, tol) => { const s = this.proj(p); const d = Math.hypot(s[0] - x, s[1] - y) + (tol || 0); if (d < bd) { bd = d; best = { p, kind }; } };
       const levels = v.type === 'Plan' ? [M.stories[v.story]] : M.stories;
-      M.grids.x.forEach(gx => M.grids.y.forEach(gy => levels.forEach(s => { const p = [gx.c, gy.c, s.elev]; if (this.inSlice([p])) test(p, 'grid'); })));
-      M.nodes.forEach(n => { const p = [n.x, n.y, n.z]; if (this.inSlice([p])) test(p, 'node'); });
-      // grid-line intersections with existing frames midpoints
-      M.frames.forEach(f => { const a = OS.nodeById(M, f.i), b = OS.nodeById(M, f.j); const p = [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2]; if (this.inSlice([p])) test(p, 'mid'); });
+      if (o.grid) M.grids.x.forEach(gx => M.grids.y.forEach(gy => levels.forEach(s => { const p = [gx.c, gy.c, s.elev]; if (this.inSlice([p])) test(p, 'grid'); })));
+      if (o.node) M.nodes.forEach(n => { const p = [n.x, n.y, n.z]; if (this.inSlice([p])) test(p, 'joint', -0.5); });
+      if (o.mid || o.quarter) M.frames.forEach(f => { const a = OS.nodeById(M, f.i), b = OS.nodeById(M, f.j); if (!a || !b) return;
+        [o.mid ? [0.5, 'mid'] : null, o.quarter ? [0.25, '1/4'] : null, o.quarter ? [0.75, '3/4'] : null, o.quarter ? [1 / 3, '1/3'] : null, o.quarter ? [2 / 3, '2/3'] : null].filter(Boolean).forEach(([t, k]) => {
+          const p = [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t]; if (this.inSlice([p])) test(p, k); }); });
+      // on a grid line (any point along it) in Plan views — lowest priority
+      if (!best && o.gridline && v.type === 'Plan') { const z = M.stories[v.story].elev; const w = this.unproj ? this.unproj(x, y, z) : null;
+        if (w) { M.grids.x.forEach(g => test([g.c, w[1], z], 'on grid ' + g.id, 2)); M.grids.y.forEach(g => test([w[0], g.c, z], 'on grid ' + g.id, 2)); } }
+      // orthogonal constraint from the last picked point
+      if (best && o.ortho && this.rubber) { const a = this.rubber, d = [0, 1, 2].map(k => Math.abs(best.p[k] - a[k])); const k = d.indexOf(Math.max(...d)); const p = a.slice(); p[k] = best.p[k];
+        if (d.filter(v_ => v_ > 1e-6).length > 1) best = { p, kind: best.kind + ' ⊥' }; }
       return best;
+    }
+    zoomBy(f) { const c = this.cam; c.ox *= f; c.oy *= f; c.scale *= f; this.dirty = true; }
+    preset(k) { // standard 3D view directions
+      const c = this.cam; this.view.type = '3D';
+      if (k === 'top') { c.yaw = 0; c.pitch = -Math.PI / 2 + 1e-4; } else if (k === 'front') { c.yaw = 0; c.pitch = 0; } else if (k === 'side') { c.yaw = Math.PI / 2; c.pitch = 0; } else { c.yaw = -0.62; c.pitch = -0.45; }
+      this.fit(); this.app.onViewChange && this.app.onViewChange();
     }
     // ---------- interaction ----------
     bind() {
@@ -386,8 +407,9 @@
       cv.addEventListener('pointerdown', e => {
         cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
         const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        const orbit = e.button === 1 || (e.button === 0 && e.altKey) || e.button === 2;
-        drag = { x, y, x0: x, y0: y, btn: e.button, orbit, pan: e.button === 1 || e.shiftKey && e.button === 2, moved: false, cam: Object.assign({}, this.cam) };
+        const nv = e.button === 0 ? this.nav : null;
+        const orbit = e.button === 1 || (e.button === 0 && e.altKey) || e.button === 2 || nv === 'orbit' || nv === 'pan';
+        drag = { x, y, x0: x, y0: y, btn: e.button, orbit, pan: e.button === 1 || e.shiftKey && e.button === 2 || nv === 'pan', zoom: nv === 'zoom', moved: false, cam: Object.assign({}, this.cam) };
         if (e.pointerType === 'touch' && pts.size === 1 && this.app.tool === 'select') drag.orbit = true;
         if (pts.size === 2) { const a = [...pts.values()]; drag.pinch = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); drag.orbit = false; }
       });
@@ -398,6 +420,7 @@
         if (drag) {
           const dx = x - drag.x, dy = y - drag.y; if (Math.hypot(x - drag.x0, y - drag.y0) > 4) drag.moved = true;
           if (drag.pinch && pts.size === 2) { const a = [...pts.values()]; const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); this.cam.scale *= d / drag.pinch; drag.pinch = d; this.dirty = true; return; }
+          if (drag.zoom) { this.zoomBy(Math.exp(-dy * 0.01)); drag.x = x; drag.y = y; this.dirty = true; return; }
           if (drag.orbit && !drag.pan && this.view.type === '3D') { this.cam.yaw -= dx * 0.008; this.cam.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.cam.pitch + dy * 0.008)); }
           else if (drag.orbit || drag.pan) { this.cam.ox += dx; this.cam.oy += dy; }
           else if (drag.btn === 0 && this.app.tool === 'select' && drag.moved) { this.box = { x0: drag.x0, y0: drag.y0, x1: x, y1: y }; }
@@ -412,7 +435,7 @@
         const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const d = drag; drag = null; if (!d) return;
         if (this.box) { const ids = this.boxPick(this.box); this.box = null; this.app.onBoxSelect(ids, e.shiftKey || e.ctrlKey); this.dirty = true; return; }
-        if (!d.moved && d.btn === 0 && !d.orbit) {
+        if (!d.moved && d.btn === 0 && !d.orbit && !d.zoom) {
           if (this.app.tool.startsWith('draw')) { const s = this.snapPoint(x, y); this.app.onDrawClick(s, x, y, e); }
           else this.app.onPick(this.pick(x, y), e.shiftKey || e.ctrlKey);
         }

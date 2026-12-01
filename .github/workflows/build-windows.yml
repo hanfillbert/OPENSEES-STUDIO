@@ -1,0 +1,39 @@
+# Builds the one-piece Windows app (GUI + Python + OpenSeesPy) on every push and on demand.
+# Download the result from the run page: Actions › Build Windows app › Artifacts.
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the GUI (src → dist/index.html)
+        run: python build.py
+      - name: Install OpenSeesPy, pywebview, PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+      - name: Smoke test — OpenSeesPy imports and runs a 1-element model
+        run: python -c "import openseespy.opensees as ops; ops.wipe(); ops.model('basic','-ndm',2,'-ndf',3); ops.node(1,0,0); ops.node(2,0,3); ops.fix(1,1,1,1); ops.geomTransf('Linear',1); ops.element('elasticBeamColumn',1,1,2,0.1,2e8,1e-3,1); ops.timeSeries('Linear',1); ops.pattern('Plain',1,1); ops.load(2,10,0,0); ops.system('BandGen'); ops.numberer('Plain'); ops.constraints('Plain'); ops.integrator('LoadControl',1.0); ops.algorithm('Linear'); ops.analysis('Static'); ops.analyze(1); u=ops.nodeDisp(2,1); exact=10*3**3/(3*2e8*1e-3); print('tip disp', u, 'exact', exact); assert abs(u-exact)/exact < 1e-6"
+      - name: Package with PyInstaller
+        working-directory: app
+        run: |
+          copy ..\dist\index.html index.html
+          pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --add-data "index.html;." --add-data "contoh;contoh" --collect-all openseespy --collect-all openseespywin --hidden-import webview studio_app.py
+      - name: Installer (Inno Setup)
+        working-directory: app
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSeesStudio-windows
+          path: |
+            app/dist/OpenSeesStudio
+            app/Output/*.exe

@@ -192,3 +192,12 @@ html[data-theme=dark] #modal.docked.show{background:#20242a}
 #toolbar .tb{min-width:44px;padding:3px 4px}
 #toolbar .sep{margin:0 3px}
 @media (max-width:1500px){#toolbar .vsel select{min-width:96px;max-width:120px}#titlebar .fname{max-width:160px}}
+/* menus must not be clipped by the title bar */
+#titlebar{overflow:visible;position:relative;z-index:40}
+#titlebar #menubar{flex:0 0 auto}
+#titlebar .fname{flex:0 1 auto;min-width:0}
+#menubar .menu .dd{z-index:60}
+.popover{position:fixed;z-index:80;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 22px rgba(0,0,0,.16);padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+html[data-theme=dark] .popover{background:#23272c}
+#toolbar{flex-wrap:wrap;overflow:visible;row-gap:2px}
+#toolbar #tbRun{margin-left:auto}
