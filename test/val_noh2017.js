@@ -92,6 +92,8 @@ for (const k of Object.keys(SPEC)) {
   M.frameSections[1].behavior = 'Elastic';
   const a = OS.buildAnalysis(M);
   fs.writeFileSync(`${__dirname}/${k.toLowerCase()}b_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
+  M.settings.pdelta = false; // ... and without P-Delta
+  fs.writeFileSync(`${__dirname}/${k.toLowerCase()}c_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(OS.buildAnalysis(M))));
 }
 for (const k of Object.keys(SPEC)) {
   const { M, S } = make(k);

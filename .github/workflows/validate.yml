@@ -23,7 +23,7 @@ jobs:
         working-directory: test
         shell: pwsh
         run: |
-          foreach ($k in 'exp1','exp2','exp1b','exp2b') {
+          foreach ($k in 'exp1','exp2','exp1b','exp2b','exp1c','exp2c') {
             python -u "${k}_val.py" "--out=${k}_res.json" | Select-String -NotMatch '^@@P'
             if (-not (Test-Path "${k}_res.json")) { throw "$k produced no results" }
             python ..\tools\print_curves.py "${k}_res.json" | ForEach-Object { "[$k] $_" }
