@@ -26,6 +26,18 @@ jobs:
         run: |
           copy ..\dist\index.html index.html
           pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --add-data "index.html;." --add-data "contoh;contoh" --collect-all openseespy --collect-all openseespywin --hidden-import webview studio_app.py
+      - name: Smoke test — the packaged exe runs OpenSees by itself
+        working-directory: app
+        shell: pwsh
+        run: |
+          $exe = "dist\OpenSeesStudio\OpenSeesStudio.exe"
+          $out = "$PWD\smoke.json"
+          $p = Start-Process -FilePath $exe -ArgumentList '--run-script', "$PWD\..\.github\ci_smoke.py", "--out=$out" -Wait -PassThru -RedirectStandardOutput smoke.log -RedirectStandardError smoke.err
+          Get-Content smoke.log, smoke.err -ErrorAction SilentlyContinue
+          if (-not (Test-Path $out)) { throw "exe did not produce a result (exit $($p.ExitCode))" }
+          $r = Get-Content $out | ConvertFrom-Json
+          "tip disp $($r.u) m, exact $($r.exact) m"
+          if (-not $r.ok) { throw "wrong result" }
       - name: Installer (Inno Setup)
         working-directory: app
         run: |

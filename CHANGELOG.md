@@ -1,5 +1,10 @@
 # Changelog — OpenSees Studio
 
+## 1.2.1 — 2026-12-01
+- Fix: Windows build failed because files were read with the Windows default encoding (cp1252). build.py and the runner now always use UTF-8.
+- Fix: the windowed exe could lose its console output while running an analysis; stdout/stderr are now re-attached to the GUI pipe.
+- CI: a second smoke test runs OpenSees *inside the packaged exe* (cantilever, tip displacement vs PL³/3EI).
+
 ## 1.2 — 2026-12-01
 - Fixed: File/Edit/… menus were clipped by the title bar.
 - View navigation: Orbit / Pan / Zoom modes for the left mouse button, Zoom in/out, 3D presets (Isometric, Top, Front, Side).

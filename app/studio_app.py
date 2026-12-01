@@ -168,6 +168,19 @@ class H(BaseHTTPRequestHandler):
 
 def run_script(path, extra):
     """Analysis subprocess inside the frozen exe: run a generated OpenSeesPy script."""
+    # A --windowed exe may start with no usable stdout/stderr: re-attach them to the pipe the GUI passed in.
+    for name, fd in (('stdout', 1), ('stderr', 2)):
+        st = getattr(sys, name)
+        try:
+            if st is None or st.fileno() < 0:
+                raise OSError
+            st.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
+        except Exception:
+            try:
+                st = open(fd, 'w', encoding='utf-8', errors='replace', buffering=1, closefd=False)
+            except Exception:
+                st = open(os.devnull, 'w')
+            setattr(sys, name, st)
     sys.argv = [path] + extra
     sys.path.insert(0, os.path.dirname(path))
     runpy.run_path(path, run_name='__main__')

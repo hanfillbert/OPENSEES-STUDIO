@@ -1397,7 +1397,7 @@ def main():
                      'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
            'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
-    with open(OUT, 'w') as fh:
+    with open(OUT, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, separators=(',', ':'))
     log('Results saved to', OUT)
     PROG['case'], PROG['ci'] = 'finished', PROG['nc']
