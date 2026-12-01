@@ -286,7 +286,7 @@
           const tbl = h('table', { class: 't', style: { fontSize: '11px', marginTop: '6px' } }, h('tr', {}, ...['Applied to', 'IO', 'LS', 'CP', 'a (C)', 'b (E)', 'Source'].map(t => h('th', {}, t))));
           [['Beam', 'Beam'], ['Column', 'Column']].forEach(([lb, kd]) => { const ac = OS.Hinge.criteria(o, M(), kd); if (ac) tbl.append(h('tr', {}, h('td', {}, lb), ...['IO', 'LS', 'CP', 'a', 'b'].map(k => h('td', {}, (+ac[k]).toFixed(4))), h('td', { class: 'small' }, ac.src))); });
           box.append(h('h4', {}, 'Plastic hinge acceptance criteria (plastic rotation, rad)'), tbl,
-            h('div', { class: 'small muted' }, 'ASCE/SEI 41 defaults as a starting point; check them against the standard’s tables for your reinforcement, shear and detailing. Hinge states in the post-processor: B (yield) → IO → LS → CP → C (past a) → E (past b), coloured as in ETABS.'),
+            h('div', { class: 'small muted' }, 'ASCE/SEI 41 defaults as a starting point; check them against the standard’s tables for your reinforcement, shear and detailing. Hinge states in the post-processor: B (yield) → IO → LS → CP → C (past a) → E (past b), with the usual performance-level colours.'),
             o.behavior === 'Hinge' ? h('div', { class: 'small muted' }, 'Lumped hinge: θp = zeroLength θ − M/K0 of the hinge material. Use effective stiffness for the elastic element and a ModIMKPeakOriented / Hysteretic / Pinching4 material (Uniaxial type, kNm & rad).') :
             o.elem === 'disp' ? h('div', { class: 'small', style: { color: '#c92a2a' } }, 'dispBeamColumn has no plasticDeformation response, so hinge states are not computed. Use forceBeamColumn for hinges.') :
             h('div', { class: 'small muted' }, o.integ === 'HingeRadau' ? 'forceBeamColumn + HingeRadau: fibers only in the hinge regions Lp (two-point Gauss-Radau over 4Lp), elastic interior. θp from the plasticDeformation response.' : 'forceBeamColumn + Lobatto: distributed plasticity. θp from the plasticDeformation response (Scott 2007).'));
@@ -621,7 +621,7 @@
       h('div', {}, h('h4', {}, 'Story'), tS, h('div', { class: 'btns' }, btn('+ Story above', () => { st.push({ name: 'Story' + st.length, h: st[st.length - 1].h || 3.5, elev: 0 }); drawS(); }))),
       h('div', {}, h('h4', {}, 'Grid X'), tX, h('div', { class: 'btns' }, btn('+ Grid X', () => { const l = gx[gx.length - 1]; gx.push({ id: String.fromCharCode(65 + gx.length), c: l ? l.c + 6 : 0 }); drawG(tX, gx, 'X'); }))),
       h('div', {}, h('h4', {}, 'Grid Y'), tY, h('div', { class: 'btns' }, btn('+ Grid Y', () => { const l = gy[gy.length - 1]; gy.push({ id: String(gy.length + 1), c: l ? l.c + 6 : 0 }); drawG(tY, gy, 'Y'); }))));
-    D.open('Story & Grid', h('div', {}, body, h('div', { class: 'note' }, 'Changing a story height or grid coordinate moves the model joints on that elevation/grid line (like "glue to grid" in ETABS).')),
+    D.open('Story & Grid', h('div', {}, body, h('div', { class: 'note' }, 'Changing a story height or grid coordinate moves the model joints on that elevation/grid line.')),
       [btn('Cancel', () => D.close()), btn('OK', () => {
         A().snapshot();
         const mv = (axis, list) => list.forEach(g => { if (g._old != null && Math.abs(g._old - g.c) > 1e-9) m.nodes.forEach(n => { if (Math.abs(n[axis] - g._old) < 1e-4) n['_' + axis] = g.c; }); });
@@ -792,7 +792,7 @@
     try { navigator.clipboard.writeText(t).then(done, fallback); } catch (e) { fallback(); }
   };
   D.help = () => D.open('Quick Guide', h('div', { html: `
-    <h4>Workflow (ETABS / SAP2000 style)</h4>
+    <h4>Workflow</h4>
     <ol><li><b>Pre-processing</b>: follow the tree on the left from top to bottom — Grids &amp; stories, Materials, Sections, Topology, Loads &amp; supports, Load cases. A ✓ marks finished steps. Editors open in the panel below the model.</li>
     <li><b>Grids &amp; stories</b>: type grid coordinates and story heights. Use <b>Plan @ story</b> and <b>Elevation @ grid</b> in the toolbar (or ▲/▼) to work story by story or grid line by grid line; drawing tools snap to grid intersections.</li>
     <li><b>Draw</b>: columns, beams, braces, slabs (any polygon), walls, openings, links — easiest in Plan. Tick <i>All stories</i> to draw on every story.</li>
