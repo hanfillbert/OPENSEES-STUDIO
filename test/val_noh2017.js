@@ -86,6 +86,13 @@ function make(k) {
   return { M, S };
 }
 
+// Diagnostic variant (CI only): beam kept elastic -> plastic hinges forced into the columns.
+for (const k of Object.keys(SPEC)) {
+  const { M } = make(k);
+  M.frameSections[1].behavior = 'Elastic';
+  const a = OS.buildAnalysis(M);
+  fs.writeFileSync(`${__dirname}/${k.toLowerCase()}b_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
+}
 for (const k of Object.keys(SPEC)) {
   const { M, S } = make(k);
   const a = OS.buildAnalysis(M);
