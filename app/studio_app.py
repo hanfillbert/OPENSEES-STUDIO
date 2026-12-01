@@ -1,0 +1,204 @@
+"""OpenSees Studio — desktop app.
+
+Serves the GUI (index.html) on http://127.0.0.1:<port> and runs OpenSeesPy analyses locally with live progress.
+  python studio_app.py            -> opens the app window (pywebview if installed, otherwise the default browser)
+  python studio_app.py --no-gui   -> server only
+Built into a single .exe with build_exe.bat (PyInstaller). The same executable runs the analysis scripts
+(--run-script) so OpenSeesPy only has to be bundled once.
+"""
+import json
+import os
+import runpy
+import subprocess
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+APP_VERSION = '1.1'
+FROZEN = getattr(sys, 'frozen', False)
+HERE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+HOME = os.path.join(os.path.expanduser('~'), 'OpenSeesStudio')
+RUNS, MODELS = os.path.join(HOME, 'runs'), os.path.join(HOME, 'models')
+JOBS = {}
+
+
+def opensees_info():
+    try:
+        import openseespy.opensees as ops  # noqa
+        try:
+            v = ops.version()
+        except Exception:
+            v = 'openseespy'
+        return {'ok': True, 'version': str(v)}
+    except Exception as e:  # not installed
+        return {'ok': False, 'error': str(e)}
+
+
+class Job:
+    def __init__(self, name, script, args):
+        self.id = uuid.uuid4().hex[:10]
+        safe = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in (name or 'model'))[:60]
+        self.dir = os.path.join(RUNS, time.strftime('%Y%m%d-%H%M%S') + '_' + safe)
+        os.makedirs(self.dir, exist_ok=True)
+        self.py = os.path.join(self.dir, safe + '.py')
+        self.out = os.path.join(self.dir, safe + '_results.json')
+        with open(self.py, 'w', encoding='utf-8') as fh:
+            fh.write(script)
+        cmd = [sys.executable, '--run-script', self.py] if FROZEN else [sys.executable, '-u', self.py]
+        cmd += ['--out=' + self.out] + list(args or [])
+        self.state, self.prog, self.log, self.t0, self.rc = 'running', {}, [], time.time(), None
+        env = dict(os.environ, PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
+        flags = 0x08000000 if os.name == 'nt' else 0  # CREATE_NO_WINDOW
+        self.p = subprocess.Popen(cmd, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                  text=True, encoding='utf-8', errors='replace', bufsize=1, creationflags=flags)
+        threading.Thread(target=self.pump, daemon=True).start()
+
+    def pump(self):
+        for line in self.p.stdout:
+            line = line.rstrip('\n')
+            if line.startswith('@@P '):
+                try:
+                    self.prog = json.loads(line[4:])
+                except ValueError:
+                    pass
+            else:
+                self.log.append(line)
+                if len(self.log) > 4000:
+                    del self.log[:1000]
+        self.rc = self.p.wait()
+        if self.state == 'running':
+            self.state = 'done' if self.rc == 0 and os.path.exists(self.out) else 'failed'
+
+    def status(self, since=0):
+        return {'id': self.id, 'state': self.state, 'progress': self.prog, 'elapsed': round(time.time() - self.t0, 1),
+                'log': self.log[since:], 'nlog': len(self.log), 'rc': self.rc, 'dir': self.dir}
+
+    def cancel(self):
+        if self.p.poll() is None:
+            self.p.kill()
+        self.state = 'cancelled'
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype='application/json'):
+        data = body if isinstance(body, bytes) else (json.dumps(body) if ctype == 'application/json' else body).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', ctype + ('; charset=utf-8' if not ctype.startswith('application/octet') else ''))
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        return json.loads(self.rfile.read(n).decode('utf-8') or '{}')
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path in ('/', '/index.html'):
+            with open(os.path.join(HERE, 'index.html'), 'rb') as fh:
+                return self.send(200, fh.read(), 'text/html')
+        if u.path == '/api/ping':
+            return self.send(200, {'app': 'opensees-studio', 'version': APP_VERSION, 'opensees': opensees_info(), 'home': HOME, 'cpu': os.cpu_count()})
+        if u.path == '/api/status':
+            j = JOBS.get(q.get('id'))
+            return self.send(200, j.status(int(q.get('since', 0)))) if j else self.send(404, {'error': 'job tidak ada'})
+        if u.path == '/api/result':
+            j = JOBS.get(q.get('id'))
+            if not j or not os.path.exists(j.out):
+                return self.send(404, {'error': 'hasil belum ada'})
+            with open(j.out, 'rb') as fh:
+                return self.send(200, fh.read(), 'application/json')
+        if u.path == '/api/models':
+            os.makedirs(MODELS, exist_ok=True)
+            fs = sorted((f for f in os.listdir(MODELS) if f.endswith('.json')), key=lambda f: -os.path.getmtime(os.path.join(MODELS, f)))
+            return self.send(200, {'dir': MODELS, 'files': [{'name': f, 'mtime': os.path.getmtime(os.path.join(MODELS, f))} for f in fs]})
+        if u.path == '/api/model':
+            f = os.path.join(MODELS, os.path.basename(q.get('name', '')))
+            if not os.path.exists(f):
+                return self.send(404, {'error': 'tidak ada'})
+            with open(f, 'rb') as fh:
+                return self.send(200, fh.read(), 'application/json')
+        self.send(404, {'error': 'not found'})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            b = self.body()
+        except ValueError:
+            return self.send(400, {'error': 'JSON tidak valid'})
+        if u.path == '/api/run':
+            j = Job(b.get('name'), b.get('script', ''), b.get('args', []))
+            JOBS[j.id] = j
+            return self.send(200, {'id': j.id, 'dir': j.dir})
+        if u.path == '/api/cancel':
+            j = JOBS.get(q.get('id') or b.get('id'))
+            if j:
+                j.cancel()
+            return self.send(200, {'ok': bool(j)})
+        if u.path == '/api/save':
+            os.makedirs(MODELS, exist_ok=True)
+            name = os.path.basename(b.get('name') or 'model.json')
+            if not name.endswith('.json'):
+                name += '.json'
+            with open(os.path.join(MODELS, name), 'w', encoding='utf-8') as fh:
+                fh.write(b.get('content', ''))
+            return self.send(200, {'ok': True, 'path': os.path.join(MODELS, name)})
+        if u.path == '/api/open-folder':
+            p = b.get('path') or HOME
+            try:
+                if os.name == 'nt':
+                    os.startfile(p)  # noqa
+                else:
+                    subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', p])
+            except Exception as e:
+                return self.send(200, {'ok': False, 'error': str(e)})
+            return self.send(200, {'ok': True})
+        self.send(404, {'error': 'not found'})
+
+
+def run_script(path, extra):
+    """Analysis subprocess inside the frozen exe: run a generated OpenSeesPy script."""
+    sys.argv = [path] + extra
+    sys.path.insert(0, os.path.dirname(path))
+    runpy.run_path(path, run_name='__main__')
+
+
+def main():
+    if len(sys.argv) > 2 and sys.argv[1] == '--run-script':
+        return run_script(sys.argv[2], sys.argv[3:])
+    os.makedirs(RUNS, exist_ok=True)
+    srv = ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('OSS_PORT', '0'))), H)
+    url = 'http://127.0.0.1:%d/' % srv.server_address[1]
+    print('OpenSees Studio', APP_VERSION, '->', url, '| folder kerja:', HOME, flush=True)
+    if '--no-gui' in sys.argv:
+        return srv.serve_forever()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        import webview  # pywebview: native window
+        try:
+            webview.settings['ALLOW_DOWNLOADS'] = True
+        except Exception:
+            pass
+        webview.create_window('OpenSees Studio', url, width=1500, height=920, maximized=True)
+        webview.start()
+    except Exception:
+        webbrowser.open(url)
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

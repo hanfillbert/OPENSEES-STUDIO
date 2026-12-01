@@ -1,0 +1,128 @@
+    // ---------- dock ----------
+    renderDock() {
+      const d = $('#dock'); d.innerHTML = '';
+      const tab = (k, t) => h('button', { class: 'tb' + (this.dockTab === k ? ' on' : ''), onclick: () => { this.dockTab = k; this.renderDock(); } }, t);
+      d.append(h('div', { class: 'docktabs' }, tab('charts', `Grafik (${this.charts.length})`), tab('tables', 'Tabel'), h('span', { class: 'sp' }),
+        h('button', { class: 'btn', onclick: () => this.chartDialog() }, '+ Tambah Grafik'), h('button', { class: 'tb', title: 'Perkecil/perbesar panel', onclick: () => { d.style.maxHeight = d.style.maxHeight === '22vh' ? '46vh' : '22vh'; A().viewer.resize(); } }, '⇕')));
+      if (this.dockTab === 'charts') { const g = h('div', { class: 'cards' }); this.charts.forEach(c => g.append(this.card(c))); if (!this.charts.length) g.append(h('div', { class: 'muted' }, 'Belum ada grafik. Klik "+ Tambah Grafik".')); d.append(g); setTimeout(() => this.charts.forEach(c => this.drawChart(c)), 30); }
+      else d.append(this.tables());
+      setTimeout(() => A().viewer.resize(), 40);
+    },
+    autoCharts() {
+      const R = this.R; Object.entries(R.cases).forEach(([k, c]) => {
+        if (c.curve) this.charts.push({ id: OS.uid('c'), type: 'pushover', key: k });
+        if (c.hist) { this.charts.push({ id: OS.uid('c'), type: 'th', key: k, y: 'roof' }); this.charts.push({ id: OS.uid('c'), type: 'hyst', key: k }); }
+      });
+      const stCase = Object.entries(R.cases).find(([, c]) => c.caseType === 'ResponseSpectrum') || Object.entries(R.cases).find(([, c]) => c.stories && c.stories.length > 1 && c.caseType === 'TimeHistory');
+      if (stCase) this.charts.push({ id: OS.uid('c'), type: 'story', key: stCase[0], src: 'cases', q: stCase[1].driftEnv ? 'driftEnv' : 'drift' });
+      const modal = Object.entries(R.cases).find(([, c]) => c.modes); if (modal) this.charts.push({ id: OS.uid('c'), type: 'modal', key: modal[0] });
+    },
+    addChart(c) { c.id = OS.uid('c'); this.charts.push(c); this.dockTab = 'charts'; this.renderDock(); A().toast('Grafik ditambahkan'); },
+    chartData(c) {
+      const R = this.R; const r = (c.src === 'combos' ? R.combos : R.cases)[c.key] || R.cases[c.key] || (R.combos || {})[c.key]; if (!r) return null;
+      if (c.type === 'pushover' && r.curve) return { title: `Kurva pushover — ${c.key}`, xl: 'Perpindahan atap (m)', yl: 'Gaya geser dasar (kN)', series: [{ name: c.key, x: r.curve.disp, y: r.curve.shear }] };
+      if (c.type === 'th' && r.hist) { const lab = { roof: 'Perpindahan atap (m)', base: 'Gaya geser dasar (kN)', ag: 'Percepatan tanah (g)' }; if (c.y.startsWith('story:')) { const s = c.y.slice(6); return { title: `${s} — ${c.key}`, xl: 'waktu (s)', yl: 'perpindahan (m)', series: [{ name: s, x: r.hist.time, y: r.storyHist[s] }] }; } return { title: `${lab[c.y]} — ${c.key}`, xl: 'waktu (s)', yl: lab[c.y], series: [{ name: c.y, x: r.hist.time, y: r.hist[c.y] }] }; }
+      if (c.type === 'hyst' && r.hist) return { title: `Histeresis global — ${c.key}`, xl: 'Perpindahan atap (m)', yl: 'Gaya geser dasar (kN)', series: [{ name: c.key, x: r.hist.roof, y: r.hist.base }] };
+      if (c.type === 'story') {
+        const rows = (r.stories || []); if (!rows.length) return null; const z = rows.map(s => s.z);
+        if (c.q === 'driftEnv' && r.driftEnv) return { title: `Drift maks per lantai — ${c.key}`, xl: 'drift ratio', yl: 'elevasi (m)', series: [{ name: 'drift ' + (r.dir || ''), x: rows.map(s => r.driftEnv[s.name] || 0), y: z }], step: true };
+        if (c.q === 'drift') return { title: `Story drift — ${c.key}`, xl: 'drift ratio', yl: 'elevasi (m)', series: [{ name: 'Drift X', x: rows.map(s => Math.abs(s.driftX)), y: z }, { name: 'Drift Y', x: rows.map(s => Math.abs(s.driftY)), y: z }], step: true };
+        return { title: `Perpindahan lantai — ${c.key}`, xl: 'perpindahan (m)', yl: 'elevasi (m)', series: [{ name: 'Ux', x: rows.map(s => s.ux), y: z }, { name: 'Uy', x: rows.map(s => s.uy), y: z }] };
+      }
+      if (c.type === 'modal' && r.modes) return { title: `Partisipasi massa kumulatif — ${c.key}`, xl: 'Mode', yl: 'Σ rasio massa', series: [{ name: 'ΣUx', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUx) }, { name: 'ΣUy', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUy) }], bars: r.modes.map(m => m.T) };
+      if (c.type === 'diagram') { const F = (r.forces && (r.forces[c.side] || r.forces.max) || {})[c.tag]; if (!F) return null; const f = this.fr.find(x => x.tag === c.tag); const xs = Array.from({ length: this.nst }, (_, k) => +(k * f.L / (this.nst - 1)).toFixed(3)); return { title: `${c.comp} elemen e${c.tag} (${f.sec}) — ${c.key}`, xl: 'x (m)', yl: COMP_LBL[c.comp], series: [{ name: c.comp, x: xs, y: this.compVals(F, c.comp) }] }; }
+      if (c.type === 'xy' && r.hist) { const get = (k) => k === 'time' ? r.hist.time : k.startsWith('story:') ? r.storyHist[k.slice(6)] : r.hist[k]; return { title: `${c.yk} vs ${c.xk} — ${c.key}`, xl: c.xk, yl: c.yk, series: [{ name: c.yk, x: get(c.xk), y: get(c.yk) }] }; }
+      if (c.type === 'compare') { const ser = c.keys.map(k => { const rr = R.cases[k]; return rr && rr.curve ? { name: k, x: rr.curve.disp, y: rr.curve.shear } : rr && rr.hist ? { name: k, x: rr.hist.time, y: rr.hist.roof } : null; }).filter(Boolean); return { title: 'Perbandingan', xl: 'x', yl: 'y', series: ser }; }
+      return null;
+    },
+    card(c) {
+      const d = this.chartData(c); const cv = h('canvas'); c._cv = cv;
+      const tip = h('div', { class: 'small muted', style: { minHeight: '16px', padding: '0 6px' } });
+      cv.addEventListener('mousemove', (e) => { const r = cv.getBoundingClientRect(); const hit = this.nearest(c, e.clientX - r.left, e.clientY - r.top); tip.textContent = hit ? `${hit.s}: x = ${OS.fmt(hit.x)}, y = ${OS.fmt(hit.y)}` : ''; this.drawChart(c, hit); });
+      cv.addEventListener('mouseleave', () => { tip.textContent = ''; this.drawChart(c); });
+      return h('div', { class: 'card' }, h('div', { class: 'ch' }, h('span', {}, d ? d.title : '(data tidak tersedia)'), h('div', { class: 'acts' },
+        h('button', { onclick: () => this.exportCSV(c) }, 'CSV'), h('button', { onclick: () => cv.toBlob(b => A().download((d ? d.title : 'chart').replace(/[^\w\-]+/g, '_') + '.png', b, 'image/png')) }, 'PNG'),
+        h('button', { onclick: () => { this.charts = this.charts.filter(x => x !== c); this.renderDock(); } }, '✕'))), h('div', { class: 'cb' }, cv, tip));
+    },
+    drawChart(c, hit) {
+      const cv = c._cv; if (!cv) return; const d = this.chartData(c); if (!d) return;
+      const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 400, H = cv.clientHeight || 260; cv.width = W * dpr; cv.height = H * dpr;
+      const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+      const pts = d.series.flatMap(s => s.x.map((v, i) => [v, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1]));
+      if (!pts.length) return;
+      let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+      if (c.type !== 'story') { y0 = Math.min(0, y0); y1 = Math.max(0, y1); } else { x0 = Math.min(0, x0); }
+      if (x1 - x0 < 1e-12) { x1 = x0 + 1; } if (y1 - y0 < 1e-12) { y1 = y0 + 1; }
+      const padY = (y1 - y0) * 0.05; y0 -= c.type === 'story' ? 0 : padY; y1 += padY;
+      const L = 58, Rr = 12, T = 12, B = 34, X = v => L + (v - x0) / (x1 - x0) * (W - L - Rr), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+      c._map = { X, Y, d };
+      x.font = '10px Segoe UI, sans-serif'; x.strokeStyle = '#e3e8ef'; x.fillStyle = '#5d6b7c'; x.lineWidth = 1;
+      for (let k = 0; k <= 5; k++) { const yv = y0 + (y1 - y0) * k / 5, yy = Y(yv); x.beginPath(); x.moveTo(L, yy); x.lineTo(W - Rr, yy); x.stroke(); x.textAlign = 'right'; x.fillText(OS.fmt(yv), L - 4, yy + 3); const xv = x0 + (x1 - x0) * k / 5, xx = X(xv); x.beginPath(); x.moveTo(xx, T); x.lineTo(xx, H - B); x.stroke(); x.textAlign = 'center'; x.fillText(OS.fmt(xv), xx, H - B + 13); }
+      x.strokeStyle = '#8795a8'; x.beginPath(); if (y0 < 0 && y1 > 0) { x.moveTo(L, Y(0)); x.lineTo(W - Rr, Y(0)); } if (x0 < 0 && x1 > 0) { x.moveTo(X(0), T); x.lineTo(X(0), H - B); } x.stroke();
+      x.fillStyle = '#3a4757'; x.textAlign = 'center'; x.fillText(d.xl, (L + W - Rr) / 2, H - 6); x.save(); x.translate(11, (T + H - B) / 2); x.rotate(-Math.PI / 2); x.fillText(d.yl, 0, 0); x.restore();
+      const pal = ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8', '#c2255c', '#0c8599'];
+      d.series.forEach((s, k) => {
+        x.strokeStyle = pal[k % pal.length]; x.lineWidth = 1.7; x.beginPath();
+        s.x.forEach((v, i) => { const px = X(v), py = Y(s.y[i]); if (d.step && i) { x.lineTo(px, Y(s.y[i - 1])); } i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke();
+        if (s.x.length < 40) { x.fillStyle = pal[k % pal.length]; s.x.forEach((v, i) => { x.beginPath(); x.arc(X(v), Y(s.y[i]), 2.5, 0, 7); x.fill(); }); }
+        if (d.series.length > 1) { x.fillStyle = pal[k % pal.length]; x.fillRect(L + 10, T + 6 + k * 13, 10, 3); x.fillStyle = '#3a4757'; x.textAlign = 'left'; x.fillText(s.name, L + 24, T + 10 + k * 13); }
+      });
+      if (hit) { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.beginPath(); x.arc(X(hit.x), Y(hit.y), 4, 0, 7); x.fill(); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(X(hit.x), T); x.lineTo(X(hit.x), H - B); x.stroke(); x.setLineDash([]); }
+    },
+    nearest(c, px, py) {
+      const m = c._map; if (!m) return null; let best = null, bd = 30;
+      m.d.series.forEach(s => s.x.forEach((v, i) => { const d = Math.hypot(m.X(v) - px, m.Y(s.y[i]) - py); if (d < bd) { bd = d; best = { s: s.name, x: v, y: s.y[i] }; } })); return best;
+    },
+    exportCSV(c) {
+      const d = this.chartData(c); if (!d) return; const lines = [];
+      d.series.forEach(s => { lines.push(`# ${s.name}`); lines.push(`${d.xl},${d.yl}`); s.x.forEach((v, i) => lines.push(`${v},${s.y[i]}`)); lines.push(''); });
+      A().download(d.title.replace(/[^\w\-]+/g, '_') + '.csv', lines.join('\n'), 'text/csv');
+    },
+    chartDialog() {
+      const R = this.R, D = OS.Dlg; const keys = Object.keys(R.cases);
+      const o = { type: 'story', key: this.st.key, q: 'drift', y: 'roof', xk: 'time', yk: 'roof' };
+      const histKeys = (k) => { const r = R.cases[k]; if (!r || !r.hist) return []; return ['time', 'ag', 'roof', 'base', ...Object.keys(r.storyHist || {}).map(s => 'story:' + s)]; };
+      const allK = [...keys, ...Object.keys(R.combos || {})];
+      const types = [['story', 'Profil lantai (perpindahan / drift)'], ['pushover', 'Kurva pushover'], ['th', 'Riwayat waktu (vs waktu)'], ['hyst', 'Histeresis global (geser dasar vs perpindahan atap)'], ['xy', 'Kustom X–Y dari riwayat'], ['modal', 'Partisipasi massa modal'], ['compare', 'Bandingkan beberapa pushover / NLTHA']];
+      const tsel = h('select'); types.forEach(([v, t]) => tsel.append(h('option', { value: v }, t)));
+      const body = h('div'); const form = h('div');
+      const draw = () => {
+        form.innerHTML = ''; o.type = tsel.value;
+        const filt = { pushover: k => R.cases[k] && R.cases[k].curve, th: k => R.cases[k] && R.cases[k].hist, hyst: k => R.cases[k] && R.cases[k].hist, xy: k => R.cases[k] && R.cases[k].hist, modal: k => R.cases[k] && R.cases[k].modes, story: k => { const r = R.cases[k] || R.combos[k]; return r && r.stories && r.stories.length; } }[o.type];
+        if (o.type === 'compare') { const box = h('div'); keys.filter(k => R.cases[k].curve || R.cases[k].hist).forEach(k => box.append(h('label', { style: { display: 'block' } }, h('input', { type: 'checkbox', value: k, class: 'cmpk' }), ' ' + k))); form.append(A().row('Case', box)); return; }
+        const ks = allK.filter(filt || (() => true)); if (!ks.includes(o.key)) o.key = ks[0];
+        if (!ks.length) { form.append(h('div', { class: 'note' }, 'Tidak ada case dengan data ini.')); return; }
+        form.append(D.form(o, [['key', 'Case / kombinasi', 'select', ks], ['q', 'Besaran', 'select', o.type === 'story' && R.cases[o.key] && R.cases[o.key].driftEnv ? ['driftEnv', 'drift', 'disp'] : ['drift', 'disp'], x => x.type === 'story'], ['y', 'Sumbu Y', 'select', () => histKeys(o.key).filter(k => k !== 'time'), x => x.type === 'th'], ['xk', 'Sumbu X', 'select', () => histKeys(o.key), x => x.type === 'xy'], ['yk', 'Sumbu Y', 'select', () => histKeys(o.key), x => x.type === 'xy']], () => draw()));
+      };
+      tsel.onchange = draw; body.append(A().row('Jenis grafik', tsel), form); draw();
+      D.open('Tambah Grafik', body, [h('button', { class: 'btn', onclick: () => D.close() }, 'Batal'), h('button', { class: 'btn pri', onclick: () => {
+        const c = Object.assign({}, o); c.src = R.cases[c.key] ? 'cases' : 'combos';
+        if (c.type === 'th' && c.y.startsWith('story:')) { /* ok */ }
+        if (c.type === 'compare') c.keys = [...document.querySelectorAll('#modal .cmpk')].filter(i => i.checked).map(i => i.value);
+        $('#modal').classList.remove('show'); this.addChart(c);
+      } }, 'Tambah')], '560px');
+    },
+    tables() {
+      const R = this.R; const wrap = h('div', { style: { padding: '8px' } });
+      const sel = h('select'); [['modal', 'Partisipasi massa modal'], ['base', 'Resultan reaksi per case/kombinasi'], ['story', 'Perpindahan & drift lantai'], ['frames', 'Gaya dalam frame (maks per elemen)'], ['joints', 'Perpindahan titik'], ['reac', 'Reaksi tumpuan']].forEach(([v, t]) => sel.append(h('option', { value: v }, t)));
+      sel.value = this._tsel || 'base'; const out = h('div', { style: { overflow: 'auto', maxHeight: '36vh', marginTop: '6px' } });
+      let rows = [], head = [];
+      const build = () => {
+        this._tsel = sel.value; const r = this.cur(); rows = []; head = [];
+        const S = this.st.side === 'env' ? 'max' : this.st.side;
+        if (sel.value === 'modal') { const mc = Object.entries(R.cases).find(([, c]) => c.modes); head = ['Mode', 'T (s)', 'f (Hz)', 'Ux', 'Uy', 'Uz', 'ΣUx', 'ΣUy', 'ΣUz']; if (mc) rows = mc[1].modes.map(m => [m.mode, m.T, m.f, m.Ux, m.Uy, m.Uz, m.SumUx, m.SumUy, m.SumUz]); }
+        if (sel.value === 'base') { head = ['Case/Kombinasi', 'ΣFx maks', 'ΣFx min', 'ΣFy maks', 'ΣFy min', 'ΣFz maks', 'ΣFz min']; this.allKeys().forEach(({ k, src }) => { const b = R[src][k].base; if (b) rows.push([k, b.max[0], b.min[0], b.max[1], b.min[1], b.max[2], b.min[2]]); }); }
+        if (sel.value === 'story' && r && r.stories) { head = ['Story', 'Z (m)', 'Ux (m)', 'Uy (m)', 'Drift X', 'Drift Y', ...(r.driftEnv ? ['Drift maks (NLTHA)'] : [])]; rows = r.stories.slice().reverse().map(s => [s.name, s.z, s.ux, s.uy, s.driftX, s.driftY, ...(r.driftEnv ? [r.driftEnv[s.name]] : [])]); }
+        if (sel.value === 'frames' && r && r.forces) { head = ['Elemen', 'Jenis', 'Penampang', 'L (m)', ...COMP.map(c => '|' + c + '| maks')]; this.fr.forEach(f => { const F = this.forcesOf(f.tag); if (!F) return; rows.push([f.tag, f.kind, f.sec, f.L, ...COMP.map(c => Math.max(...this.compVals(F, c).map(Math.abs)))]); }); }
+        if (sel.value === 'joints' && r && r.disp) { head = ['Titik', 'X', 'Y', 'Z', 'Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']; const d = r.disp[S] || r.disp.max; Object.entries(d).forEach(([t, v]) => { const p = this.coord[t]; if (p && +t < 100000) rows.push([+t, ...p, ...v]); }); }
+        if (sel.value === 'reac' && r && r.reac) { head = ['Titik', 'X', 'Y', 'Z', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']; const d = r.reac[S] || r.reac.max; Object.entries(d).forEach(([t, v]) => { const p = this.coord[t]; if (p) rows.push([+t, ...p, ...v]); }); }
+        out.innerHTML = ''; if (!rows.length) { out.append(h('div', { class: 'muted' }, 'Tidak ada data untuk pilihan/case ini.')); return; }
+        const tb = h('table', { class: 't' }, h('tr', {}, ...head.map(t => h('th', {}, t))));
+        rows.slice(0, 600).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', {}, typeof v === 'number' ? OS.fmt(v) : String(v))))));
+        out.append(tb); if (rows.length > 600) out.append(h('div', { class: 'small muted' }, `Menampilkan 600 dari ${rows.length} baris. Unduh CSV untuk semua data.`));
+      };
+      sel.onchange = build; build();
+      wrap.append(h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, sel, h('span', { class: 'small muted' }, `Case aktif: ${this.st.key}`), h('button', { class: 'btn', onclick: () => A().download(`${sel.value}_${this.st.key}.csv`, [head.join(','), ...rows.map(r => r.join(','))].join('\n'), 'text/csv') }, 'Unduh CSV')), out);
+      return wrap;
+    },
+  };

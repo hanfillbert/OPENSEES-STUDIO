@@ -1,0 +1,13 @@
+require('../src/model.js'); require('../src/geom.js'); require('../src/matlib.js'); require('../src/analysis.js');
+const fs=require('fs'); const OS=globalThis.OS; OS.RUNNER_PY=fs.readFileSync(__dirname+'/../src/runner.py','utf8');
+const M=OS.templateModel({nx:2,ny:2,ns:2,walls:'none',slab:'none',name:'Poligon'});
+const st=M.stories; const N=(x,y,z)=>OS.getNode(M,x,y,z);
+st.slice(1).forEach(s=>{const z=s.elev;
+ OS.addArea(M,[N(0,0,z),N(12,0,z),N(12,6,z),N(6,6,z),N(6,12,z),N(0,12,z)],'Slab120','Slab');
+ OS.addArea(M,[N(6,6,z),N(12,6,z),N(6,12,z)],'SlabMembrane','Slab');
+ OS.addArea(M,[N(2,2,z),N(4,2,z),N(4,4,z),N(2,4,z)],null,'Opening');});
+M.areas.filter(a=>a.kind==='Slab').forEach(a=>M.loads.area.push({area:a.id,pat:'Live',q:2.5}));
+M.cases=M.cases.filter(c=>['DEAD','LIVE','MODAL','GRAV-NL'].includes(c.name));
+M.combos=[{name:'1.2D+1.6L',type:'Linear',items:[{c:'DEAD',sf:1.2},{c:'LIVE',sf:1.6}]}];
+const a=OS.buildAnalysis(M); console.log(a.stats,a.warnings);
+fs.writeFileSync(__dirname+'/Poligon.py',OS.RUNNER_PY.replace('__MODEL_JSON__',()=>JSON.stringify(a))); fs.writeFileSync(__dirname+'/Poligon.model.json',JSON.stringify(M));

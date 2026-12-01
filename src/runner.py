@@ -1,0 +1,1408 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+OpenSees Studio — generated OpenSeesPy model + analysis runner.
+Units: kN, m, ton, s.
+
+Usage:
+    pip install openseespy
+    python THIS_FILE.py                 # run all load cases
+    python THIS_FILE.py --cases DEAD,MODAL
+    python THIS_FILE.py --tcl           # also write a .tcl-like log of the model commands
+
+Output: THIS_FILE_results.json  -> open it in OpenSees Studio (File > Import Results).
+"""
+import json, math, os, sys, time
+
+try:
+    import openseespy.opensees as ops
+except ImportError:  # pragma: no cover
+    sys.exit("OpenSeesPy belum terpasang. Jalankan:  pip install openseespy")
+
+MODEL = json.loads(r'''__MODEL_JSON__''')
+BASE = os.path.abspath(__file__)
+for _ext in ('.txt', '.py'):
+    if BASE.lower().endswith(_ext):
+        BASE = BASE[:-len(_ext)]
+OUT = BASE + '_results.json'
+PART = (0, 1)
+for _a in sys.argv[1:]:
+    if _a.startswith('--out='):
+        OUT = _a.split('=', 1)[1]
+    if _a.startswith('--part='):
+        _k, _n = _a.split('=', 1)[1].split('/')
+        PART = (int(_k), max(1, int(_n)))
+LOG = []
+
+
+def log(*a):
+    s = ' '.join(str(x) for x in a)
+    LOG.append(s)
+    print(s, flush=True)
+
+
+# machine-readable progress for the OpenSees Studio app (one JSON line per update, prefixed with @@P)
+PROG = {'case': '', 'ci': 0, 'nc': 1, 'last': -1.0, 't0': time.time()}
+
+
+def progress(k=None, n=None, stage=None):
+    frac = 0.0 if not n else min(1.0, (k + 1) / float(n))
+    tot = (PROG['ci'] + frac) / max(1, PROG['nc'])
+    if stage is None and tot - PROG['last'] < 0.004 and frac < 1.0:
+        return
+    PROG['last'] = tot
+    print('@@P ' + json.dumps({'case': PROG['case'], 'ci': PROG['ci'], 'nc': PROG['nc'], 'step': (k + 1) if n else 0, 'n': n or 0,
+                               'case_frac': round(frac, 4), 'total': round(tot, 4), 'stage': stage or 'run', 'elapsed': round(time.time() - PROG['t0'], 1)}), flush=True)
+
+
+m = MODEL
+G = m.get('g', 9.81)
+NODE_TAGS = [r[0] for r in m['nodes']]
+NODE_XYZ = {r[0]: r[1:4] for r in m['nodes']}
+COORD = {r[0]: r[1:] for r in m['nodes']}
+FRAME_TAGS = [f['tag'] for f in m['frames']]
+LINK_TAGS = [l['tag'] for l in m['links']]
+SHELL_TAGS = [s['tag'] for s in m['shells'] if s.get('tag')]
+BASE_NODES = sorted(set(m['baseNodes']))
+MASSES = {int(k): v for k, v in m['masses'].items()}
+MDIR = m.get('massDirs', [1, 1, 0])
+DIRIDX = {'X': 0, 'Y': 1, 'Z': 2}
+CASES = {c['name']: c for c in m['cases']}
+FUNCS = {f['name']: f for f in m['functions']}
+STORIES = m['stories']
+LAYERED_FALLBACK = set()
+FLEN = {f['tag']: f['L'] for f in m['frames']}
+ELW = {}  # element tag -> accumulated [wy, wz, wx] of applied beamUniform loads
+NST = 5   # stations along each frame element for force diagrams
+SECPOST = m.get('secPost', {})
+FIBER = {e['tag']: e['np'] for e in m['elements'] if e['type'] in ('forceBeamColumn', 'dispBeamColumn')}
+HINGES = m.get('hinges', [])
+ELE_TOP = {e['tag']: max(NODE_XYZ[n][2] for n in e['nodes']) for e in m['elements'] if all(n in NODE_XYZ for n in e['nodes'])}
+TRUSS = {e['tag'] for e in m['elements'] if e['type'] in ('Truss', 'corotTruss')}
+MVLEM = m.get('mvlem', [])
+INFILLS = m.get('infills', [])
+HLEV = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
+YIELD_TOL = 2e-4
+FIBER_TAGS = sorted(FIBER)
+SHELL_T = {s['tag']: s.get('t', 0.2) for s in m['shells'] if s.get('tag')}
+FSEC = {f['tag']: f['sec'] for f in m['frames']}
+MON = m.get('monitors', [])
+SNAPS = max(2, int(m.get('settings', {}).get('snaps', 30) or 30))
+
+
+def rnd(v, n=5):
+    try:
+        return float('%.*g' % (n, v))
+    except Exception:
+        return 0.0
+
+
+# ------------------------------------------------------------------ model
+def build_materials():
+    """uniaxial/nD materials and sections only (also used by the material & section tests)"""
+    for u in m['uniax']:
+        ops.uniaxialMaterial(u['type'], u['tag'], *u['args'])
+    for n in m['nd']:
+        try:
+            ops.nDMaterial(n['type'], n['tag'], *n['args'])
+        except Exception as e:  # material not available in this build
+            log('  ! nDMaterial', n['type'], 'failed:', e)
+    for s in m['sections']:
+        t = s['tag']
+        if s['type'] == 'Fiber':
+            ops.section('Fiber', t, '-GJ', s['GJ'])
+            for p in s['patches']:
+                if p['kind'] == 'rect':
+                    ops.patch('rect', p['mat'], p['ny'], p['nz'], p['y1'], p['z1'], p['y2'], p['z2'])
+                else:
+                    ops.patch('circ', p['mat'], p['nc'], p['nr'], p['yc'], p['zc'], p['ri'], p['ro'], p['a1'], p['a2'])
+            for y, z, A, mt in s['fibers']:
+                ops.fiber(y, z, A, mt)
+        elif s['type'] == 'Elastic':
+            ops.section('Elastic', t, *s['args'])      # E A Iz Iy G J (3D)
+        elif s['type'] == 'ElasticMembranePlateSection':
+            ops.section('ElasticMembranePlateSection', t, *s['args'])
+        elif s['type'] == 'LayeredShell':
+            flat = []
+            for mt, th in s['layers']:
+                flat += [mt, th]
+            try:
+                ops.section('LayeredShell', t, len(s['layers']), *flat)
+            except Exception as e:
+                fb = s['fallback']
+                log('  ! LayeredShell failed (%s) -> using an elastic shell for %s' % (e, s['name']))
+                ops.section('ElasticMembranePlateSection', t, fb['E'], fb['nu'], fb['h'], 0.0)
+                LAYERED_FALLBACK.add(t)
+
+
+def build(zmax=None):
+    """Create the OpenSees domain. zmax: only the part of the structure up to that elevation (staged construction)."""
+    ELW.clear()
+    ops.wipe()
+    ops.model('basic', '-ndm', 3, '-ndf', 6)
+    keep = None if zmax is None else set(t for t, x, y, z in m['nodes'] if z <= zmax + 1e-6)
+    for t, x, y, z in m['nodes']:
+        if keep is None or t in keep:
+            ops.node(t, x, y, z)
+    for f in m['fix']:
+        if keep is None or f[0] in keep:
+            ops.fix(*f)
+    build_materials()
+    for fm in m.get('friction', []):
+        ops.frictionModel(fm['type'], fm['tag'], *fm['args'])
+    integ = {}
+    for e in m['elements']:
+        tp, tag, nd = e['type'], e['tag'], e['nodes']
+        if keep is not None and not all(n in keep for n in nd):
+            continue
+        if tp in ('elasticBeamColumn', 'forceBeamColumn', 'dispBeamColumn'):
+            tr = e['transf']
+            ops.geomTransf(tr['type'], tag, *tr['vecxz'])
+            if tp == 'elasticBeamColumn':
+                ops.element('elasticBeamColumn', tag, nd[0], nd[1], e['A'], e['E'], e['G'], e['J'], e['Iy'], e['Iz'], tag)
+            else:
+                if e.get('integ') == 'HingeRadau':
+                    key = ('HR', e['sec'], e['lp'], e['secE'])
+                    if key not in integ:
+                        it = len(integ) + 1
+                        # beamIntegration('HingeRadau', tag, secI, lpI, secJ, lpJ, secE)
+                        ops.beamIntegration('HingeRadau', it, e['sec'], e['lp'], e['sec'], e['lp'], e['secE'])
+                        integ[key] = it
+                else:
+                    key = ('Lobatto', e['sec'], e['np'])
+                    if key not in integ:
+                        it = len(integ) + 1
+                        ops.beamIntegration('Lobatto', it, e['sec'], e['np'])
+                        integ[key] = it
+                ops.element(tp, tag, nd[0], nd[1], tag, integ[key])
+        elif tp in ('ShellMITC4', 'ShellDKGQ', 'ShellNLDKGQ', 'ShellDKGT', 'ShellNLDKGT'):
+            et = tp
+            if e['sec'] in LAYERED_FALLBACK and tp in ('ShellDKGQ', 'ShellNLDKGQ'):
+                et = 'ShellMITC4'
+            ops.element(et, tag, *nd, e['sec'])
+        elif tp in ('Truss', 'corotTruss'):
+            ops.element(tp, tag, nd[0], nd[1], e['A'], e['mat'])
+        elif tp == 'MVLEM_3D':
+            mm_ = e['m']
+            ops.element('MVLEM_3D', tag, *nd, mm_, '-thick', *e['thick'], '-width', *e['width'], '-rho', *e['rho'],
+                        '-matConcrete', *e['matC'], '-matSteel', *e['matS'], '-matShear', e['matSh'], '-CoR', e.get('c', 0.4))
+        elif tp in ('elastomericBearingPlasticity', 'singleFPBearing'):
+            ops.element(tp, tag, nd[0], nd[1], *e['args'], '-P', e['P'], '-T', e['T'], '-My', e['My'], '-Mz', e['Mz'], '-orient', *e['orient'])
+        elif tp in ('zeroLength', 'twoNodeLink'):
+            ops.element(tp, tag, nd[0], nd[1], '-mat', *e['mats'], '-dir', *e['dirs'])
+    try:
+        n_ok = len(ops.getEleTags())
+        if n_ok != len(m['elements']) and not BUILD_CHECK and zmax is None:
+            log('  ! %d of %d elements were created' % (n_ok, len(m['elements'])))
+        BUILD_CHECK.append(n_ok)
+    except Exception:
+        pass
+    for d in m['diaphragms']:
+        sl = [t for t in d['slaves'] if keep is None or t in keep]
+        if sl and (keep is None or d['master'] in keep):
+            ops.rigidDiaphragm(3, d['master'], *sl)
+    for t, ms in MASSES.items():
+        if keep is not None and t not in keep:
+            continue
+        ops.mass(t, ms * MDIR[0], ms * MDIR[1], ms * MDIR[2], 0.0, 0.0, 0.0)
+
+
+def set_system():
+    for s in ('UmfPack', 'SparseGeneral', 'BandGeneral'):
+        try:
+            ops.system(s)
+            return
+        except Exception:
+            pass
+
+
+ALGOS = [('Newton',), ('ModifiedNewton', '-initial'), ('KrylovNewton',), ('NewtonLineSearch', 0.8), ('BFGS',)]
+
+
+def static_setup(dlam):
+    ops.wipeAnalysis()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    set_system()
+    ops.test('NormDispIncr', 1e-6, 50, 0)
+    ops.algorithm('Newton')
+    ops.integrator('LoadControl', dlam)
+    ops.analysis('Static')
+
+
+def try_step(dt=None, substep_fn=None):
+    ok = ops.analyze(1) if dt is None else ops.analyze(1, dt)
+    if ok == 0:
+        return 0
+    for a in ALGOS[1:]:
+        ops.algorithm(*a)
+        ok = ops.analyze(1) if dt is None else ops.analyze(1, dt)
+        if ok == 0:
+            ops.algorithm('Newton')
+            return 0
+    ops.algorithm('Newton')
+    if substep_fn:
+        ok = substep_fn()
+    return ok
+
+
+_ts = [0]
+
+
+def new_tag():
+    _ts[0] += 1
+    return _ts[0]
+
+
+def apply_patterns(items, zband=None):
+    """zband=(z0, z1): only loads on nodes / elements whose top is in (z0, z1] (staged construction)."""
+    ts, pt = new_tag(), new_tag()
+    ops.timeSeries('Linear', ts)
+    ops.pattern('Plain', pt, ts)
+    for it in items:
+        p = m['patterns'].get(it['pat'])
+        sf = float(it.get('sf', 1))
+        if not p:
+            log('  ! pattern not found', it['pat'])
+            continue
+        for t, F in p['nodal'].items():
+            if zband and not (zband[0] + 1e-6 < NODE_XYZ[int(t)][2] <= zband[1] + 1e-6):
+                continue
+            ops.load(int(t), *[sf * v for v in F])
+        for e, wy, wz, wx in p['ele']:
+            if zband and not (zband[0] + 1e-6 < ELE_TOP.get(e, 0.0) <= zband[1] + 1e-6):
+                continue
+            ops.eleLoad('-ele', e, '-type', '-beamUniform', sf * wy, sf * wz, sf * wx)
+            w = ELW.setdefault(e, [0.0, 0.0, 0.0])
+            w[0] += sf * wy; w[1] += sf * wz; w[2] += sf * wx
+    return pt
+
+
+def run_static_loads(items, nsteps, rec=None):
+    apply_patterns(items)
+    nsteps = max(1, int(nsteps))
+    static_setup(1.0 / nsteps)
+    for k in range(nsteps):
+        def sub():
+            ops.integrator('LoadControl', 1.0 / nsteps / 10)
+            r = ops.analyze(10)
+            ops.integrator('LoadControl', 1.0 / nsteps)
+            return r
+        if try_step(substep_fn=sub) != 0:
+            return False, 'no convergence at step %d/%d' % (k + 1, nsteps)
+        if rec:
+            rec.step(k, (k + 1) / nsteps)
+    return True, 'ok'
+
+
+def run_prev(name, seen=None):
+    """Run a prerequisite (gravity) case in place, then hold its loads constant."""
+    seen = seen or set()
+    if not name or name in seen:
+        return True
+    seen.add(name)
+    c = CASES.get(name)
+    if not c:
+        log('  ! initial case not found:', name)
+        return False
+    if c.get('prev'):
+        run_prev(c['prev'], seen)
+    if c['type'] in ('LinearStatic', 'NonlinearStatic'):
+        ok, msg = run_static_loads(c.get('loads', []), c.get('steps', 1) if c['type'] == 'NonlinearStatic' else 1)
+        ops.loadConst('-time', 0.0)
+        log('  - initial state', name, ':', msg)
+        return ok
+    log('  ! case awal harus LinearStatic/NonlinearStatic:', name)
+    return False
+
+
+# ------------------------------------------------------------------ results
+# ---- story shear: cut every story at mid-height and sum the element end forces of the nodes above the cut
+CUTS = []
+for _k in range(1, len(STORIES)):
+    _zc = 0.5 * (STORIES[_k - 1]['z'] + STORIES[_k]['z'])
+    _els = []
+    for _e in m['elements']:
+        _zs = [COORD[n][2] for n in _e['nodes']]
+        if min(_zs) < _zc < max(_zs):
+            _els.append((_e['tag'], [i for i, z in enumerate(_zs) if z > _zc], len(_zs)))
+    CUTS.append({'name': STORIES[_k]['name'], 'eles': _els})
+
+
+def story_shears():
+    out = {}
+    for c in CUTS:
+        vx = vy = 0.0
+        for e, idx, nn in c['eles']:
+            try:
+                f = list(ops.eleResponse(e, 'forces'))
+            except Exception:
+                f = []
+            if len(f) < 6 * nn:
+                continue
+            for i in idx:
+                vx += f[6 * i]
+                vy += f[6 * i + 1]
+        out[c['name']] = (vx, vy)
+    return out
+
+
+W_TOTAL = sum(MASSES.values()) * G
+H_TOTAL = (max(s['z'] for s in STORIES) - min(s['z'] for s in STORIES)) if STORIES else 1.0
+
+
+def story_disp(st, d):
+    try:
+        return _story_disp(st, d)
+    except Exception:
+        return 0.0
+
+
+def _story_disp(st, d):
+    if st.get('master'):
+        return ops.nodeDisp(st['master'], d + 1)
+    ns = st['nodes']
+    if not ns:
+        return 0.0
+    return sum(ops.nodeDisp(t, d + 1) for t in ns) / len(ns)
+
+
+def stations(f, w, L):
+    """Internal forces N,V2,V3,T,M2,M3 at NST stations from end forces f (localForce) and uniform load w."""
+    wy, wz, wx = w
+    out = []
+    xs = [L * k / (NST - 1) for k in range(NST)]
+    out += [-(f[0] + wx * x) for x in xs]                       # N  (tension +)
+    out += [-(f[1] + wy * x) for x in xs]                       # V2
+    out += [-(f[2] + wz * x) for x in xs]                       # V3
+    out += [-f[3] for x in xs]                                  # T
+    out += [-f[4] - x * f[2] - wz * x * x / 2 for x in xs]      # M2
+    out += [-f[5] + x * f[1] + wy * x * x / 2 for x in xs]      # M3
+    return [rnd(v) for v in out]
+
+
+def frame_forces(e):
+    if e in TRUSS:
+        try:
+            n_ = list(ops.eleResponse(e, 'axialForce'))[0]
+        except Exception:
+            n_ = 0.0
+        return [rnd(n_)] * NST + [0.0] * (5 * NST)
+    try:
+        f = ops.eleResponse(e, 'localForce')
+    except Exception:
+        f = [0.0] * 12
+    if not f or len(f) < 12:
+        f = [0.0] * 12
+    return stations(f, ELW.get(e, (0.0, 0.0, 0.0)), FLEN.get(e, 1.0))
+
+
+SHELL_PROP = {s['tag']: s for s in m['shells'] if s.get('tag')}
+STRAIN_SRC = {'src': 'element'}
+BUILD_CHECK = []
+
+
+def shell_results():
+    """Per shell element: mean generalized stresses (N11 N22 N12 M11 M22 M12 Q13 Q23) and strains (8).
+    The 'stresses' response of OpenSees shells returns these 8 resultants per Gauss point. Where an element
+    has no 'strains' response (e.g. ShellDKGT) the generalized strains are recovered from the resultants
+    with the elastic section constants (flagged in the results as strainSource = 'elastic')."""
+    out = {}
+    for e in SHELL_TAGS:
+        vals = []
+        for key in ('stresses', 'strains'):
+            try:
+                r = list(ops.eleResponse(e, key))
+            except Exception:
+                r = []
+            ng = len(r) // 8
+            vals += [sum(r[g * 8 + k] for g in range(ng)) / ng if ng else None for k in range(8)]
+        if vals[8] is None:
+            sp = SHELL_PROP.get(e, {})
+            E, nu, t = sp.get('E', 3e7), sp.get('nu', 0.2), sp.get('t', 0.2)
+            N1, N2, N3, M1, M2, M3 = [v or 0.0 for v in vals[:6]]
+            Et, D = E * t, E * t ** 3 / 12.0
+            vals[8:] = [(N1 - nu * N2) / Et, (N2 - nu * N1) / Et, 2 * (1 + nu) * N3 / Et,
+                        (M1 - nu * M2) / D, (M2 - nu * M1) / D, 2 * (1 + nu) * M3 / D, 0.0, 0.0]
+            STRAIN_SRC['src'] = 'elastic'
+        out[e] = [rnd(v or 0.0, 5) for v in vals]
+    return out
+
+
+SHELL_COV = 0.04
+
+
+def shell_compact(r, t):
+    """N11 N22 N12 M11 M22 M12 + max principal strain and its angle on the +z and -z faces."""
+    out = r[:6]
+    for z in (t / 2, -t / 2):
+        ex, ey, gxy = r[8] + z * r[11], r[9] + z * r[12], r[10] + z * r[13]
+        c, R = (ex + ey) / 2, math.hypot((ex - ey) / 2, gxy / 2)
+        out = out + [c + R]
+    for z in (t / 2, -t / 2):
+        ex, ey, gxy = r[8] + z * r[11], r[9] + z * r[12], r[10] + z * r[13]
+        out = out + [0.5 * math.atan2(gxy, ex - ey)]
+    # max tensile strain along the (local 1 / local 2) bar directions at the two bar layers (cover = SHELL_COV)
+    zc = max(0.0, t / 2 - SHELL_COV)
+    es = max(r[8] + z * r[11] for z in (zc, -zc))
+    es = max(es, max(r[9] + z * r[12] for z in (zc, -zc)))
+    out = out + [es]
+    return [rnd(v, 5) if i == 10 else rnd(v, 4) for i, v in enumerate(out)]
+
+
+def fiber_results():
+    """Per fiber element & integration point: strain at the 4 faces (+y,-y,+z,-z) and max/min rebar strain."""
+    out = {}
+    for e, npi in FIBER.items():
+        sp = SECPOST.get(FSEC.get(e), {})
+        hy, bz, bars = sp.get('hy', 0.2), sp.get('bz', 0.2), sp.get('bars', [])
+        row = []
+        for ip in range(1, npi + 1):
+            try:
+                d = list(ops.eleResponse(e, 'section', str(ip), 'deformation'))
+            except Exception:
+                d = []
+            if len(d) < 3:
+                row += [0.0] * 6
+                continue
+            eps, kz, ky = d[0], d[1], d[2]
+            fac = [eps - hy * kz, eps + hy * kz, eps + bz * ky, eps - bz * ky]
+            es = [eps - y * kz + z * ky for y, z in bars] or [eps]
+            row += [rnd(v, 5) for v in fac] + [rnd(max(es), 5), rnd(min(es), 5)]
+        out[e] = row
+    return out
+
+
+def hinge_state():
+    """Signed plastic rotation and the governing end moment of every hinge (for M–θp loops, energy and damage index)."""
+    out, pdc, lfc = [], {}, {}
+    for hg in HINGES:
+        tp, mo = 0.0, 0.0
+        try:
+            e = hg['ele']
+            if e not in lfc:
+                lfc[e] = list(ops.eleResponse(e, 'localForce'))
+            lf = lfc[e]
+            o = 0 if hg['end'] == 'i' else 6
+            mz, my = (lf[o + 5], lf[o + 4]) if len(lf) >= 12 else (0.0, 0.0)
+            if hg['kind'] == 'fiber':
+                if e not in pdc:
+                    pdc[e] = list(ops.eleResponse(e, 'plasticDeformation'))
+                pd = pdc[e]
+                if len(pd) >= 5:
+                    a, b = (pd[1], pd[3]) if hg['end'] == 'i' else (pd[2], pd[4])
+                    tp, mo = (a, mz) if abs(a) >= abs(b) else (b, my)
+                elif len(pd) >= 3:
+                    tp, mo = (pd[1] if hg['end'] == 'i' else pd[2]), mz
+            elif hg.get('zl'):
+                d = list(ops.eleResponse(hg['zl'], 'deformation'))
+                best = 0.0
+                for k, mm_ in ((0, mz), (1, my)):
+                    ix, k0 = hg['idx'][k], hg['K0'][k]
+                    if k0 and ix < len(d):
+                        th = d[ix] - (math.copysign(abs(mm_), d[ix]) / k0)
+                        if abs(th) > abs(best) or best == 0.0:
+                            best, mo = th, math.copysign(abs(mm_), d[ix])
+                tp = best
+        except Exception:
+            pass
+        out.append((tp, mo))
+    return out
+
+
+def hinge_rot():
+    """Plastic rotation of every hinge (rad, absolute).
+    fiber: forceBeamColumn 'plasticDeformation' (basic plastic deformations; 3D order eps, thz_i, thz_j, thy_i, thy_j, twist).
+    lumped: zeroLength rotation minus the elastic part M/K0, M = local end moment of the adjacent elastic element."""
+    out, pdc, lfc = [], {}, {}
+    for hg in HINGES:
+        v = 0.0
+        try:
+            if hg['kind'] == 'fiber':
+                e = hg['ele']
+                if e not in pdc:
+                    pdc[e] = list(ops.eleResponse(e, 'plasticDeformation'))
+                pd = pdc[e]
+                if len(pd) >= 5:
+                    v = max(abs(pd[1]), abs(pd[3])) if hg['end'] == 'i' else max(abs(pd[2]), abs(pd[4]))
+                elif len(pd) >= 3:
+                    v = abs(pd[1] if hg['end'] == 'i' else pd[2])
+            elif hg.get('zl'):
+                d = list(ops.eleResponse(hg['zl'], 'deformation'))
+                e = hg['ele']
+                if e not in lfc:
+                    lfc[e] = list(ops.eleResponse(e, 'localForce'))
+                lf = lfc[e]
+                o = 0 if hg['end'] == 'i' else 6
+                mz, my = (abs(lf[o + 5]), abs(lf[o + 4])) if len(lf) >= 12 else (0.0, 0.0)
+                vals = []
+                for k, mm in ((0, mz), (1, my)):
+                    ix, k0 = hg['idx'][k], hg['K0'][k]
+                    if k0 and ix < len(d):
+                        vals.append(max(0.0, abs(d[ix]) - mm / k0))
+                v = max(vals) if vals else 0.0
+        except Exception:
+            v = 0.0
+        out.append(v)
+    return out
+
+
+def infill_strain():
+    """Axial strain of each infill strut from the end-node displacements (negative = shortening)."""
+    out = []
+    for s in INFILLS:
+        try:
+            ci, cj = NODE_XYZ[s['i']], NODE_XYZ[s['j']]
+            ui, uj = ops.nodeDisp(s['i']), ops.nodeDisp(s['j'])
+            L = s['L']
+            e = [(cj[k] - ci[k]) / L for k in range(3)]
+            out.append(sum((uj[k] - ui[k]) * e[k] for k in range(3)) / L)
+        except Exception:
+            out.append(0.0)
+    return out
+
+
+def hinge_level(tp, ac):
+    lv, best = 'A', -1.0
+    for k, th in (('B', YIELD_TOL), ('IO', ac.get('IO')), ('LS', ac.get('LS')), ('CP', ac.get('CP')), ('C', ac.get('a')), ('E', ac.get('b'))):
+        if th and th > 0 and tp >= th and th >= best:
+            lv, best = k, th
+    return lv
+
+
+def base_vec():
+    ops.reactions()
+    return [-sum(ops.nodeReaction(t, k + 1) for t in BASE_NODES) for k in range(3)]
+
+
+class Rec:
+    """Load-step snapshots (deformed shape, shell & fiber state) and monitor histories, like ATENA steps/monitors."""
+    def __init__(self, n, xname):
+        self.n, self.every, self.xname = n, max(1, n // SNAPS), xname
+        self.snaps = []
+        self.mon = {'xname': xname, 'x': [0.0], 'V': [[0.0, 0.0, 0.0]], 'series': {mo['name']: [0.0] for mo in MON}, 'dof': {mo['name']: mo['dof'] for mo in MON},
+                    'stories': {s['name']: {k: [0.0] for k in ('ux', 'uy', 'dx', 'dy', 'vx', 'vy')} for s in STORIES}}
+        if INFILLS:
+            self.imin = [0.0] * len(INFILLS)
+        if HINGES:
+            self.hevery = max(1, n // 400)
+            self.mon['hingeHist'] = {'i': [0], 'tp': [[0.0] * len(HINGES)], 'M': [[0.0] * len(HINGES)]}
+            self.mon['hinge'] = {lv: [0] for lv in HLEV}
+            self.mon['hinge']['A'] = [len(HINGES)]
+            self.mon['hingeFirst'] = {}
+            self.hmax = [0.0] * len(HINGES)
+
+    def step(self, k, x):
+        progress(k, self.n)
+        V = base_vec()
+        self.mon['x'].append(rnd(x))
+        self.mon['V'].append([rnd(v) for v in V])
+        for mo in MON:
+            self.mon['series'][mo['name']].append(rnd(ops.nodeDisp(mo['tag'], DIRIDX.get(mo['dof'], 0) + 1)))
+        for row in story_table():
+            ss = self.mon['stories'][row['name']]
+            for key, src in (('ux', 'ux'), ('uy', 'uy'), ('dx', 'driftX'), ('dy', 'driftY'), ('vx', 'vx'), ('vy', 'vy')):
+                ss[key].append(row[src])
+        hp, inf = None, None
+        if INFILLS:
+            inf = infill_strain()
+            self.imin = [min(a, b) for a, b in zip(self.imin, inf)]
+        if HINGES:
+            if (k + 1) % self.hevery == 0 or k == self.n - 1:
+                hs = hinge_state()
+                hh = self.mon['hingeHist']
+                hh['i'].append(len(self.mon['x']) - 1)
+                hh['tp'].append([rnd(a, 4) for a, b in hs])
+                hh['M'].append([rnd(b, 4) for a, b in hs])
+            hp = hinge_rot()
+            self.hmax = [max(a, b) for a, b in zip(self.hmax, hp)]
+            cnt = {lv: 0 for lv in HLEV}
+            for v, hg in zip(hp, HINGES):
+                lv = hinge_level(v, hg['ac'])
+                cnt[lv] += 1
+            for lv in HLEV:
+                self.mon['hinge'][lv].append(cnt[lv])
+            # first time any hinge reaches B / IO / LS / CP / C / E (the capacity-curve markers)
+            reached = set(hinge_level(v, hg['ac']) for v, hg in zip(self.hmax, HINGES))
+            order = HLEV[1:]
+            top = max([order.index(x) for x in reached if x in order], default=-1)
+            for i in range(top + 1):
+                if order[i] not in self.mon['hingeFirst']:
+                    self.mon['hingeFirst'][order[i]] = {'x': rnd(x), 'i': len(self.mon['x']) - 1}
+        if (k + 1) % self.every == 0 or k == self.n - 1:
+            # compact arrays aligned with NODE_TAGS / SHELL_TAGS / FIBER_TAGS (see 'order' in the results file)
+            sr, fr = shell_results(), fiber_results()
+            self.snaps.append({'step': k + 1, 'x': rnd(x), 'V': [rnd(v) for v in V],
+                               'disp': [rnd(v, 4) for t in NODE_TAGS for v in ops.nodeDisp(t)[:3]],
+                               'shell': [v for t in SHELL_TAGS for v in shell_compact(sr[t], SHELL_T[t])],
+                               'fib': [rnd(v, 4) for t in FIBER_TAGS for v in fr[t]],
+                               'hp': [rnd(v, 4) for v in (hp or [])],
+                               'inf': [rnd(v, 4) for v in (inf or [])],
+                               'mv': mvlem_results() if MVLEM else []})
+
+    def out(self):
+        o = {'snaps': self.snaps, 'mon': self.mon}
+        if HINGES:
+            o['hingeMax'] = [rnd(v, 4) for v in self.hmax]
+        if INFILLS:
+            o['infMin'] = [rnd(v, 4) for v in self.imin]
+        return o
+
+
+def present_nodes():
+    try:
+        return set(ops.getNodeTags())
+    except Exception:
+        return set(NODE_TAGS)
+
+
+def mvlem_results():
+    """Per MVLEM_3D wall panel: max and min vertical macro-fiber strain ('Fiber_Strain')."""
+    out = []
+    for w in MVLEM:
+        try:
+            f = list(ops.eleResponse(w['tag'], 'Fiber_Strain'))
+        except Exception:
+            f = []
+        out.append([rnd(max(f), 5), rnd(min(f), 5)] if f else [0.0, 0.0])
+    return out
+
+
+def collect():
+    ops.reactions()
+    pn = present_nodes()
+    z6 = [0.0] * 6
+    disp = {t: ([rnd(v) for v in ops.nodeDisp(t)] if t in pn else z6) for t in NODE_TAGS}
+    reac = {t: ([rnd(v) for v in ops.nodeReaction(t)] if t in pn else z6) for t in BASE_NODES}
+    forces = {e: frame_forces(e) for e in FRAME_TAGS}
+    links = {}
+    for e in LINK_TAGS:
+        try:
+            links[e] = [rnd(v) for v in ops.eleResponse(e, 'basicForce')]
+        except Exception:
+            links[e] = []
+    base = [rnd(-sum(reac[t][k] for t in reac)) for k in range(6)]
+    return {'disp': disp, 'reac': reac, 'forces': forces, 'links': links, 'base': base, 'stories': story_table(),
+            'shell': shell_results(), 'fib': fiber_results(), 'hinge': [rnd(v, 4) for v in hinge_rot()] if HINGES else [],
+            'inf': [rnd(v, 4) for v in infill_strain()] if INFILLS else [],
+            'mvlem': mvlem_results() if MVLEM else []}
+
+
+def story_table():
+    rows, prev = [], None
+    sv = story_shears()
+    for st in STORIES:
+        ux, uy = story_disp(st, 0), story_disp(st, 1)
+        v = sv.get(st['name'], (0.0, 0.0))
+        row = {'name': st['name'], 'z': st['z'], 'ux': rnd(ux), 'uy': rnd(uy), 'driftX': 0.0, 'driftY': 0.0, 'vx': rnd(v[0]), 'vy': rnd(v[1])}
+        if prev is not None:
+            h = st['z'] - prev['z']
+            if h > 0:
+                row['driftX'] = rnd((ux - prev['ux']) / h)
+                row['driftY'] = rnd((uy - prev['uy']) / h)
+        rows.append(row)
+        prev = row
+    return rows
+
+
+def as_env(r, envelope=False):
+    """Store result as max/min pair (envelope for RS = +/-)."""
+    out = {'type': 'env', 'fib': r.get('fib', {}), 'hinge': r.get('hinge', []), 'inf': r.get('inf', []), 'mvlem': r.get('mvlem', [])}
+    for key in ('disp', 'reac', 'forces', 'links', 'shell'):
+        mx = r.get(key, {})
+        if envelope:
+            out[key] = {'max': mx, 'min': {k: [-abs(v) for v in vs] for k, vs in mx.items()}}
+        else:
+            out[key] = {'max': mx}          # min == max for a single state (not stored twice)
+    if envelope:
+        out['base'] = {'max': r['base'], 'min': [-abs(v) for v in r['base']]}
+    else:
+        out['base'] = {'max': r['base']}
+    out['stories'] = r.get('stories', [])
+    return out
+
+
+# ------------------------------------------------------------------ eigen
+def do_eigen(n):
+    n = max(1, int(n))
+    lam = None
+    for args in ((n,), ('-genBandArpack', n), ('-fullGenLapack', n)):
+        try:
+            lam = ops.eigen(*args)
+            if lam and all(l > 0 for l in lam):
+                break
+        except Exception as e:
+            log('  ! eigen', args, e)
+    if not lam:
+        raise RuntimeError('eigen failed')
+    modes = []
+    mtot = [sum(MASSES.values()) * MDIR[d] for d in range(3)]
+    for k, l in enumerate(lam, 1):
+        w = math.sqrt(abs(l))
+        T = 2 * math.pi / w if w > 0 else 0
+        phi = {t: ops.nodeEigenvector(t, k) for t in NODE_TAGS}
+        Mn = sum(ms * sum(MDIR[d] * phi[t][d] ** 2 for d in range(3)) for t, ms in MASSES.items())
+        L = [sum(ms * MDIR[d] * phi[t][d] for t, ms in MASSES.items()) for d in range(3)]
+        meff = [L[d] ** 2 / Mn if Mn > 0 else 0 for d in range(3)]
+        ratio = [meff[d] / mtot[d] if mtot[d] > 0 else 0 for d in range(3)]
+        modes.append({'mode': k, 'omega': w, 'T': T, 'f': 1 / T if T else 0, 'Mn': Mn, 'L': L, 'Gamma': [L[d] / Mn if Mn else 0 for d in range(3)],
+                      'ratio': ratio, 'phi': phi})
+    cum = [0, 0, 0]
+    for md in modes:
+        cum = [cum[d] + md['ratio'][d] for d in range(3)]
+        md['cum'] = cum[:]
+    return modes
+
+
+def modes_out(modes):
+    out = []
+    for md in modes:
+        mx = max(max(abs(v) for v in p[:3]) for p in md['phi'].values()) or 1.0
+        out.append({'mode': md['mode'], 'T': rnd(md['T']), 'f': rnd(md['f']), 'omega': rnd(md['omega']),
+                    'Ux': rnd(md['ratio'][0], 4), 'Uy': rnd(md['ratio'][1], 4), 'Uz': rnd(md['ratio'][2], 4),
+                    'SumUx': rnd(md['cum'][0], 4), 'SumUy': rnd(md['cum'][1], 4), 'SumUz': rnd(md['cum'][2], 4),
+                    'shape': {t: [rnd(v / mx, 5) for v in p[:3]] for t, p in md['phi'].items()}})
+    return out
+
+
+def interp(xs, ys, x):
+    if x <= xs[0]:
+        return ys[0]
+    for i in range(1, len(xs)):
+        if x <= xs[i]:
+            t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+            return ys[i - 1] + t * (ys[i] - ys[i - 1])
+    return ys[-1]
+
+
+def interp_dt(vals, dt, t):
+    """Linear interpolation in a uniformly sampled record (O(1)); zero after the end."""
+    x = t / dt
+    i = int(x)
+    if i >= len(vals) - 1:
+        return vals[-1] if i == len(vals) - 1 else 0.0
+    return vals[i] + (x - i) * (vals[i + 1] - vals[i])
+
+
+# ------------------------------------------------------------------ cases
+def add_results(acc, r):
+    """Superpose linear results (staged construction): dict-of-lists added elementwise."""
+    for key in ('disp', 'reac', 'forces', 'links', 'shell'):
+        a, b = acc.setdefault(key, {}), r.get(key, {})
+        for k, v in b.items():
+            if k in a and len(a[k]) == len(v):
+                a[k] = [x + y for x, y in zip(a[k], v)]
+            else:
+                a[k] = list(v)
+    acc['base'] = [x + y for x, y in zip(acc.get('base', [0.0] * 6), r['base'])]
+    acc['stories'] = r['stories']
+    for key in ('fib', 'hinge', 'inf', 'mvlem'):
+        acc[key] = r.get(key, acc.get(key))
+    return acc
+
+
+def case_staged(c):
+    """Linear sequential construction (like ETABS 'sequential construction'): for each story level the structure up
+    to that level is analysed under the loads applied at that level only, and the stage results are added. New stories
+    therefore start from zero displacement, so the columns of upper stories do not inherit the shortening below."""
+    levels = sorted(set(round(s['z'], 6) for s in STORIES))
+    acc, prev_z = {}, -1e9
+    for i, z in enumerate(levels):
+        build(zmax=z)
+        apply_patterns(c.get('loads', []), (prev_z, z))
+        static_setup(1.0)
+        ok = ops.analyze(1) == 0
+        r = collect()
+        for key in ('disp',):   # nodes not yet built report nothing; keep stage results only for existing tags
+            pass
+        add_results(acc, r)
+        log('  stage %d/%d: up to z = %.2f m %s' % (i + 1, len(levels), z, 'ok' if ok else 'FAILED'))
+        progress(i, len(levels))
+        prev_z = z
+        if not ok:
+            out = as_env(acc)
+            out.update({'ok': False, 'msg': 'stage %d failed' % (i + 1)})
+            return out
+    out = as_env(acc)
+    out.update({'ok': True, 'msg': 'linear staged construction, %d stages' % len(levels), 'staged': len(levels)})
+    return out
+
+
+def case_static(c):
+    if c.get('staged') in (True, 'ya') and c['type'] == 'LinearStatic':
+        return case_staged(c)
+    build()
+    if c.get('prev'):
+        run_prev(c['prev'])
+    n = c.get('steps', 1) if c['type'] == 'NonlinearStatic' else 1
+    rec = Rec(n, 'load factor λ') if c['type'] == 'NonlinearStatic' else None
+    ok, msg = run_static_loads(c.get('loads', []), n, rec)
+    r = collect()
+    out = as_env(r)
+    out.update({'ok': ok, 'msg': msg})
+    if rec:
+        out.update(rec.out())
+    return out
+
+
+def case_modal(c):
+    build()
+    if c.get('prev'):
+        run_prev(c['prev'])
+    modes = do_eigen(c.get('nModes', 12))
+    return {'ok': True, 'msg': 'ok', 'modes': modes_out(modes)}
+
+
+def cqc_rho(wi, wj, z):
+    r = wj / wi
+    return 8 * z * z * (1 + r) * r ** 1.5 / ((1 - r * r) ** 2 + 4 * z * z * r * (1 + r) ** 2)
+
+
+def case_rs(c):
+    build()
+    modes = do_eigen(c.get('nModes', 12))
+    f = FUNCS[c['func']]
+    d = DIRIDX.get(c.get('dir', 'X'), 0)
+    scale = float(c.get('scale', 1.0))
+    z = float(c.get('damping', 0.05))
+    per = []
+    for md in modes:
+        Sa = interp(f['T'], f['Sa'], md['T']) * G * scale
+        gam = md['Gamma'][d]
+        # equivalent static modal forces F = m * phi * Gamma * Sa
+        build()
+        ts, pt = new_tag(), new_tag()
+        ops.timeSeries('Linear', ts)
+        ops.pattern('Plain', pt, ts)
+        for t, ms in MASSES.items():
+            ph = md['phi'][t]
+            F = [ms * MDIR[k] * ph[k] * gam * Sa for k in range(3)] + [0, 0, 0]
+            if any(abs(v) > 0 for v in F):
+                ops.load(t, *F)
+        static_setup(1.0)
+        ops.algorithm('Linear')
+        ops.analyze(1)
+        per.append(collect())
+    ws = [md['omega'] for md in modes]
+    method = c.get('method', 'CQC')
+
+    def comb(vals):
+        n = len(vals)
+        if method == 'SRSS':
+            return math.sqrt(sum(v * v for v in vals))
+        s = 0.0
+        for i in range(n):
+            for j in range(n):
+                s += cqc_rho(ws[i], ws[j], z) * vals[i] * vals[j]
+        return math.sqrt(abs(s))
+
+    def comb_dict(key):
+        out = {}
+        for k in per[0][key]:
+            L = len(per[0][key][k])
+            out[k] = [rnd(comb([p[key][k][i] for p in per])) for i in range(L)]
+        return out
+
+    r = {'disp': comb_dict('disp'), 'reac': comb_dict('reac'), 'forces': comb_dict('forces'), 'links': comb_dict('links'), 'shell': comb_dict('shell'),
+         'base': [rnd(comb([p['base'][i] for p in per])) for i in range(6)]}
+    # story table from combined displacement; drift combined modally (not from combined disp)
+    rows = []
+    for i, st in enumerate(STORIES):
+        row = {'name': st['name'], 'z': st['z'],
+               'ux': rnd(comb([p['stories'][i]['ux'] for p in per])), 'uy': rnd(comb([p['stories'][i]['uy'] for p in per])),
+               'driftX': rnd(comb([p['stories'][i]['driftX'] for p in per])), 'driftY': rnd(comb([p['stories'][i]['driftY'] for p in per])),
+               'vx': rnd(comb([p['stories'][i].get('vx', 0) for p in per])), 'vy': rnd(comb([p['stories'][i].get('vy', 0) for p in per]))}
+        rows.append(row)
+    r['stories'] = rows
+    out = as_env(r, envelope=True)
+    out.update({'ok': True, 'msg': '%s, %d mode' % (method, len(modes)),
+                'modalBase': [rnd(p['base'][d]) for p in per]})
+    return out
+
+
+def control_node():
+    tops = [s for s in STORIES if s.get('master')]
+    if tops:
+        top = max(tops, key=lambda s: s['z'])
+        return top['master'], top['z']
+    zmax = max(r[3] for r in m['nodes'])
+    cands = [r[0] for r in m['nodes'] if abs(r[3] - zmax) < 1e-6 and r[0] < 100000]
+    return cands[0], zmax
+
+
+def lateral_pattern(kind, d):
+    w = {}
+    if kind == 'Modal':
+        modes = do_eigen(6)
+        best = max(modes, key=lambda md: md['ratio'][d])
+        for t, ms in MASSES.items():
+            w[t] = ms * best['phi'][t][d]
+        s = sum(w.values())
+        if s < 0:
+            w = {t: -v for t, v in w.items()}
+    elif kind == 'Triangular':
+        zmin = min(r[3] for r in m['nodes'])
+        for t, ms in MASSES.items():
+            w[t] = ms * (COORD[t][2] - zmin)
+    else:
+        for t, ms in MASSES.items():
+            w[t] = ms
+    tot = sum(w.values()) or 1.0
+    return {t: v / tot for t, v in w.items()}
+
+
+def case_pushover(c):
+    build()
+    if c.get('prev'):
+        run_prev(c['prev'])
+    d = DIRIDX.get(c.get('dir', 'X'), 0)
+    w = lateral_pattern(c.get('pattern', 'Modal'), d)
+    ts, pt = new_tag(), new_tag()
+    ops.timeSeries('Linear', ts)
+    ops.pattern('Plain', pt, ts)
+    for t, v in w.items():
+        F = [0.0] * 6
+        F[d] = v
+        if abs(v) > 0:
+            ops.load(t, *F)
+    cn, H = control_node()
+    zmin = min(r[3] for r in m['nodes'])
+    tgt = float(c.get('target', 0.02))
+    target = tgt * (H - zmin) if tgt < 0.2 else tgt
+    n = max(1, int(c.get('steps', 200)))
+    du = target / n
+    # displacement path: monotonic, or cyclic (0 → +a → −a → 0 for each amplitude, 'cycles' times)
+    incs = [du] * n
+    if c.get('protocol') == 'cyclic':
+        amps = [float(v) for v in str(c.get('amps', '0.25 0.5 0.75 1.0')).replace(',', ' ').split() if v.strip()]
+        ncyc = max(1, int(c.get('cycles', 2)))
+        path = []
+        for a_ in amps:
+            for _ in range(ncyc):
+                path += [a_ * target, -a_ * target, 0.0]
+        total = sum(abs(b_ - a_) for a_, b_ in zip([0.0] + path[:-1], path)) or target
+        incs, cur = [], 0.0
+        for p_ in path:
+            ns = max(2, int(round(n * abs(p_ - cur) / total)))
+            incs += [(p_ - cur) / ns] * ns
+            cur = p_
+        n = len(incs)
+        log('  cyclic pushover: amplitudes', amps, 'x', ncyc, 'cycles,', n, 'steps')
+    ops.wipeAnalysis()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    set_system()
+    ops.test('NormDispIncr', 1e-6, 100, 0)
+    ops.algorithm('Newton')
+    ops.integrator('DisplacementControl', cn, d + 1, du)
+    ops.analysis('Static')
+    curve = {'disp': [0.0], 'shear': [0.0]}
+    hist = {s['name']: [0.0] for s in STORIES}
+    rec = Rec(n, 'roof displacement (m)')
+    ok_all, msg = True, 'ok'
+    cur_du = du
+    for k in range(n):
+        if incs[k] != cur_du:
+            cur_du = incs[k]
+            ops.integrator('DisplacementControl', cn, d + 1, cur_du)
+
+        def sub():
+            ops.integrator('DisplacementControl', cn, d + 1, cur_du / 5)
+            r = ops.analyze(5)
+            ops.integrator('DisplacementControl', cn, d + 1, cur_du)
+            return r
+        if try_step(substep_fn=sub) != 0:
+            ok_all, msg = False, 'stopped at step %d/%d (no convergence)' % (k + 1, n)
+            break
+        ops.reactions()
+        V = -sum(ops.nodeReaction(t, d + 1) for t in BASE_NODES)
+        curve['disp'].append(rnd(ops.nodeDisp(cn, d + 1)))
+        curve['shear'].append(rnd(V))
+        for s in STORIES:
+            hist[s['name']].append(rnd(story_disp(s, d)))
+        rec.step(k, ops.nodeDisp(cn, d + 1))
+    r = collect()
+    out = as_env(r)
+    out.update({'ok': ok_all, 'msg': msg, 'curve': curve, 'storyHist': hist, 'controlNode': cn, 'dir': c.get('dir', 'X'), 'protocol': c.get('protocol', 'mono')})
+    out.update(rec.out())
+    return out
+
+
+def case_th(c):
+    build()
+    if c.get('prev'):
+        run_prev(c['prev'])
+    d = DIRIDX.get(c.get('dir', 'X'), 0)
+    f = FUNCS[c['func']]
+    z = float(c.get('damping', 0.05))
+    lam = ops.eigen('-fullGenLapack', 2) if len(MASSES) < 3 else ops.eigen(2)
+    w1, w2 = math.sqrt(lam[0]), math.sqrt(lam[1] if len(lam) > 1 else lam[0] * 9)
+    a0, a1 = 2 * z * w1 * w2 / (w1 + w2), 2 * z / (w1 + w2)
+    ops.rayleigh(a0, 0.0, 0.0, a1)
+    fac = float(c.get('scale', 1.0)) * (G if f.get('units', 'g') == 'g' else 1.0)
+    # components: the main record + optional extra directions (bidirectional / vertical excitation)
+    comps = [(d, f, fac)]
+    extra = list(c.get('comps', []) or [])
+    for k_ in ('2', '3'):
+        if c.get('func' + k_):
+            extra.append({'func': c['func' + k_], 'dir': c.get('dir' + k_, 'Y'), 'scale': c.get('scale' + k_, c.get('scale', 1.0))})
+    for cc in extra:
+        if cc.get('func') in FUNCS and cc.get('dir') in DIRIDX:
+            fc = FUNCS[cc['func']]
+            comps.append((DIRIDX[cc['dir']], fc, float(cc.get('scale', 1.0)) * (G if fc.get('units', 'g') == 'g' else 1.0)))
+    for dd, ff, fa in comps:
+        ts, pt = new_tag(), new_tag()
+        ops.timeSeries('Path', ts, '-dt', ff['dt'], '-values', *ff['values'], '-factor', fa)
+        ops.pattern('UniformExcitation', pt, dd + 1, '-accel', ts)
+    if len(comps) > 1:
+        log('  multi-directional excitation:', ', '.join('%s×%.3g' % ('XYZ'[dd], fa / G) for dd, ff, fa in comps))
+    ops.wipeAnalysis()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    set_system()
+    ops.test('NormDispIncr', 1e-6, 50, 0)
+    ops.algorithm('Newton')
+    ops.integrator('Newmark', 0.5, 0.25)
+    ops.analysis('Transient')
+    dt = float(c.get('dt', f['dt']))
+    n = int(c.get('steps', len(f['values'])))
+    tail = float(c.get('tail', 0) or 0)          # free vibration after the record (for residual drift)
+    n_rec = n
+    n += int(round(tail / dt)) if tail > 0 else 0
+    pfa = {s['name']: 0.0 for s in STORIES}     # peak absolute floor acceleration (g), direction d
+    agf = [ff for dd, ff, fa in comps if dd == d]
+    agfac = [fa for dd, ff, fa in comps if dd == d]
+    cn, H = control_node()
+    hist = {'time': [0.0], 'ag': [0.0], 'roof': [0.0], 'base': [0.0]}
+    sh = {s['name']: [0.0] for s in STORIES}
+    fenv = {e: [0.0] * (6 * NST) for e in FRAME_TAGS}
+    denv = {s['name']: 0.0 for s in STORIES}
+    ok_all, msg = True, 'ok'
+    every = max(1, n // 2000)
+    tvec = [i * f['dt'] for i in range(len(f['values']))]
+    light = bool(c.get('light'))
+    lim = float(c.get('collapseDrift', 0.10))
+    collapse = False
+    rec = None if light else Rec(n, 'time (s)')
+    for k in range(n):
+        def sub():
+            return ops.analyze(4, dt / 4)
+        if try_step(dt=dt, substep_fn=sub) != 0:
+            ok_all, msg = False, 'stopped at t=%.3f s (no convergence)' % ops.getTime()
+            break
+        t = ops.getTime()
+        for e in ([] if light else FRAME_TAGS):
+            fr = frame_forces(e)
+            fe = fenv[e]
+            for i in range(6 * NST):
+                if abs(fr[i]) > abs(fe[i]):
+                    fe[i] = fr[i]
+        prev = None
+        for s in STORIES:
+            u = story_disp(s, d)
+            if prev is not None and s['z'] > prev[0]:
+                dr = abs(u - prev[1]) / (s['z'] - prev[0])
+                denv[s['name']] = max(denv[s['name']], dr)
+            prev = (s['z'], u)
+        try:
+            ag_t = sum(interp_dt(ff['values'], ff['dt'], t) * fa for ff, fa in zip(agf, agfac))
+            for s in STORIES:
+                ac = ops.nodeAccel(s['master'] if s.get('master') else s['nodes'][0], d + 1) + ag_t
+                pfa[s['name']] = max(pfa[s['name']], abs(ac) / G)
+        except Exception:
+            pass
+        if k % every == 0 or k == n - 1:
+            ops.reactions()
+            hist['time'].append(rnd(t))
+            hist['ag'].append(rnd(interp_dt(f['values'], f['dt'], t) * fac / G))
+            hist['roof'].append(rnd(ops.nodeDisp(cn, d + 1)))
+            hist['base'].append(rnd(-sum(ops.nodeReaction(tg, d + 1) for tg in BASE_NODES)))
+            for s in STORIES:
+                sh[s['name']].append(rnd(story_disp(s, d)))
+        if rec:
+            rec.step(k, t)
+        if light and max(denv.values() or [0.0]) > lim:
+            collapse = True
+            break
+    if light:
+        return {'ok': ok_all, 'collapse': collapse or not ok_all, 'drift': max(denv.values() or [0.0]), 'driftStory': dict(denv),
+                'pfa': max(pfa.values() or [0.0]), 'roof': max(abs(v) for v in hist['roof']) if hist['roof'] else 0.0}
+    r = collect()
+    out = as_env(r)
+    out['forcesEnv'] = {e: [rnd(v) for v in fe] for e, fe in fenv.items()}
+    resid, prev = {}, None
+    for s in STORIES:
+        u = story_disp(s, d)
+        resid[s['name']] = rnd(abs(u - prev[1]) / (s['z'] - prev[0])) if prev is not None and s['z'] > prev[0] else 0.0
+        prev = (s['z'], u)
+    out.update({'residualDrift': resid, 'pfa': {k: rnd(v) for k, v in pfa.items()}, 'tail': tail, 'nRecord': n_rec})
+    out.update({'ok': ok_all, 'msg': msg, 'hist': hist, 'storyHist': sh, 'driftEnv': {k: rnd(v) for k, v in denv.items()},
+                'controlNode': cn, 'dir': c.get('dir', 'X')})
+    out.update(rec.out())
+    return out
+
+
+def sa_record(vals, dt, T, zeta=0.05):
+    """Pseudo-acceleration of a linear SDOF (Newmark average acceleration), same units as vals."""
+    w = 2 * math.pi / T
+    k, cc = w * w, 2 * zeta * w
+    sub = max(1, int(math.ceil(dt / (T / 20.0))))
+    h = dt / sub
+    kh = k + 2 * cc / h + 4 / (h * h)
+    u = v = umax = 0.0
+    a = -vals[0]
+    for i in range(1, len(vals)):
+        for j in range(1, sub + 1):
+            p = -(vals[i - 1] + (vals[i] - vals[i - 1]) * j / sub)
+            un = (p + 4 / (h * h) * u + 4 / h * v + a + cc * (2 / h * u + v)) / kh
+            vn = 2 / h * (un - u) - v
+            a = 4 / (h * h) * (un - u) - 4 / h * v - a
+            u, v = un, vn
+            umax = max(umax, abs(u))
+    return k * umax
+
+
+def case_ida(c):
+    """Incremental dynamic analysis: every record scaled to each IM level (Sa(T1) or PGA, in g).
+    The run list can be split over several processes (--part=k/N) and merged by the app."""
+    recs = c.get('records') or []
+    if isinstance(recs, str):
+        recs = [x.strip() for x in recs.split(',')]
+    recs = [r for r in recs if r in FUNCS]
+    levels = [float(v) for v in str(c.get('levels', '0.1 0.2 0.3 0.5 0.75 1.0 1.25 1.5')).replace(',', ' ').split() if v.strip()]
+    if not recs or not levels:
+        return {'ok': False, 'msg': 'IDA needs at least 1 record and 1 IM level'}
+    build()
+    lam = ops.eigen('-fullGenLapack', 1) if len(MASSES) < 3 else ops.eigen(1)
+    T1 = float(c.get('T1') or 0) or 2 * math.pi / math.sqrt(lam[0])
+    im_kind = c.get('im', 'Sa')
+    zeta = float(c.get('damping', 0.05))
+    runs = [(r, lv) for r in recs for lv in levels]
+    k_part, n_part = PART
+    mine = [x for i, x in enumerate(runs) if i % n_part == k_part]
+    out = {'T1': rnd(T1), 'im': im_kind, 'levels': levels, 'records': {}}
+    for r in recs:
+        f = FUNCS[r]
+        vals = [v if f.get('units', 'g') == 'g' else v / G for v in f['values']]
+        im_rec = sa_record(vals, f['dt'], T1, zeta) if im_kind == 'Sa' else max(abs(v) for v in vals)
+        out['records'][r] = {'imRec': rnd(im_rec), 'pts': []}
+    log('  IDA: T1 = %.3f s, %d records x %d levels = %d analyses (part %d/%d: %d)' % (T1, len(recs), len(levels), len(runs), k_part + 1, n_part, len(mine)))
+    for i, (r, lv) in enumerate(mine):
+        rr = out['records'][r]
+        sc = lv / max(rr['imRec'], 1e-9)
+        c2 = {'func': r, 'dir': c.get('dir', 'X'), 'scale': sc, 'damping': zeta, 'prev': c.get('prev'), 'light': True,
+              'collapseDrift': float(c.get('collapseDrift', 0.10)), 'comps': [], 'func2': None, 'func3': None}
+        try:
+            res = case_th(c2)
+        except Exception as e:
+            res = {'ok': False, 'collapse': True, 'drift': float('nan'), 'pfa': 0.0, 'roof': 0.0}
+            log('  ! IDA', r, lv, e)
+        rr['pts'].append([lv, rnd(res['drift']), rnd(res['pfa']), bool(res['collapse']), rnd(sc)])
+        log('  IDA %s  IM=%.3f g  scale %.3f  max drift %.4f%s' % (r, lv, sc, res['drift'], '  COLLAPSE' if res['collapse'] else ''))
+        progress(i, len(mine))
+    for rr in out['records'].values():
+        rr['pts'].sort(key=lambda p: p[0])
+    return {'ok': True, 'msg': '%d analyses' % len(mine), 'ida': out, 'part': [k_part, n_part], 'type': 'ida'}
+
+
+def proto(mode, A, n, pos, neg):
+    """Same loading protocol as OS.Mat.protocol in the GUI."""
+    pts, seg = [0.0], 40
+
+    def add(to):
+        fr = pts[-1]
+        for k in range(1, seg + 1):
+            pts.append(fr + (to - fr) * k / seg)
+    if mode == 'mono':
+        add(A * (pos if pos >= neg else -neg))
+        return pts
+    for k in range(1, n + 1):
+        add(A * k / n * pos)
+        add(-A * k / n * neg)
+    add(0.0)
+    return pts
+
+
+def material_tests():
+    """Stress-strain of every material under the GUI protocol, computed by OpenSees (testUniaxialMaterial)."""
+    out = {}
+    ops.wipe()
+    ops.model('basic', '-ndm', 3, '-ndf', 6)
+    build_materials()
+    for t in m.get('matTests', []):
+        try:
+            ops.testUniaxialMaterial(t['tag'])
+            xs, ys = proto(t['mode'], t['A'], t['n'], t['pos'], t['neg']), []
+            for e in xs:
+                ops.setStrain(e)
+                ys.append(ops.getStress() / (1.0 if t['raw'] else 1000.0))
+            out[t['name']] = {'x': [rnd(v) for v in xs], 'y': [rnd(v) for v in ys]}
+        except Exception as ex:
+            log('  ! material test', t['name'], 'failed:', ex)
+    return out
+
+
+def section_tests():
+    """Cyclic moment-curvature of every fiber section at constant axial load (zeroLengthSection), by OpenSees."""
+    out = {}
+    for st in m.get('secTests', []):
+        res = {}
+        for axis, dof in (('z', 6), ('y', 5)):
+            try:
+                ops.wipe()
+                ops.model('basic', '-ndm', 3, '-ndf', 6)
+                build_materials()
+                ops.node(1, 0, 0, 0)
+                ops.node(2, 0, 0, 0)
+                ops.fix(1, 1, 1, 1, 1, 1, 1)
+                ops.fix(2, 0, 1, 1, 1, 0 if dof == 5 else 1, 0 if dof == 6 else 1)
+                ops.element('zeroLengthSection', 1, 1, 2, st['tag'])
+                ops.timeSeries('Constant', 1)
+                ops.pattern('Plain', 1, 1)
+                ops.load(2, st['P'], 0, 0, 0, 0, 0)
+                ops.constraints('Plain'); ops.numberer('Plain'); ops.system('BandGeneral')
+                ops.test('NormUnbalance', 1e-8, 50, 0); ops.algorithm('Newton')
+                ops.integrator('LoadControl', 0.0); ops.analysis('Static'); ops.analyze(1)
+                ops.timeSeries('Linear', 2)
+                ops.pattern('Plain', 2, 2)
+                F = [0.0] * 6; F[dof - 1] = 1.0
+                ops.load(2, *F)
+                ops.test('NormDispIncr', 1e-9, 100, 0)
+                xs, ys, cur = [0.0], [0.0], 0.0
+                for tgt in proto(st['mode'], st['phi'], st['n'], 1, 1)[1:]:
+                    ops.integrator('DisplacementControl', 2, dof, tgt - cur)
+                    ops.analysis('Static')
+                    if ops.analyze(1) != 0:
+                        break
+                    cur = ops.nodeDisp(2, dof)
+                    xs.append(rnd(cur)); ys.append(rnd(ops.getLoadFactor(2)))
+                res[axis] = {'x': xs, 'y': ys}
+            except Exception as ex:
+                log('  ! section test', st['name'], axis, 'failed:', ex)
+        out[st['name']] = {'P': st['P'], 'curves': res}
+    return out
+
+
+RUNNERS = {'IDA': case_ida, 'LinearStatic': case_static, 'NonlinearStatic': case_static, 'Modal': case_modal,
+           'ResponseSpectrum': case_rs, 'Pushover': case_pushover, 'TimeHistory': case_th}
+
+
+# ------------------------------------------------------------------ combinations
+def combine(results, combo):
+    keys = ('disp', 'reac', 'forces', 'links', 'shell')
+    out = {'type': 'env', 'ok': True, 'msg': combo['type']}
+    usable = [(it['c'], float(it.get('sf', 1))) for it in combo['items'] if it['c'] in results and 'disp' in results[it['c']]]
+    if not usable:
+        return {'ok': False, 'msg': 'no linear/static/RS case to combine'}
+    skipped = [it['c'] for it in combo['items'] if not (it['c'] in results and 'disp' in results[it['c']])]
+    if skipped:
+        out['msg'] += ' (skipped: %s)' % ', '.join(skipped)
+
+    def comb_arr(get):
+        mx = mn = None
+        for name, sf in usable:
+            a, b = get(results[name], 'max'), get(results[name], 'min')
+            if a is None:
+                continue
+            if b is None:
+                b = a
+            hi = [sf * x if sf >= 0 else sf * y for x, y in zip(a, b)]
+            lo = [sf * y if sf >= 0 else sf * x for x, y in zip(a, b)]
+            if combo['type'] == 'Envelope':
+                mx = hi if mx is None else [max(p, q) for p, q in zip(mx, hi)]
+                mn = lo if mn is None else [min(p, q) for p, q in zip(mn, lo)]
+            else:
+                mx = hi if mx is None else [p + q for p, q in zip(mx, hi)]
+                mn = lo if mn is None else [p + q for p, q in zip(mn, lo)]
+        return [rnd(v) for v in (mx or [])], [rnd(v) for v in (mn or [])]
+
+    for key in keys:
+        if key not in results[usable[0][0]]:
+            continue
+        ref = results[usable[0][0]][key]['max']
+        mxd, mnd = {}, {}
+        for k in ref:
+            a, b = comb_arr(lambda r, w: r[key].get(w, {}).get(k))
+            mxd[k], mnd[k] = a, b
+        out[key] = {'max': mxd, 'min': mnd}
+    a, b = comb_arr(lambda r, w: r['base'].get(w))
+    out['base'] = {'max': a, 'min': b}
+    return out
+
+
+# ------------------------------------------------------------------ main
+def main():
+    want = None
+    for a in sys.argv[1:]:
+        if a.startswith('--cases'):
+            want = set(a.split('=', 1)[1].split(',')) if '=' in a else None
+    log('OpenSees Studio runner — model', m['name'])
+    log('  nodes %d, elements %d (frame %d, shell %d, link %d), total mass %.2f t' % (
+        len(m['nodes']), len(m['elements']), len(FRAME_TAGS), len(SHELL_TAGS), len(LINK_TAGS), sum(MASSES.values())))
+    for w in m.get('warnings', []):
+        log('  ! ' + w)
+    results, info = {}, {}
+    t0 = time.time()
+    tests = {}
+    if '--no-tests' not in sys.argv:
+        log('> Verifying materials & sections (testUniaxialMaterial / zeroLengthSection) ...')
+        PROG['case'] = 'material test & penampang'
+        progress(stage='tests')
+        try:
+            tests = {'materials': material_tests(), 'sections': section_tests()}
+        except Exception as ex:
+            log('  ! material/section tests skipped:', ex)
+    todo = [c for c in m['cases'] if not (want and c['name'] not in want) and RUNNERS.get(c['type']) and c.get('run') not in (False, 'tidak')]
+    PROG['nc'] = max(1, len(todo))
+    for ci, c in enumerate(todo):
+        fn = RUNNERS.get(c['type'])
+        PROG['case'], PROG['ci'] = c['name'], ci
+        progress(stage='start')
+        t1 = time.time()
+        log('> Case %s (%s) ...' % (c['name'], c['type']))
+        try:
+            r = fn(c)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            r = {'ok': False, 'msg': 'error: %s' % e}
+        r['caseType'] = c['type']
+        r['time'] = round(time.time() - t1, 2)
+        results[c['name']] = r
+        log('  %s  %s  (%.1f s)' % ('OK ' if r.get('ok') else 'FAILED', r.get('msg', ''), r['time']))
+        PROG['ci'] = ci + 1
+        progress(stage='done' if r.get('ok') else 'failed')
+    combos = {}
+    for cb in m.get('combos', []):
+        pool = dict(results)
+        pool.update(combos)
+        try:
+            combos[cb['name']] = combine(pool, cb)
+        except Exception as e:
+            combos[cb['name']] = {'ok': False, 'msg': 'error: %s' % e}
+        log('> Combo %s: %s' % (cb['name'], combos[cb['name']].get('msg')))
+    try:
+        ver = ops.version()
+    except Exception:
+        ver = '?'
+    res = {'format': 'opensees-studio-results', 'version': 1,
+           'meta': {'name': m['name'], 'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'runtime': round(time.time() - t0, 2), 'opensees': str(ver)},
+           'model': {'nodes': m['nodes'], 'frames': [{k: f[k] for k in ('tag', 'i', 'j', 'fid', 'sec', 'kind', 'L', 'axes')} for f in m['frames']],
+                     'shells': [{'tag': s['tag'], 'nodes': s['nodes'], 'kind': s['kind']} for s in m['shells']],
+                     'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
+                     'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
+                     'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
+                     'infills': INFILLS, 'mvlem': MVLEM,
+                     'fiberNp': FIBER, 'monitors': MON,
+                     'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS}},
+           'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
+           'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
+    with open(OUT, 'w') as fh:
+        json.dump(res, fh, separators=(',', ':'))
+    log('Results saved to', OUT)
+    PROG['case'], PROG['ci'] = 'finished', PROG['nc']
+    progress(stage='finished')
+
+
+if __name__ == '__main__':
+    main()

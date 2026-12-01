@@ -1,0 +1,443 @@
+/* OpenSees Studio — post-processor in the style of ATENA: banded contours with a stepped legend, crack patterns,
+   rebar yield / concrete crushing markers, principal vectors, load-step slider with monitors, tables and charts */
+(function (G) {
+  const OS = G.OS, h = OS.h, $ = OS.$;
+  const A = () => OS.App;
+  const COMP = ['N', 'V2', 'V3', 'T', 'M2', 'M3'];
+  const COMP_LBL = { N: 'Aksial N (kN)', V2: 'Geser V2 (kN)', V3: 'Geser V3 (kN)', T: 'Torsi T (kNm)', M2: 'Momen M2 (kNm)', M3: 'Momen M3 (kNm)' };
+  const LOBATTO = { 2: [0, 1], 3: [0, 0.5, 1], 4: [0, 0.2764, 0.7236, 1], 5: [0, 0.1727, 0.5, 0.8273, 1], 6: [0, 0.1175, 0.3574, 0.6426, 0.8825, 1], 7: [0, 0.0849, 0.2656, 0.5, 0.7344, 0.9151, 1] };
+  const QS = [
+    ['Utot', 'Perpindahan', '|U| total', 'mm', 'node'], ['Ux', 'Perpindahan', 'Ux', 'mm', 'node'], ['Uy', 'Perpindahan', 'Uy', 'mm', 'node'], ['Uz', 'Perpindahan', 'Uz', 'mm', 'node'],
+    ['S1', 'Shell — tegangan', 'σ1 utama maks (sisi kritis)', 'MPa', 'shell'], ['S2', 'Shell — tegangan', 'σ2 utama min (tekan)', 'MPa', 'shell'],
+    ['Sxx', 'Shell — tegangan', 'σxx membran', 'MPa', 'shell'], ['Syy', 'Shell — tegangan', 'σyy membran', 'MPa', 'shell'], ['Sxy', 'Shell — tegangan', 'τxy membran', 'MPa', 'shell'],
+    ['N11', 'Shell — gaya', 'N11', 'kN/m', 'shell'], ['N22', 'Shell — gaya', 'N22', 'kN/m', 'shell'], ['N12', 'Shell — gaya', 'N12', 'kN/m', 'shell'],
+    ['M11', 'Shell — gaya', 'M11', 'kNm/m', 'shell'], ['M22', 'Shell — gaya', 'M22', 'kNm/m', 'shell'], ['M12', 'Shell — gaya', 'M12', 'kNm/m', 'shell'],
+    ['E1', 'Shell — regangan & retak', 'ε1 utama maks', '‰', 'shell'], ['W', 'Shell — regangan & retak', 'Lebar retak (estimasi)', 'mm', 'shell'],
+    ['FcT', 'Frame — serat', 'Regangan tarik beton maks', '‰', 'frame'], ['FcC', 'Frame — serat', 'Regangan tekan beton min', '‰', 'frame'],
+    ['FsT', 'Frame — serat', 'Regangan tulangan/baja maks', '‰', 'frame'], ['FsR', 'Frame — serat', 'Rasio leleh εs/εy', '', 'frame'],
+  ].map(([id, g, lbl, unit, on]) => ({ id, g, lbl, unit, on }));
+  const QM = Object.fromEntries(QS.map(q => [q.id, q]));
+  const PAL = {
+    atena: [[0, [0, 0, 160]], [0.15, [0, 60, 255]], [0.35, [0, 200, 255]], [0.5, [0, 220, 90]], [0.65, [200, 240, 0]], [0.8, [255, 170, 0]], [1, [220, 0, 0]]],
+    diverging: [[0, [33, 76, 180]], [0.5, [245, 245, 245]], [1, [190, 30, 45]]],
+    grey: [[0, [235, 235, 235]], [1, [40, 40, 40]]],
+  };
+  const pcol = (pal, t, a = 1) => { const S = PAL[pal] || PAL.atena; t = Math.max(0, Math.min(1, t)); let i = 0; while (i < S.length - 2 && t > S[i + 1][0]) i++; const [t0, c0] = S[i], [t1, c1] = S[i + 1]; const u = (t - t0) / ((t1 - t0) || 1); const c = c0.map((v, k) => Math.round(v + (c1[k] - v) * u)); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+
+  const P = OS.Post = {
+    R: null, charts: [], dockTab: 'charts', picked: null, cache: {},
+    st: { key: null, src: 'cases', mode: 'contour', q: 'Utot', comp: 'M3', side: 'max', step: -1, scale: 0, auto: true, deformed: true, mesh: true, cracks: true, crackMin: 0.0, yieldMk: true, vectors: false, minmax: true,
+      bands: 12, rangeMode: 'auto', vmin: 0, vmax: 1, smooth: true, pal: 'atena', bg: 'light', vis: { Column: true, Beam: true, Brace: true, Slab: true, Wall: true }, zlo: 0, zhi: 1e9, modeNo: 1, anim: false, play: false, monitor: true, diagScale: 1, labels: true },
+    load(R) {
+      this.R = R; this.nst = R.nst || 5; this.cache = {}; this.picked = null;
+      this.coord = {}; R.model.nodes.forEach(([t, x, y, z]) => { this.coord[t] = [x, y, z]; });
+      this.fr = R.model.frames; this.sh = R.model.shells.filter(s => s.tag); this.shM = R.model.shells.filter(s => !s.tag); this.lk = R.model.links || [];
+      this.sp = R.model.secPost || {}; this.shInfo = R.model.shellInfo || {}; this.fnp = R.model.fiberNp || {};
+      const ord = R.model.order || {}; this.ord = { nodes: ord.nodes || [], shells: ord.shells || [], fibers: ord.fibers || [] };
+      this.ordIdx = {}; ['nodes', 'shells', 'fibers'].forEach(k => { const m = new Map(); this.ord[k].forEach((t, i) => m.set(t, i)); this.ordIdx[k] = m; });
+      this.fibOff = new Map(); let off = 0; this.ord.fibers.forEach(t => { this.fibOff.set(t, off); off += 6 * (this.fnp[t] || 5); });
+      this.shAxes = {}; this.sh.forEach(s => { this.shAxes[s.tag] = this.axesOf(s.nodes.map(t => this.coord[t])); });
+      const v = Object.values(this.coord); const lo = [0, 1, 2].map(k => Math.min(...v.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...v.map(p => p[k])));
+      this.size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1; this.zmin = lo[2]; this.zmax = hi[2];
+      const st = this.st; st.zlo = this.zmin - 1; st.zhi = this.zmax + 1;
+      const all = this.allKeys(); const first = all.find(k => this.res(k) && (this.res(k).snaps || this.res(k).disp)) || all[0];
+      if (first) { st.key = first.k; st.src = first.src; }
+      st.step = -1; st.mode = this.res() && this.res().modes && !this.res().disp ? 'mode' : 'contour';
+      this.charts = []; this.autoCharts();
+    },
+    axesOf(c) { const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], nz = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }; const n = nz(c.length === 4 ? cr(sub(c[2], c[0]), sub(c[3], c[1])) : cr(sub(c[1], c[0]), sub(c[2], c[0]))); const e1 = nz(sub(c[1], c[0])); return { e1, e2: cr(n, e1), n }; },
+    allKeys() { const R = this.R; if (!R) return []; return [...Object.keys(R.cases).map(k => ({ k, src: 'cases' })), ...Object.keys(R.combos || {}).map(k => ({ k, src: 'combos' }))]; },
+    res(o) { o = o || { k: this.st.key, src: this.st.src }; return this.R && this.R[o.src] && this.R[o.src][o.k]; },
+    cur() { return this.res(); },
+    setCase(k) { const it = this.allKeys().find(x => x.k === k); if (!it) return; const st = this.st; st.key = k; st.src = it.src; st.step = -1; st.play = false; const r = this.cur(); if (r && r.modes) st.mode = 'mode'; else if (st.mode === 'mode') st.mode = 'contour'; st.auto = true; this.cache = {}; this.refresh(); this.stepBar(); },
+    // ---------- data for the current case / side / step ----------
+    stepsOf(r) { return (r && r.snaps) ? r.snaps.length : 0; },
+    data() {
+      const st = this.st, r = this.cur(); if (!r) return null;
+      const key = `${st.src}|${st.key}|${st.side}|${st.step}|${st.mode}|${st.modeNo}`; if (this.cache.key === key) return this.cache.d;
+      const d = { disp: new Map(), shell: new Map(), fib: new Map(), forces: null, label: '' };
+      if (st.mode === 'mode' && r.modes) { const md = r.modes[st.modeNo - 1]; if (md) Object.entries(md.shape).forEach(([t, v]) => d.disp.set(+t, v)); d.label = md ? `Mode ${md.mode} · T = ${md.T.toFixed(4)} s` : ''; }
+      else if (st.step >= 0 && r.snaps && r.snaps[st.step]) {
+        const sn = r.snaps[st.step], O = this.ord;
+        O.nodes.forEach((t, i) => d.disp.set(t, [sn.disp[3 * i], sn.disp[3 * i + 1], sn.disp[3 * i + 2]]));
+        O.shells.forEach((t, i) => { const a = sn.shell.slice(10 * i, 10 * i + 10); d.shell.set(t, { N: a.slice(0, 3), M: a.slice(3, 6), ep: [a[6], a[7]], th: [a[8], a[9]] }); });
+        O.fibers.forEach(t => { const o = this.fibOff.get(t), n = 6 * (this.fnp[t] || 5); d.fib.set(t, sn.fib.slice(o, o + n)); });
+        d.label = `Langkah ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`;
+      } else {
+        const side = st.side === 'env' ? 'max' : st.side;
+        const pick = (o) => o ? (o[side] || o.max) : null;
+        const dd = pick(r.disp); if (dd) Object.entries(dd).forEach(([t, v]) => d.disp.set(+t, v));
+        const ss = pick(r.shell); if (ss) Object.entries(ss).forEach(([t, a]) => d.shell.set(+t, this.shellFrom16(a, +t)));
+        if (r.fib && st.src === 'cases') Object.entries(r.fib).forEach(([t, a]) => d.fib.set(+t, a));
+        d.forces = st.side === 'env' && r.forcesEnv ? r.forcesEnv : pick(r.forces);
+        d.label = r.snaps ? 'Kondisi akhir' : (r.type === 'env' && r.disp && r.disp.min ? (side === 'max' ? 'Nilai maks' : 'Nilai min') : '');
+      }
+      this.cache = { key, d }; return d;
+    },
+    shellFrom16(a, tag) {
+      const t = (this.shInfo[tag] || {}).t || 0.2, ep = [], th = [];
+      [t / 2, -t / 2].forEach(z => { const ex = a[8] + z * a[11], ey = a[9] + z * a[12], g = a[10] + z * a[13]; ep.push((ex + ey) / 2 + Math.hypot((ex - ey) / 2, g / 2)); th.push(0.5 * Math.atan2(g, ex - ey)); });
+      return { N: a.slice(0, 3), M: a.slice(3, 6), Q: a.slice(6, 8), ep, th };
+    },
+    shellStress(sd, tag) { // principal stresses on both faces (MPa) and angle
+      const t = (this.shInfo[tag] || {}).t || 0.2, out = [];
+      [t / 2, -t / 2].forEach(z => { const sx = (sd.N[0] / t + 12 * sd.M[0] * z / t ** 3) / 1000, sy = (sd.N[1] / t + 12 * sd.M[1] * z / t ** 3) / 1000, sxy = (sd.N[2] / t + 12 * sd.M[2] * z / t ** 3) / 1000; const c = (sx + sy) / 2, R = Math.hypot((sx - sy) / 2, sxy); out.push({ s1: c + R, s2: c - R, th: 0.5 * Math.atan2(2 * sxy, sx - sy) }); });
+      return out;
+    },
+    shellVal(id, sd, tag) {
+      if (!sd) return null; const inf = this.shInfo[tag] || {}, t = inf.t || 0.2;
+      switch (id) {
+        case 'S1': { const f = this.shellStress(sd, tag); return Math.max(f[0].s1, f[1].s1); }
+        case 'S2': { const f = this.shellStress(sd, tag); return Math.min(f[0].s2, f[1].s2); }
+        case 'Sxx': return sd.N[0] / t / 1000; case 'Syy': return sd.N[1] / t / 1000; case 'Sxy': return sd.N[2] / t / 1000;
+        case 'N11': return sd.N[0]; case 'N22': return sd.N[1]; case 'N12': return sd.N[2]; case 'M11': return sd.M[0]; case 'M22': return sd.M[1]; case 'M12': return sd.M[2];
+        case 'E1': return Math.max(...sd.ep) * 1000;
+        case 'W': { const ecr = (inf.ft || 3000) / (inf.E || 3e7); return Math.max(0, Math.max(...sd.ep) - ecr) * (inf.Le || 0.5) * 1000; }
+      }
+      return null;
+    },
+    // frame stations: [{x: 0..1, f: [e+y, e-y, e+z, e-z, esMax, esMin]}]
+    frameStations(fr, d) {
+      const sp = this.sp[fr.sec] || {}; const fb = d.fib.get(fr.tag);
+      if (fb) { const np = this.fnp[fr.tag] || 5, xs = LOBATTO[np] || Array.from({ length: np }, (_, k) => k / (np - 1)); return xs.map((x, k) => ({ x, f: fb.slice(6 * k, 6 * k + 6) })); }
+      if (!d.forces || !d.forces[fr.tag] || !sp.A) return null;
+      const F = d.forces[fr.tag], n = this.nst, E = sp.mat === 'Concrete' ? sp.E : (sp.Es || sp.E);
+      return Array.from({ length: n }, (_, k) => {
+        const N = F[k], M2 = F[4 * n + k], M3 = F[5 * n + k];
+        const a = N / sp.A, by = sp.I3 ? M3 * sp.hy / sp.I3 : 0, bz = sp.I2 ? M2 * sp.bz / sp.I2 : 0;
+        const fc = [(a - by) / E, (a + by) / E, (a + bz) / E, (a - bz) / E];
+        return { x: k / (n - 1), f: [...fc, Math.max(...fc), Math.min(...fc)] };
+      });
+    },
+    frameVal(id, s, fr) {
+      const sp = this.sp[fr.sec] || {}; const f = s.f;
+      if (id === 'FcT') return Math.max(f[0], f[1], f[2], f[3]) * 1000;
+      if (id === 'FcC') return Math.min(f[0], f[1], f[2], f[3]) * 1000;
+      if (id === 'FsT') return f[4] * 1000;
+      if (id === 'FsR') { const ey = (sp.fy || 4.2e5) / (sp.Es || 2e8); return Math.max(Math.abs(f[4]), Math.abs(f[5])) / ey; }
+      return null;
+    },
+    nodeVal(id, t, d) { const v = d.disp.get(t); if (!v) return null; const s = this.st.mode === 'mode' ? 1 : 1000; return id === 'Ux' ? v[0] * s : id === 'Uy' ? v[1] * s : id === 'Uz' ? v[2] * s : Math.hypot(v[0], v[1], v[2]) * s; },
+    visible(kind, pts) { const st = this.st; if (st.vis[kind] === false) return false; return pts.every(p => p[2] >= st.zlo - 1e-6 && p[2] <= st.zhi + 1e-6); },
+    // ---------- scalar field for the current quantity ----------
+    field(d) {
+      const st = this.st, q = QM[st.q] || QM.Utot; const fkey = this.cache.key + '|' + st.q + '|' + JSON.stringify(st.vis) + st.zlo + st.zhi + st.smooth;
+      if (this.cache.fkey === fkey) return this.cache.field;
+      const F = { q, node: new Map(), ele: new Map(), frame: new Map(), min: Infinity, max: -Infinity, minAt: null, maxAt: null };
+      const upd = (v, p) => { if (v == null || !isFinite(v)) return; if (v < F.min) { F.min = v; F.minAt = p; } if (v > F.max) { F.max = v; F.maxAt = p; } };
+      const C = this.coord;
+      if (q.on === 'node') {
+        d.disp.forEach((_, t) => { const v = this.nodeVal(q.id, t, d); F.node.set(t, v); });
+        this.sh.forEach(s => { const ps = s.nodes.map(t => C[t]); if (this.visible(s.kind, ps)) s.nodes.forEach(t => upd(F.node.get(t), C[t])); });
+        this.fr.forEach(f => { const ps = [C[f.i], C[f.j]]; if (this.visible(f.kind, ps)) { upd(F.node.get(f.i), C[f.i]); upd(F.node.get(f.j), C[f.j]); } });
+      } else if (q.on === 'shell') {
+        const acc = new Map();
+        this.sh.forEach(s => { const v = this.shellVal(q.id, d.shell.get(s.tag), s.tag); if (v == null) return; F.ele.set(s.tag, v); const ps = s.nodes.map(t => C[t]); if (!this.visible(s.kind, ps)) return; upd(v, ps.reduce((a, p) => a.map((x, k) => x + p[k] / ps.length), [0, 0, 0])); s.nodes.forEach(t => { const a = acc.get(t) || [0, 0]; a[0] += v; a[1]++; acc.set(t, a); }); });
+        acc.forEach((a, t) => F.node.set(t, a[0] / a[1]));
+      } else {
+        this.fr.forEach(f => { const ss = this.frameStations(f, d); if (!ss) return; const vals = ss.map(s => this.frameVal(q.id, s, f)); F.frame.set(f.tag, { ss, vals }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return; ss.forEach((s, k) => upd(vals[k], a.map((x, i) => x + (b[i] - x) * s.x))); });
+      }
+      if (!isFinite(F.min)) { F.min = 0; F.max = 0; }
+      this.cache.fkey = fkey; this.cache.field = F; return F;
+    },
+    range(F) { const st = this.st; if (st.rangeMode === 'manual') return [st.vmin, st.vmax]; let lo = F.min, hi = F.max; if (hi - lo < 1e-12) { hi = lo + 1; } return [lo, hi]; },
+    band(v, lo, hi) { const n = this.st.bands; const t = (v - lo) / (hi - lo); if (!this.st.bands) return t; return (Math.min(n - 1, Math.max(0, Math.floor(t * n))) + 0.5) / n; },
+    // ---------- drawing ----------
+    draw(ctx, vw) {
+      const st = this.st, r = this.cur(), d = this.data(); if (!r || !d) return;
+      const light = st.bg === 'light', C = this.coord;
+      const md = (() => { let m = 0; d.disp.forEach(v => { m = Math.max(m, Math.hypot(v[0], v[1], v[2])); }); return m; })();
+      if (st.auto || !st.scale) { st.scale = md > 0 ? 0.06 * this.size / md : 1; st.auto = false; if (this.scaleInput) this.scaleInput.value = +st.scale.toPrecision(3); }
+      const anim = vw.overlay.animating && st.mode === 'mode' ? Math.sin(performance.now() / 1000 * Math.PI * 1.2) : 1;
+      const sc = (st.deformed || st.mode === 'mode') && st.mode !== 'diagram' ? st.scale * anim : 0;
+      const XY = (t) => { const p = C[t]; if (!p) return null; const v = sc ? d.disp.get(t) : null; return v ? [p[0] + v[0] * sc, p[1] + v[1] * sc, p[2] + v[2] * sc] : p; };
+      const contour = st.mode === 'contour' || st.mode === 'mode';
+      const qid = st.mode === 'mode' ? 'Utot' : st.q, q = QM[qid];
+      if (st.mode === 'mode') st.q = st.q;
+      const F = contour ? this.field(d) : null; const [lo, hi] = F ? this.range(F) : [0, 1];
+      this.F = F; this.lohi = [lo, hi];
+      const prims = [];
+      const meshCol = light ? 'rgba(30,30,30,0.55)' : 'rgba(210,225,245,0.35)';
+      this.sh.forEach(s => {
+        const ps0 = s.nodes.map(t => C[t]); if (ps0.some(p => !p) || !this.visible(s.kind, ps0)) return;
+        const ps = s.nodes.map(XY), q2 = ps.map(p => vw.proj(p)); prims.push({ t: 'shell', o: s, s: q2, w: ps, depth: q2.reduce((a, b) => a + b[2], 0) / q2.length });
+      });
+      this.shM.forEach(s => { const ps0 = s.nodes.map(t => C[t]); if (ps0.some(p => !p) || !this.visible(s.kind, ps0)) return; const q2 = s.nodes.map(t => vw.proj(XY(t))); prims.push({ t: 'mem', o: s, s: q2, depth: q2.reduce((a, b) => a + b[2], 0) / q2.length + 0.001 }); });
+      this.fr.forEach(f => { const a0 = C[f.i], b0 = C[f.j]; if (!a0 || !b0 || !this.visible(f.kind, [a0, b0])) return; const a = XY(f.i), b = XY(f.j), s = [vw.proj(a), vw.proj(b)]; prims.push({ t: 'frame', o: f, s, w: [a, b], depth: (s[0][2] + s[1][2]) / 2 - 0.02 }); });
+      this.lk.forEach(l => { const a = XY(l.nodes[0]), b = XY(l.nodes[1]); if (!a || !b) return; prims.push({ t: 'link', o: l, s: [vw.proj(a), vw.proj(b)], depth: -1e9 }); });
+      prims.sort((p, q_) => q_.depth - p.depth);
+      const fv = (t) => F ? F.node.get(t) : null;
+      for (const p of prims) {
+        if (p.t === 'shell') {
+          const ev = F && q.on === 'shell' ? F.ele.get(p.o.tag) : null;
+          const hasNode = F && (q.on === 'node' || (q.on === 'shell' && st.smooth));
+          if (contour && F && (hasNode || ev != null)) {
+            if (hasNode && p.s.length >= 3) this.fillInterp(ctx, p.s, p.o.nodes.map(fv), lo, hi);
+            else { ctx.beginPath(); p.s.forEach((q_, i) => i ? ctx.lineTo(q_[0], q_[1]) : ctx.moveTo(q_[0], q_[1])); ctx.closePath(); ctx.fillStyle = pcol(st.pal, this.band(ev, lo, hi)); ctx.fill(); }
+          } else { ctx.beginPath(); p.s.forEach((q_, i) => i ? ctx.lineTo(q_[0], q_[1]) : ctx.moveTo(q_[0], q_[1])); ctx.closePath(); ctx.fillStyle = light ? (p.o.kind === 'Wall' ? 'rgba(230,200,170,0.9)' : 'rgba(215,222,232,0.9)') : (p.o.kind === 'Wall' ? 'rgba(255,150,70,0.25)' : 'rgba(150,165,185,0.2)'); ctx.fill(); }
+          if (st.mesh) { ctx.beginPath(); p.s.forEach((q_, i) => i ? ctx.lineTo(q_[0], q_[1]) : ctx.moveTo(q_[0], q_[1])); ctx.closePath(); ctx.strokeStyle = this.picked && this.picked.tag === p.o.tag ? '#ff00aa' : meshCol; ctx.lineWidth = this.picked && this.picked.tag === p.o.tag ? 2 : 0.5; ctx.stroke(); }
+        } else if (p.t === 'mem') {
+          ctx.beginPath(); p.s.forEach((q_, i) => i ? ctx.lineTo(q_[0], q_[1]) : ctx.moveTo(q_[0], q_[1])); ctx.closePath(); ctx.fillStyle = light ? 'rgba(200,220,210,0.35)' : 'rgba(120,200,160,0.12)'; ctx.fill(); ctx.strokeStyle = meshCol; ctx.setLineDash([4, 3]); ctx.lineWidth = 0.6; ctx.stroke(); ctx.setLineDash([]);
+        } else if (p.t === 'frame') {
+          const f = p.o, sel = this.picked && this.picked.tag === f.tag;
+          const fd = F && q.on === 'frame' ? F.frame.get(f.tag) : null;
+          const lw = f.kind === 'Column' ? 4 : 3.2;
+          if (contour && F && q.on === 'node') { const va = fv(f.i), vb = fv(f.j); const n = 6; for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, v = va != null && vb != null ? va + (vb - va) * (t0 + t1) / 2 : null; this.seg(ctx, p.s, t0, t1, v == null ? '#888' : pcol(st.pal, this.band(v, lo, hi)), lw); } }
+          else if (contour && fd) { const ss = fd.ss; for (let k = 0; k < ss.length; k++) { const t0 = k ? (ss[k - 1].x + ss[k].x) / 2 : 0, t1 = k < ss.length - 1 ? (ss[k].x + ss[k + 1].x) / 2 : 1; this.seg(ctx, p.s, t0, t1, pcol(st.pal, this.band(fd.vals[k], lo, hi)), lw); } }
+          else this.seg(ctx, p.s, 0, 1, light ? (f.kind === 'Column' ? '#5a6b85' : '#7d8aa0') : (OS.COL[f.kind] || '#ddd'), f.kind === 'Column' ? 2.4 : 2);
+          if (sel) this.seg(ctx, p.s, 0, 1, 'rgba(255,0,170,0.8)', 1.5);
+        } else { ctx.strokeStyle = '#c99a00'; ctx.lineWidth = 2; vw.zigzag(ctx, p.s[0], p.s[1]); }
+      }
+      this.prims = prims;
+      if (st.mode === 'diagram') this.drawDiagrams(ctx, vw);
+      if (st.mode === 'reac') this.drawReactions(ctx, vw);
+      if (st.mode !== 'mode' && st.vectors) this.drawVectors(ctx, vw, d, XY);
+      if (st.mode !== 'mode' && st.cracks) this.drawCracks(ctx, vw, d, XY);
+      if (st.mode !== 'mode' && st.yieldMk) this.drawYield(ctx, vw, d, XY);
+      if (contour && F && st.minmax) this.drawMinMax(ctx, vw, F);
+      if (contour && F) this.drawLegend(ctx, vw, F, lo, hi, d);
+      else this.drawTitle(ctx, vw, d);
+      if (st.monitor && r.mon) this.drawMonitor(ctx, vw, r);
+    },
+    seg(ctx, s, t0, t1, col, lw) { const a = s[0], b = s[1]; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0); ctx.lineTo(a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1); ctx.stroke(); },
+    fillInterp(ctx, s, vals, lo, hi) { // banded fill of a quad/triangle by subdividing with interpolated values
+      const st = this.st, n = 4; const ok = vals.every(v => v != null);
+      const fillPoly = (pts, v) => { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fillStyle = v == null ? '#999' : pcol(st.pal, this.band(v, lo, hi)); ctx.fill(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.6; ctx.stroke(); };
+      if (!ok) { fillPoly(s, null); return; }
+      if (s.length === 4) {
+        const L = (u, v) => { const w = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v]; return [w.reduce((a, x, i) => a + x * s[i][0], 0), w.reduce((a, x, i) => a + x * s[i][1], 0), w.reduce((a, x, i) => a + x * vals[i], 0)]; };
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const c = [L(i / n, j / n), L((i + 1) / n, j / n), L((i + 1) / n, (j + 1) / n), L(i / n, (j + 1) / n)]; fillPoly(c, (c[0][2] + c[1][2] + c[2][2] + c[3][2]) / 4); }
+      } else {
+        const B = (a, b) => { const c = 1 - a - b; return [a * s[0][0] + b * s[1][0] + c * s[2][0], a * s[0][1] + b * s[1][1] + c * s[2][1], a * vals[0] + b * vals[1] + c * vals[2]]; };
+        for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+          const p1 = B(i / n, j / n), p2 = B((i + 1) / n, j / n), p3 = B(i / n, (j + 1) / n); fillPoly([p1, p2, p3], (p1[2] + p2[2] + p3[2]) / 3);
+          if (j < n - i - 1) { const p4 = B((i + 1) / n, (j + 1) / n); fillPoly([p2, p4, p3], (p2[2] + p4[2] + p3[2]) / 3); }
+        }
+      }
+    },
+    drawCracks(ctx, vw, d, XY) {
+      const st = this.st, light = st.bg === 'light';
+      this.crackCount = 0; let wmax = 0;
+      // shells: crack line through the centroid, perpendicular to the principal tensile strain (smeared-crack view)
+      this.sh.forEach(s => {
+        const inf = this.shInfo[s.tag] || {}; const sd = d.shell.get(s.tag); if (!sd) return;
+        const ps0 = s.nodes.map(t => this.coord[t]); if (!this.visible(s.kind, ps0)) return;
+        const ecr = (inf.ft || 3000) / (inf.E || 3e7); const k = sd.ep[0] >= sd.ep[1] ? 0 : 1; const e1 = sd.ep[k]; if (!(e1 > ecr)) return;
+        const w = (e1 - ecr) * (inf.Le || 0.5) * 1000; if (w < st.crackMin) return; wmax = Math.max(wmax, w); this.crackCount++;
+        const ax = this.shAxes[s.tag], th = sd.th[k] + Math.PI / 2; const dir = [0, 1, 2].map(i => ax.e1[i] * Math.cos(th) + ax.e2[i] * Math.sin(th));
+        const ps = s.nodes.map(XY), c = [0, 1, 2].map(i => ps.reduce((a, p) => a + p[i], 0) / ps.length), Lh = 0.42 * (inf.Le || 0.5);
+        const a = vw.proj(c.map((x, i) => x - dir[i] * Lh)), b = vw.proj(c.map((x, i) => x + dir[i] * Lh));
+        ctx.strokeStyle = light ? (k === 0 ? '#111' : '#7a1010') : (k === 0 ? '#ffffff' : '#ffb3b3'); ctx.lineWidth = Math.min(4, 0.8 + w * 6); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      });
+      // frames: ticks across the cracked face at each station / integration point
+      this.fr.forEach(f => {
+        const sp = this.sp[f.sec] || {}; if (sp.mat !== 'Concrete') return; const a0 = this.coord[f.i], b0 = this.coord[f.j]; if (!this.visible(f.kind, [a0, b0])) return;
+        const ss = this.frameStations(f, d); if (!ss) return; const ecr = (sp.ft || 3000) / (sp.E || 3e7);
+        const a = XY(f.i), b = XY(f.j), sa = vw.proj(a), sb = vw.proj(b); const dx = sb[0] - sa[0], dy = sb[1] - sa[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+        const axes = f.axes || { y: [0, 0, 1], z: [1, 0, 0] };
+        ss.forEach(s => {
+          const pos = [sa[0] + dx * s.x, sa[1] + dy * s.x];
+          [[0, axes.y, 1], [1, axes.y, -1], [2, axes.z, 1], [3, axes.z, -1]].forEach(([fi, dirv, sg]) => {
+            const e = s.f[fi]; if (!(e > ecr)) return; this.crackCount++;
+            const tip = vw.proj(a.map((x, i) => x + (b[i] - x) * s.x + dirv[i] * sg * 0.25)); const ox = tip[0] - pos[0], oy = tip[1] - pos[1]; const ol = Math.hypot(ox, oy) || 1;
+            const side = (ox * nx + oy * ny) >= 0 ? 1 : -1; const len = Math.min(12, 4 + (e - ecr) * 4000);
+            ctx.strokeStyle = light ? '#111' : '#fff'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(pos[0] + nx * side * 2, pos[1] + ny * side * 2); ctx.lineTo(pos[0] + nx * side * (2 + len), pos[1] + ny * side * (2 + len)); ctx.stroke(); void ol;
+          });
+        });
+      });
+      this.wmax = wmax;
+    },
+    drawYield(ctx, vw, d, XY) {
+      this.yieldCount = 0; this.crushCount = 0;
+      this.fr.forEach(f => {
+        const sp = this.sp[f.sec] || {}; const a0 = this.coord[f.i], b0 = this.coord[f.j]; if (!this.visible(f.kind, [a0, b0])) return;
+        const ss = this.frameStations(f, d); if (!ss) return; const ey = (sp.fy || 4.2e5) / (sp.Es || 2e8), ecu = sp.ecu || 0.0035;
+        const sa = vw.proj(XY(f.i)), sb = vw.proj(XY(f.j));
+        ss.forEach(s => {
+          const p = [sa[0] + (sb[0] - sa[0]) * s.x, sa[1] + (sb[1] - sa[1]) * s.x];
+          if (Math.max(Math.abs(s.f[4]), Math.abs(s.f[5])) > ey) { this.yieldCount++; ctx.fillStyle = '#e8008a'; ctx.beginPath(); ctx.arc(p[0], p[1], 4.5, 0, 7); ctx.fill(); }
+          if (sp.mat === 'Concrete' && Math.min(s.f[0], s.f[1], s.f[2], s.f[3]) < -ecu) { this.crushCount++; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p[0] - 5, p[1] - 5); ctx.lineTo(p[0] + 5, p[1] + 5); ctx.moveTo(p[0] + 5, p[1] - 5); ctx.lineTo(p[0] - 5, p[1] + 5); ctx.stroke(); }
+        });
+      });
+    },
+    drawVectors(ctx, vw, d, XY) {
+      let smax = 0; const list = [];
+      this.sh.forEach(s => { const sd = d.shell.get(s.tag); if (!sd) return; const ps0 = s.nodes.map(t => this.coord[t]); if (!this.visible(s.kind, ps0)) return; const t = (this.shInfo[s.tag] || {}).t || 0.2; const sx = sd.N[0] / t / 1000, sy = sd.N[1] / t / 1000, sxy = sd.N[2] / t / 1000, c = (sx + sy) / 2, R = Math.hypot((sx - sy) / 2, sxy); const th = 0.5 * Math.atan2(2 * sxy, sx - sy); list.push([s, c + R, c - R, th]); smax = Math.max(smax, Math.abs(c + R), Math.abs(c - R)); });
+      if (!smax) return;
+      list.forEach(([s, s1, s2, th]) => {
+        const ax = this.shAxes[s.tag], ps = s.nodes.map(XY), c = [0, 1, 2].map(i => ps.reduce((a, p) => a + p[i], 0) / ps.length), Le = (this.shInfo[s.tag] || {}).Le || 0.5;
+        [[s1, th], [s2, th + Math.PI / 2]].forEach(([sv, ang]) => { const L = 0.45 * Le * Math.abs(sv) / smax; if (L < 1e-6) return; const dir = [0, 1, 2].map(i => ax.e1[i] * Math.cos(ang) + ax.e2[i] * Math.sin(ang)); const a = vw.proj(c.map((x, i) => x - dir[i] * L)), b = vw.proj(c.map((x, i) => x + dir[i] * L)); ctx.strokeStyle = sv >= 0 ? '#d00000' : '#0040d0'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); });
+      });
+    },
+    drawMinMax(ctx, vw, F) {
+      const st = this.st, light = st.bg === 'light', u = F.q.unit;
+      [[F.maxAt, 'Maks', F.max], [F.minAt, 'Min', F.min]].forEach(([p, t, v]) => { if (!p) return; const s = vw.proj(p); const txt = `${t} ${OS.fmt(v)} ${u}`; ctx.font = 'bold 11px Segoe UI, sans-serif'; const w = ctx.measureText(txt).width + 8; ctx.fillStyle = light ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,34,0.9)'; ctx.strokeStyle = light ? '#222' : '#ccc'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[0] + 14, s[1] - 18); ctx.stroke(); ctx.fillRect(s[0] + 14, s[1] - 30, w, 16); ctx.strokeRect(s[0] + 14, s[1] - 30, w, 16); ctx.fillStyle = light ? '#111' : '#fff'; ctx.textAlign = 'left'; ctx.fillText(txt, s[0] + 18, s[1] - 18); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, 7); ctx.fill(); });
+    },
+    drawLegend(ctx, vw, F, lo, hi, d) {
+      const st = this.st, light = st.bg === 'light', n = st.bands || 24, x = 14, y0 = 58, bw = 18, bh = Math.min(16, (vw.H - 140) / n);
+      const q = st.mode === 'mode' ? { lbl: 'Mode shape |φ|', unit: '' } : F.q;
+      ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = light ? '#111' : '#eef';
+      ctx.fillText(`${q.lbl}${q.unit ? ' [' + q.unit + ']' : ''}`, x, 22); ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#333' : '#bcd';
+      ctx.fillText(`${this.st.key} · ${d.label || ''}`, x, 38);
+      for (let k = 0; k < n; k++) { const t = 1 - (k + 0.5) / n; ctx.fillStyle = pcol(st.pal, t); ctx.fillRect(x, y0 + k * bh, bw, bh); }
+      ctx.strokeStyle = light ? '#222' : '#aab'; ctx.lineWidth = 0.6; ctx.strokeRect(x, y0, bw, n * bh);
+      ctx.fillStyle = light ? '#111' : '#dde'; ctx.font = '10.5px Segoe UI, sans-serif';
+      const every = Math.max(1, Math.ceil(n / 13));
+      for (let k = 0; k <= n; k += every) { const v = hi - (hi - lo) * k / n; ctx.fillText(OS.fmt(v), x + bw + 5, y0 + k * bh + 4); ctx.beginPath(); ctx.moveTo(x + bw, y0 + k * bh); ctx.lineTo(x + bw + 3, y0 + k * bh); ctx.stroke(); }
+      const yb = y0 + n * bh + 18; ctx.fillStyle = light ? '#333' : '#bcd';
+      ctx.fillText(`min ${OS.fmt(F.min)} · maks ${OS.fmt(F.max)}`, x, yb);
+      let yy = yb + 15;
+      if (st.cracks && this.crackCount) { ctx.fillText(`Retak: ${this.crackCount} titik${this.wmax ? ' · w maks ≈ ' + this.wmax.toFixed(3) + ' mm' : ''}`, x, yy); yy += 15; }
+      if (st.yieldMk && (this.yieldCount || this.crushCount)) { ctx.fillStyle = '#e8008a'; ctx.fillText(`● Leleh tulangan: ${this.yieldCount}`, x, yy); yy += 15; if (this.crushCount) { ctx.fillStyle = light ? '#000' : '#fff'; ctx.fillText(`✕ Beton hancur: ${this.crushCount}`, x, yy); } }
+    },
+    drawTitle(ctx, vw, d) {
+      const st = this.st, light = st.bg === 'light'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#111' : '#eef'; ctx.textAlign = 'left';
+      ctx.fillText(st.mode === 'diagram' ? `${COMP_LBL[st.comp]} · ${st.key}` : `Reaksi tumpuan · ${st.key}`, 14, 22);
+      ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#333' : '#bcd'; ctx.fillText(d.label || '', 14, 38);
+      if (st.mode === 'diagram' && this.diagMax) ctx.fillText(`maks |${st.comp}| = ${OS.fmt(this.diagMax)}`, 14, 54);
+    },
+    drawMonitor(ctx, vw, r) {
+      const m = r.mon, light = this.st.bg === 'light'; if (!m || m.x.length < 2) return;
+      const W = 270, H = 160, x0 = vw.W - W - 12, y0 = vw.H - H - 64;
+      const di = { X: 0, Y: 1, Z: 2 }[r.dir || 'X'] ?? 0;
+      let series = Object.entries(m.series || {}).map(([nm, u]) => ({ nm, x: u, y: m.V.map(v => Math.abs(v[di])) }));
+      if (!series.length) series = [{ nm: m.xname, x: m.x, y: m.V.map(v => Math.abs(v[di])) }];
+      if (r.caseType === 'TimeHistory') series = [{ nm: 'atap', x: m.x, y: (r.hist ? null : null) || m.V.map(v => v[di]) }];
+      ctx.fillStyle = light ? 'rgba(255,255,255,0.95)' : 'rgba(15,23,34,0.92)'; ctx.strokeStyle = light ? '#555' : '#567'; ctx.lineWidth = 1; ctx.fillRect(x0, y0, W, H); ctx.strokeRect(x0, y0, W, H);
+      const all = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]])); let ax = Math.min(...all.map(p => p[0])), bx = Math.max(...all.map(p => p[0])), ay = Math.min(0, ...all.map(p => p[1])), by = Math.max(...all.map(p => p[1])); if (bx - ax < 1e-12) bx = ax + 1; if (by - ay < 1e-12) by = ay + 1;
+      const X = v => x0 + 34 + (v - ax) / (bx - ax) * (W - 44), Y = v => y0 + H - 22 - (v - ay) / (by - ay) * (H - 40);
+      ctx.font = 'bold 10.5px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#111' : '#eef'; ctx.textAlign = 'left'; ctx.fillText(r.caseType === 'TimeHistory' ? 'Monitor: geser dasar vs waktu' : 'Monitor: geser dasar vs perpindahan', x0 + 8, y0 + 13);
+      ctx.font = '9.5px sans-serif'; ctx.fillStyle = light ? '#555' : '#9ab'; ctx.fillText(OS.fmt(by) + ' kN', x0 + 4, y0 + 26); ctx.textAlign = 'right'; ctx.fillText(OS.fmt(bx), x0 + W - 6, y0 + H - 8);
+      const pal = ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8'];
+      series.forEach((s, k) => { ctx.strokeStyle = pal[k % 4]; ctx.lineWidth = 1.5; ctx.beginPath(); s.x.forEach((x, i) => i ? ctx.lineTo(X(x), Y(s.y[i])) : ctx.moveTo(X(x), Y(s.y[i]))); ctx.stroke(); });
+      if (this.st.step >= 0 && r.snaps && r.snaps[this.st.step]) {
+        const sn = r.snaps[this.st.step], i = Math.min(m.x.length - 1, sn.step); const s0 = series[0];
+        ctx.fillStyle = '#e00'; ctx.beginPath(); ctx.arc(X(s0.x[i]), Y(s0.y[i]), 4, 0, 7); ctx.fill();
+      }
+    },
+    drawDiagrams(ctx, vw) {
+      const st = this.st, comp = st.comp, C = this.coord, n = this.nst, d = this.data(); const light = st.bg === 'light';
+      let mx = 0; const vals = {};
+      this.fr.forEach(f => { const F = d.forces && d.forces[f.tag]; if (!F || !this.visible(f.kind, [C[f.i], C[f.j]])) return; const k = COMP.indexOf(comp); const v = F.slice(k * n, k * n + n); vals[f.tag] = v; v.forEach(x => { mx = Math.max(mx, Math.abs(x)); }); });
+      this.diagMax = mx; if (!mx) return;
+      const fs = 0.06 * this.size / mx * st.diagScale, useZ = comp === 'V3' || comp === 'M2', labels = [];
+      this.fr.forEach(f => {
+        const v = vals[f.tag]; if (!v || !f.axes) return; const a = C[f.i], b = C[f.j], dir = useZ ? f.axes.z : f.axes.y, sgn = (comp === 'M3' || comp === 'M2') ? -1 : 1;
+        const base = [], top = [];
+        for (let k = 0; k < n; k++) { const t = k / (n - 1); const p = [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t); base.push(vw.proj(p)); const off = v[k] * fs * sgn; top.push(vw.proj([p[0] + dir[0] * off, p[1] + dir[1] * off, p[2] + dir[2] * off])); }
+        ctx.beginPath(); base.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); for (let k = n - 1; k >= 0; k--) ctx.lineTo(top[k][0], top[k][1]); ctx.closePath();
+        const pos = v.reduce((s, x) => s + x, 0) >= 0; ctx.fillStyle = pos ? 'rgba(230,120,20,0.45)' : 'rgba(30,110,220,0.45)'; ctx.fill(); ctx.strokeStyle = pos ? '#c25e00' : '#1b5fc4'; ctx.lineWidth = 1; ctx.beginPath(); top.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke();
+        if (st.labels) { let ki = 0; v.forEach((x, k) => { if (Math.abs(x) > Math.abs(v[ki])) ki = k; }); if (Math.abs(v[ki]) > 0.25 * mx) labels.push([top[ki], v[ki]]); }
+      });
+      if (labels.length < 400) { ctx.font = '10px sans-serif'; ctx.fillStyle = light ? '#111' : '#fff'; ctx.textAlign = 'center'; labels.forEach(([q, x]) => ctx.fillText(x.toFixed(1), q[0], q[1] - 3)); }
+    },
+    drawReactions(ctx, vw) {
+      const r = this.cur(); if (!r || !r.reac) return; const R = r.reac[this.st.side] || r.reac.max; const C = this.coord, light = this.st.bg === 'light';
+      const idx = { N: 2, V2: 0, V3: 1, T: 5, M2: 3, M3: 4 }[this.st.comp] ?? 2; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+      Object.entries(R).forEach(([t, v]) => { const p = C[t]; if (!p) return; const s = vw.proj(p); ctx.fillStyle = '#2b8a3e'; ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[0] - 6, s[1] + 10); ctx.lineTo(s[0] + 6, s[1] + 10); ctx.fill(); ctx.fillStyle = light ? '#111' : '#fff'; ctx.fillText((v[idx] || 0).toFixed(1), s[0] + 8, s[1] + 12); });
+    },
+    // ---------- interaction ----------
+    pick(x, y) {
+      let best = null, bd = 7;
+      (this.prims || []).forEach(p => { if (p.t !== 'frame') return; const dd = segD([x, y], p.s[0], p.s[1]); if (dd < bd) { bd = dd; best = { t: 'rframe', o: p.o }; } });
+      if (best) return best;
+      for (let k = (this.prims || []).length - 1; k >= 0; k--) { const p = this.prims[k]; if (p.t === 'shell' && inPoly([x, y], p.s)) return { t: 'rshell', o: p.o }; }
+      return null;
+    },
+    onPick(p) { this.picked = p && p.o ? Object.assign({ kindPick: p.t }, p.o) : null; A().refreshProps(); A().viewer.dirty = true; },
+    hover(hv, cx, cy) {
+      const tip = $('#tip'); if (!hv) { tip.style.display = 'none'; return; }
+      const d = this.data(), o = hv.o; let t = '';
+      if (hv.t === 'rframe') { const fd = this.F && this.F.frame.get(o.tag); t = `${o.kind} ${o.sec} · e${o.tag}` + (fd ? ` · ${this.F.q.lbl}: ${OS.fmt(Math.max(...fd.vals))}` : ''); }
+      else { const v = this.F && this.F.ele.get(o.tag); t = `${o.kind} shell e${o.tag}` + (v != null ? ` · ${this.F.q.lbl}: ${OS.fmt(v)} ${this.F.q.unit}` : ''); }
+      void d; tip.textContent = t; tip.style.display = 'block'; tip.style.left = (cx + 14) + 'px'; tip.style.top = (cy + 10) + 'px';
+    },
+    enter() {
+      const v = A().viewer; v.overlay = { replace: true, noGrid: true, bg: this.st.bg === 'light' ? '#ffffff' : '#0f1722', draw: (ctx, vw) => this.draw(ctx, vw), pick: (x, y) => this.pick(x, y), animating: false };
+      $('#dock').classList.add('show'); this.renderDock(); this.stepBar(); this.refresh(); $('#legend').style.display = 'none';
+      setTimeout(() => { v.resize(); v.fit(); }, 120);
+    },
+    exit() { const v = A().viewer; v.overlay = null; this.st.play = false; $('#dock').classList.remove('show'); $('#legend').style.display = 'none'; const sb = $('#stepbar'); sb && sb.remove(); v.dirty = true; },
+    refresh() { const v = A().viewer; if (v.overlay) { v.overlay.animating = this.st.anim && this.st.mode === 'mode'; v.overlay.bg = this.st.bg === 'light' ? '#ffffff' : '#0f1722'; } v.dirty = true; A().refreshProps(); this.syncStepBar(); },
+    // ATENA-like load step bar at the bottom of the viewport
+    stepBar() {
+      let sb = $('#stepbar'); if (sb) sb.remove(); const r = this.cur(); const n = this.stepsOf(r); if (!n) return;
+      const st = this.st;
+      const sl = h('input', { type: 'range', min: 0, max: n, step: 1, value: st.step < 0 ? n : st.step, style: { flex: '1' }, oninput: e => { const k = +e.target.value; st.step = k >= n ? -1 : k; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); } });
+      const lab = h('span', { id: 'steplab', style: { minWidth: '210px', fontSize: '12px' } });
+      const go = (k) => { st.step = k >= n || k < 0 ? -1 : k; sl.value = st.step < 0 ? n : st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); };
+      const play = h('button', { class: 'btn', onclick: () => { st.play = !st.play; play.textContent = st.play ? '❚❚' : '▶'; if (st.play) { if (st.step < 0) go(0); const tick = () => { if (!st.play) return; const k = st.step < 0 ? 0 : st.step + 1; if (k >= n) { st.play = false; play.textContent = '▶'; go(-1); return; } go(k); setTimeout(tick, 350); }; setTimeout(tick, 350); } } }, '▶');
+      sb = h('div', { id: 'stepbar', style: { position: 'absolute', left: '10px', right: '10px', bottom: '8px', display: 'flex', gap: '6px', alignItems: 'center', background: 'rgba(255,255,255,0.94)', border: '1px solid #9aa7b8', borderRadius: '6px', padding: '4px 8px', zIndex: 5 } },
+        h('b', { style: { fontSize: '12px' } }, 'Langkah'), h('button', { class: 'btn', onclick: () => go(0) }, '⏮'), h('button', { class: 'btn', onclick: () => go(Math.max(0, (st.step < 0 ? n : st.step) - 1)) }, '◀'), play, h('button', { class: 'btn', onclick: () => go((st.step < 0 ? n : st.step) + 1) }, '▶▏'), sl, lab);
+      $('#vpwrap').append(sb); this.syncStepBar();
+    },
+    syncStepBar() { const lab = $('#steplab'); if (!lab) return; const r = this.cur(), n = this.stepsOf(r), st = this.st; if (st.step < 0) lab.textContent = `Akhir (${n} langkah tersimpan)`; else { const sn = r.snaps[st.step]; lab.textContent = `${st.step + 1}/${n} · step ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`; } },
+    // ---------- side panel (ATENA-like result tree) ----------
+    panel(Pn) {
+      Pn.innerHTML = ''; const R = this.R; if (!R) { Pn.append(h('div', { class: 'muted' }, 'Belum ada hasil.')); return; }
+      const st = this.st, r = this.cur(), re = () => { this.cache = {}; this.refresh(); };
+      const sec = (t) => Pn.append(h('h4', {}, t));
+      const cs = h('select', { onchange: e => this.setCase(e.target.value) });
+      const g1 = h('optgroup', { label: 'Load Case' }), g2 = h('optgroup', { label: 'Kombinasi' });
+      Object.entries(R.cases).forEach(([k, c]) => g1.append(h('option', { value: k }, `${k} — ${c.caseType}${c.ok === false ? ' ⚠' : ''}`)));
+      Object.keys(R.combos || {}).forEach(k => g2.append(h('option', { value: k }, k)));
+      cs.append(g1); if (g2.children.length) cs.append(g2); cs.value = st.key;
+      Pn.append(A().row('Case / Kombinasi', cs)); if (!r) return;
+      const modes = []; if (r.modes) modes.push(['mode', 'Mode shape']); if (r.disp || r.snaps) modes.push(['contour', 'Kontur skalar'], ['diagram', 'Diagram gaya frame'], ['reac', 'Reaksi tumpuan']);
+      if (!modes.find(m => m[0] === st.mode)) st.mode = modes[0] ? modes[0][0] : 'contour';
+      Pn.append(A().row('Tampilan', A().sel_(modes.map(m => m[1]), (modes.find(m => m[0] === st.mode) || [0, ''])[1], v => { st.mode = modes.find(m => m[1] === v)[0]; st.auto = true; re(); })));
+      if (st.mode === 'mode') { const ms = h('select', { onchange: e => { st.modeNo = +e.target.value; st.auto = true; re(); } }); r.modes.forEach(m => ms.append(h('option', { value: m.mode }, `Mode ${m.mode} — T=${m.T.toFixed(3)} s`))); ms.value = st.modeNo; Pn.append(A().row('Mode', ms), A().row('Animasi', h('input', { type: 'checkbox', checked: st.anim, onchange: e => { st.anim = e.target.checked; re(); } }))); }
+      if (st.mode === 'contour') {
+        const qs = h('select', { onchange: e => { st.q = e.target.value; st.rangeMode = 'auto'; re(); } }); let grp = null, og = null;
+        QS.forEach(q => { if (q.g !== grp) { grp = q.g; og = h('optgroup', { label: q.g }); qs.append(og); } og.append(h('option', { value: q.id }, q.lbl + (q.unit ? ` [${q.unit}]` : ''))); }); qs.value = st.q;
+        Pn.append(A().row('Skalar', qs));
+      }
+      if (st.mode === 'diagram' || st.mode === 'reac') Pn.append(A().row('Komponen', A().sel_(COMP, st.comp, v => { st.comp = v; re(); })));
+      if (st.mode === 'diagram') Pn.append(A().row('Skala diagram', h('input', { type: 'range', min: 0.2, max: 4, step: 0.1, value: st.diagScale, oninput: e => { st.diagScale = +e.target.value; A().viewer.dirty = true; } })));
+      if (r.type === 'env' && r.disp && r.disp.min) { const sides = [['max', 'Maks'], ['min', 'Min']]; if (r.forcesEnv) sides.push(['env', 'Amplop NLTHA']); Pn.append(A().row('Nilai', A().sel_(sides.map(s => s[1]), (sides.find(s => s[0] === st.side) || sides[0])[1], v => { st.side = sides.find(s => s[1] === v)[0]; st.step = -1; st.auto = true; re(); }))); }
+      sec('Tampilan model');
+      const ck = (lbl, key, fn) => h('label', { style: { display: 'inline-flex', gap: '4px', marginRight: '10px', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: !!st[key], onchange: e => { st[key] = e.target.checked; (fn || re)(); } }), lbl);
+      Pn.append(h('div', {}, ck('Deformasi', 'deformed', () => { st.auto = true; re(); }), ck('Mesh', 'mesh'), ck('Retak', 'cracks'), ck('Leleh/hancur', 'yieldMk'), ck('Vektor utama', 'vectors'), ck('Min/Maks', 'minmax'), ck('Monitor', 'monitor')));
+      this.scaleInput = h('input', { type: 'number', step: 'any', value: +(+st.scale).toPrecision(3), onchange: e => { st.scale = parseFloat(e.target.value) || 1; A().viewer.dirty = true; } });
+      Pn.append(A().row('Skala deformasi', h('div', { style: { display: 'flex', gap: '4px' } }, this.scaleInput, h('button', { class: 'btn', onclick: () => { st.auto = true; A().viewer.dirty = true; } }, 'Auto'))));
+      if (st.cracks) Pn.append(A().row('Retak min. (mm)', h('input', { type: 'number', step: 0.01, value: st.crackMin, onchange: e => { st.crackMin = parseFloat(e.target.value) || 0; A().viewer.dirty = true; } })));
+      if (st.mode === 'contour') {
+        sec('Skala warna');
+        Pn.append(A().row('Jumlah pita', h('input', { type: 'number', min: 0, max: 40, value: st.bands, onchange: e => { st.bands = Math.max(0, Math.min(40, parseInt(e.target.value) || 0)); A().viewer.dirty = true; } })),
+          A().row('Palet', A().sel_(['atena', 'diverging', 'grey'], st.pal, v => { st.pal = v; A().viewer.dirty = true; })),
+          A().row('Interpolasi nodal', h('input', { type: 'checkbox', checked: st.smooth, onchange: e => { st.smooth = e.target.checked; re(); } })),
+          A().row('Rentang', A().sel_(['auto', 'manual'], st.rangeMode, v => { st.rangeMode = v; if (v === 'manual' && this.F) { st.vmin = +this.F.min.toPrecision(3); st.vmax = +this.F.max.toPrecision(3); } re(); })));
+        if (st.rangeMode === 'manual') Pn.append(A().row('Min / Maks', h('div', { style: { display: 'flex', gap: '4px' } }, h('input', { type: 'number', step: 'any', value: st.vmin, onchange: e => { st.vmin = parseFloat(e.target.value); A().viewer.dirty = true; } }), h('input', { type: 'number', step: 'any', value: st.vmax, onchange: e => { st.vmax = parseFloat(e.target.value); A().viewer.dirty = true; } }))));
+      }
+      sec('Visibilitas');
+      Pn.append(h('div', {}, ...['Column', 'Beam', 'Brace', 'Slab', 'Wall'].map(k => h('label', { style: { display: 'inline-flex', gap: '4px', marginRight: '8px', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: st.vis[k] !== false, onchange: e => { st.vis[k] = e.target.checked; re(); } }), { Column: 'Kolom', Beam: 'Balok', Brace: 'Bresing', Slab: 'Pelat', Wall: 'Dinding' }[k]))));
+      const stories = (R.model.stories || []).map(s => s.z); const zo = [this.zmin, ...stories, this.zmax].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b);
+      const zsel = (val, on) => { const s = h('select', { onchange: e => on(+e.target.value) }); zo.forEach(z => s.append(h('option', { value: z }, 'Z = ' + z.toFixed(2)))); s.value = zo.reduce((b, z) => Math.abs(z - val) < Math.abs(b - val) ? z : b, zo[0]); return s; };
+      Pn.append(A().row('Potong Z dari/sampai', h('div', { style: { display: 'flex', gap: '4px' } }, zsel(Math.max(st.zlo, this.zmin), v => { st.zlo = v; re(); }), zsel(Math.min(st.zhi, this.zmax), v => { st.zhi = v; re(); }))));
+      Pn.append(A().row('Latar', A().sel_(['light', 'dark'], st.bg, v => { st.bg = v; this.refresh(); })));
+      const info = h('div', { class: r.ok === false ? 'note' : 'okbox' }, (r.ok === false ? '⚠ ' : '✓ ') + (r.msg || '') + (r.time != null ? ` · ${r.time} s` : ''));
+      Pn.append(info);
+      if (r.modes && st.mode === 'mode') { const tb = h('table', { class: 't', style: { marginTop: '6px', fontSize: '11px' } }, h('tr', {}, ...['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'].map(t => h('th', {}, t)))); r.modes.slice(0, 15).forEach(m => tb.append(h('tr', { style: { cursor: 'pointer' }, onclick: () => { st.modeNo = m.mode; st.auto = true; re(); } }, h('td', {}, String(m.mode)), h('td', {}, m.T.toFixed(4)), h('td', {}, (m.Ux * 100).toFixed(1) + '%'), h('td', {}, (m.Uy * 100).toFixed(1) + '%'), h('td', {}, (m.SumUx * 100).toFixed(1) + '%'), h('td', {}, (m.SumUy * 100).toFixed(1) + '%')))); Pn.append(tb); }
+      if (this.picked) Pn.append(this.pickedInfo());
+      sec('Grafik & tabel');
+      Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => this.chartDialog() }, '+ Tambah Grafik'), h('button', { class: 'btn', onclick: () => { this.dockTab = 'tables'; this.renderDock(); } }, 'Tabel')),
+        h('div', { class: 'small muted' }, `Dijalankan ${R.meta.date} · OpenSees ${R.meta.opensees} · ${R.meta.runtime} s`));
+      if (R.log) Pn.append(h('details', {}, h('summary', { class: 'small' }, 'Log runner'), h('div', { class: 'code', style: { maxHeight: '220px', overflow: 'auto' } }, R.log.join('\n'))));
+    },
+    pickedInfo() {
+      const o = this.picked, d = this.data(), st = this.st, box = h('div');
+      if (o.kindPick === 'rframe') {
+        box.append(h('h4', {}, `Elemen e${o.tag} · ${o.kind} · ${o.sec}`), h('div', { class: 'small muted' }, `Panjang ${o.L} m`));
+        const F = d.forces && d.forces[o.tag];
+        if (F) { const n = this.nst, tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'x/L'), ...COMP.map(c => h('th', {}, c)))); for (let k = 0; k < n; k++) tb.append(h('tr', {}, h('td', {}, (k / (n - 1)).toFixed(2)), ...COMP.map((c, ci) => h('td', {}, OS.fmt(F[ci * n + k]))))); box.append(h('div', { style: { overflowX: 'auto', fontSize: '11px' } }, tb)); }
+        const ss = this.frameStations(o, d);
+        if (ss) { const tb = h('table', { class: 't', style: { fontSize: '11px' } }, h('tr', {}, ...['x/L', 'ε+y', 'ε−y', 'ε+z', 'ε−z', 'εs maks', 'εs min'].map(t => h('th', {}, t)))); ss.forEach(s => tb.append(h('tr', {}, h('td', {}, s.x.toFixed(2)), ...s.f.map(v => h('td', {}, (v * 1000).toFixed(3) + '‰'))))); box.append(h('div', { class: 'small muted' }, 'Regangan serat tepi & tulangan'), h('div', { style: { overflowX: 'auto' } }, tb)); }
+        if (F) box.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => this.addChart({ type: 'diagram', key: st.key, src: st.src, tag: o.tag, comp: st.comp, side: st.side }) }, '+ Grafik diagram elemen ini')));
+      } else {
+        const sd = d.shell.get(o.tag); box.append(h('h4', {}, `Shell e${o.tag} · ${o.kind}`));
+        if (sd) { const tb = h('table', { class: 't', style: { fontSize: '11px' } }); const f = this.shellStress(sd, o.tag); const inf = this.shInfo[o.tag] || {};
+          [['N11 / N22 / N12 (kN/m)', sd.N.map(OS.fmt).join(' / ')], ['M11 / M22 / M12 (kNm/m)', sd.M.map(OS.fmt).join(' / ')], ['σ1 / σ2 sisi +z (MPa)', `${OS.fmt(f[0].s1)} / ${OS.fmt(f[0].s2)}`], ['σ1 / σ2 sisi −z (MPa)', `${OS.fmt(f[1].s1)} / ${OS.fmt(f[1].s2)}`], ['ε1 +z / −z (‰)', sd.ep.map(v => (v * 1000).toFixed(3)).join(' / ')], ['Lebar retak est. (mm)', OS.fmt(this.shellVal('W', sd, o.tag))], ['Tebal / ft', `${(inf.t * 1000).toFixed(0)} mm / ${((inf.ft || 0) / 1000).toFixed(2)} MPa`]].forEach(([a, b]) => tb.append(h('tr', {}, h('td', {}, a), h('td', {}, b))));
+          box.append(tb); }
+      }
+      return box;
+    },

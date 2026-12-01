@@ -1,0 +1,98 @@
+/* OpenSees Studio — section tools: Mander confinement, bilinear moment–curvature, automatic IMK hinge parameters
+   (Haselton & Deierlein 2008, PEER 2007/08; checked coefficients noted in the dialog). */
+(function (G) {
+  const OS = G.OS, h = OS.h;
+  const A = () => OS.App, M = () => OS.App.M;
+  const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
+  const ST = OS.SecTools = {};
+
+  // Mander et al. (1988): fcc' from the effective lateral confining stress (rectangular hoops or circular spirals)
+  ST.mander = (s, Mdl) => {
+    const mat = OS.matByName(Mdl, s.mat) || {}, rb = OS.matByName(Mdl, s.tieMat || s.rebarMat) || {}, fc = mat.fc || 30, fyh = rb.fy || 420, esu = +(s.esu || 0.09);
+    const dt = s.tie || 10, sp = +(s.sTie || 100), Asw = Math.PI * dt * dt / 4, db = s.dia || 19, sc = sp - dt;
+    let ke, rx, ry, rcc, fl;
+    if (s.shape === 'CircRC') {
+      const ds = s.D - 2 * s.cover - dt, rs = 4 * Asw / (ds * sp); rcc = (s.nbars || 8) * Math.PI * db * db / 4 / (Math.PI * ds * ds / 4);
+      ke = (1 - sc / (2 * ds)) ** 2 / (1 - rcc); rx = ry = rs / 2; fl = 0.5 * ke * rs * fyh;
+    } else {
+      const bc = s.b - 2 * s.cover - dt, dc = s.h - 2 * s.cover - dt, nB = Math.max(2, s.nbB | 0), nH = Math.max(2, s.nbH | 0);
+      const nx = +(s.legsX || 2), ny = +(s.legsY || 2); // legs parallel to h (crossing b-face) and to b
+      rx = nx * Asw / (sp * dc); ry = ny * Asw / (sp * bc);
+      const As = (2 * nB + 2 * (nH - 2)) * Math.PI * db * db / 4; rcc = As / (bc * dc);
+      const wb = (bc - nB * db) / (nB - 1), wh = (dc - nH * db) / (nH - 1), sw2 = 2 * (nB - 1) * wb * wb + 2 * (nH - 1) * wh * wh;
+      ke = (1 - sw2 / (6 * bc * dc)) * (1 - sc / (2 * bc)) * (1 - sc / (2 * dc)) / (1 - rcc);
+      fl = ke * (rx + ry) / 2 * fyh; // unequal confinement averaged (Mander's chart otherwise)
+    }
+    const fcc = fc * (-1.254 + 2.254 * Math.sqrt(1 + 7.94 * fl / fc) - 2 * fl / fc);
+    const ecu = 0.004 + 1.4 * (rx + ry) * fyh * esu / fcc;
+    return { fc, fcc, K: fcc / fc, ke, rhoS: rx + ry, fl, ecc: (mat.ec0 || 0.002) * (1 + 5 * (fcc / fc - 1)), ecu };
+  };
+
+  // bilinear idealisation of a monotonic M–φ curve: secant through 0.75·Mmax, equal area up to φu (M ≥ 0.8·Mmax after the peak)
+  ST.bilinearMC = (x, y) => {
+    const ab = y.map(Math.abs), X = x.map(Math.abs), iPk = ab.indexOf(Math.max(...ab)), Mmax = ab[iPk];
+    let iu = ab.length - 1; for (let i = iPk; i < ab.length; i++) if (ab[i] < 0.8 * Mmax) { iu = i - 1; break; }
+    const k75 = ab.findIndex(v => v >= 0.75 * Mmax); const phi75 = X[k75 - 1] + (0.75 * Mmax - ab[k75 - 1]) / Math.max(1e-12, ab[k75] - ab[k75 - 1]) * (X[k75] - X[k75 - 1]);
+    const Ke = 0.75 * Mmax / phi75, phiu = X[iu], Mu = ab[iu];
+    let area = 0; for (let i = 1; i <= iu; i++) area += (X[i] - X[i - 1]) * (ab[i] + ab[i - 1]) / 2;
+    const b_ = phiu / 2 - Mu / (2 * Ke), My = (area - phiu * Mu / 2) / b_; // Vy² terms cancel (same algebra as the pushover idealisation)
+    return { My, phiy: My / Ke, EIeff: Ke, phiu, Mu, mu: phiu / (My / Ke), Mmax };
+  };
+
+  // Haselton & Deierlein (2008) RC column/beam lumped-plasticity parameters (MPa units, cunits = 1)
+  ST.haselton = (p) => {
+    const { nu, rhoSh, rho, fc, fy, s, db, d, LsH, asl = 1 } = p, sn = (s / db) * Math.sqrt(fy / 100);
+    const thp = 0.12 * (1 + 0.55 * asl) * 0.16 ** nu * (0.02 + 40 * rhoSh) ** 0.43 * 0.54 ** (0.01 * fc) * 0.66 ** (0.1 * sn) * 2.27 ** (10 * rho);
+    const thpc = Math.min(0.10, 0.76 * 0.031 ** nu * (0.02 + 40 * rhoSh) ** 1.02);
+    const McMy = 1.25 * 0.89 ** nu * 0.91 ** (0.01 * fc), lam = 170.7 * 0.27 ** nu * 0.10 ** (s / d);
+    const EIr = Math.max(0.2, Math.min(0.6, -0.07 + 0.59 * nu + 0.07 * LsH));
+    return { thp, thpc, McMy, lam, EIr, sn };
+  };
+
+  OS.Dlg.sectionTools = (o) => {
+    const Mdl = M(), D = OS.Dlg, rc = ['RectRC', 'CircRC', 'PolyRC'].includes(o.shape);
+    const p = OS.secProps(o), mat = OS.matByName(Mdl, o.mat) || {}, fc = mat.fc || 30;
+    const t = o._tools = o._tools || { sTie: o.sTie || 100, legsX: o.legsX || 2, legsY: o.legsY || 2, esu: 0.09, nu: +(o.acNr ?? 0.1), L: 3.5, n: 10, thu: 0.2, axis: 'z' };
+    const out = h('div'), cv = h('canvas', { class: 'prev', style: { height: '240px' } });
+    const run = () => {
+      out.innerHTML = '';
+      // 1. Mander
+      if (rc && o.shape !== 'PolyRC') {
+        Object.assign(o, { sTie: +t.sTie, legsX: +t.legsX, legsY: +t.legsY, esu: +t.esu });
+        const md = ST.mander(o, Mdl);
+        out.append(h('h4', {}, '1 · Confined concrete (Mander 1988)'), h('table', { class: 't' }, ...[['ke (confinement effectiveness)', md.ke.toFixed(3)], ['ρs = ρx + ρy', md.rhoS.toFixed(4)], ["fl' efektif", md.fl.toFixed(2) + ' MPa'], ["f'cc / f'c = K", `${md.fcc.toFixed(1)} / ${md.fc} = ${md.K.toFixed(3)}`], ['εcc', md.ecc.toFixed(4)], ['εcu (Priestley 1.4ρs fyh εsu/fcc)', md.ecu.toFixed(4)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
+          btn('Use K = ' + md.K.toFixed(3) + ' for the core', () => { o.confK = +md.K.toFixed(3); A().changed(); run(); A().toast('Confinement factor applied'); }, 'pri'));
+      }
+      // 2. bilinear M–φ at the chosen axial load
+      const P = -(+t.nu) * p.A * fc * 1000, phiMax = 0.12 / ((o.h || o.d || o.D || 500) / 1000);
+      const mc = OS.Mat.momentCurvature(Mdl, o, P, t.axis, phiMax, 'mono', 1);
+      if (!mc || mc.error) { out.append(h('div', { class: 'note' }, 'M–φ cannot be computed for this section: ' + ((mc && mc.error) || ''))); return; }
+      const bl = ST.bilinearMC(mc.x, mc.y), EIg = (t.axis === 'z' ? p.I3 : p.I2) * (mat.E || 25000) * 1000;
+      OS.Plot(cv, [{ x: mc.x.map(Math.abs), y: mc.y.map(Math.abs), name: 'M–φ (fiber, P = ' + P.toFixed(0) + ' kN)', color: '#1663c7' }, { x: [0, bl.phiy, bl.phiu], y: [0, bl.My, bl.Mu], name: 'Bilinear ideal', color: '#d9480f', dash: [5, 3] }], { xl: 'φ (1/m)', yl: 'M (kNm)' });
+      out.append(h('h4', {}, '2 · Bilinearisasi M–φ'), cv, h('table', { class: 't' }, ...[['My', bl.My.toFixed(1) + ' kNm'], ['φy', bl.phiy.toExponential(3) + ' 1/m'], ['φu (M ≥ 0.8 Mmaks)', bl.phiu.toExponential(3) + ' 1/m'], ['Daktilitas kurvatur μφ', bl.mu.toFixed(2)], ['EIeff = My/φy', bl.EIeff.toFixed(0) + ' kNm²'], ['EIeff / EIg', (bl.EIeff / EIg).toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
+        h('div', { class: 'small muted' }, 'Elastic stiffness = secant at 0.75·Mmax; My from equal area up to φu. ' + (o.behavior !== 'Fiber' ? '' : 'For Fiber sections EIeff is for information only.')),
+        btn('Use EIeff/EIg as the I33/I22 modifier', () => { o.mod = o.mod || {}; const r_ = +(bl.EIeff / EIg).toFixed(3); if (t.axis === 'z') o.mod.I3 = r_; else o.mod.I2 = r_; A().changed(); A().toast('Modifier applied'); }));
+      // 3. IMK parameters (RC)
+      if (rc) {
+        const rbm = OS.matByName(Mdl, o.rebarMat) || {}, bars = OS.rebarBars(o), Asl = bars.reduce((a, b) => a + b[2], 0), dmm = (o.h || o.D || 500), bw = (o.b || o.D || 300);
+        const rhoSh = (+t.legsX) * Math.PI * (o.tie || 10) ** 2 / 4 / (bw * +t.sTie), hz = ST.haselton({ nu: +t.nu, rhoSh, rho: Asl / (p.A * 1e6), fc, fy: rbm.fy || 420, s: +t.sTie, db: o.dia || 19, d: dmm - (o.cover || 40), LsH: +t.L / 2 / (dmm / 1000) });
+        const EI = hz.EIr * EIg, n = +t.n, K0 = (n + 1) * 6 * EI / +t.L, thy = bl.My / K0 * (n + 1) / n; // spring stiffened by (n+1) (Ibarra & Krawinkler 2005), member yield rotation ≈ My·L/(6EI)
+        const asMem = (hz.McMy - 1) * bl.My / (hz.thp * 6 * EI / +t.L) , asSpr = asMem / (1 + n * (1 - asMem));
+        const L_ = hz.lam * (bl.My / (6 * EI / +t.L)); // Λ (OpenSees: E_t = Λ·My) = λ·θy
+        const prm = { K0, as: asSpr, My: bl.My, thp: hz.thp, thpc: hz.thpc, Lam: L_, thu: +t.thu };
+        out.append(h('h4', {}, '3 · Automatic IMK hinge parameters (Haselton & Deierlein 2008)'),
+          h('table', { class: 't' }, ...[['ν = P/(Ag f′c)', (+t.nu).toFixed(3)], ['ρsh (loading direction)', rhoSh.toFixed(4)], ['sn = (s/db)√(fy/100)', hz.sn.toFixed(2)], ['EIy/EIg', hz.EIr.toFixed(3)], ['Mc/My', hz.McMy.toFixed(3)], ['θp (cap, plastis)', hz.thp.toFixed(4) + ' rad'], ['θpc', hz.thpc.toFixed(4) + ' rad'], ['λ (energi ternormalisasi)', hz.lam.toFixed(1)], ['K0 pegas = (n+1)·6EIy/L', K0.toFixed(0) + ' kNm/rad'], ['as pegas (dikoreksi n)', asSpr.toFixed(4)], ['Λ = λ·θy', L_.toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
+          h('div', { class: 'small muted' }, `Equations: θcap,pl = 0.12(1+0.55asl)(0.16)^ν(0.02+40ρsh)^0.43(0.54)^(0.01f′c)(0.66)^(0.1sn)(2.27)^(10ρ); θpc = 0.76(0.031)^ν(0.02+40ρsh)^1.02 ≤ 0.10; Mc/My = 1.25(0.89)^ν(0.91)^(0.01f′c); λ = 170.7(0.27)^ν(0.10)^(s/d); EIy/EIg = −0.07+0.59ν+0.07Ls/H (0.2–0.6). MPa units, asl = 1, ρ = total longitudinal ratio. My from the bilinear M–φ above. The elastic element uses EI·(n+1)/n so the member stiffness stays EIy. Check against PEER report 2007/08 before assessment use.`),
+          btn('Create the IMK material & use lumped hinges on this section', () => {
+            const nm = 'IMK_' + o.name; let m_ = Mdl.materials.find(x => x.name === nm); if (!m_) { m_ = { name: nm, type: 'Uniaxial', model: 'ModIMKPeakOriented', E: K0 }; Mdl.materials.push(m_); }
+            Object.assign(m_, { K0: +K0.toFixed(1), as_Plus: +asSpr.toFixed(5), as_Neg: +asSpr.toFixed(5), My_Plus: +bl.My.toFixed(2), My_Neg: -(+bl.My.toFixed(2)), Lamda_S: +L_.toFixed(4), Lamda_C: +L_.toFixed(4), Lamda_A: +L_.toFixed(4), Lamda_K: +L_.toFixed(4), c_S: 1, c_C: 1, c_A: 1, c_K: 1, theta_p_Plus: +hz.thp.toFixed(5), theta_p_Neg: +hz.thp.toFixed(5), theta_pc_Plus: +hz.thpc.toFixed(5), theta_pc_Neg: +hz.thpc.toFixed(5), Res_Pos: 0.2, Res_Neg: 0.2, theta_u_Plus: +t.thu, theta_u_Neg: +t.thu, D_Plus: 1, D_Neg: 1 });
+            o.behavior = 'Hinge'; o.hingeMat = nm; o.mod = o.mod || {}; o.mod.I3 = o.mod.I2 = +(hz.EIr * (n + 1) / n).toFixed(4);
+            A().changed(); A().toast('Material ' + nm + ' created; the section now uses lumped hinges'); void prm;
+          }, 'pri'));
+      }
+    };
+    const frm = D.form(t, [['nu', 'Axial ratio ν = P/(Ag f′c)', 'num'], ['axis', 'Bending axis', 'select', ['z', 'y']], ...(rc ? [['sTie', 'Tie spacing s', 'num', 'mm'], ['legsX', 'Tie legs ⊥ b', 'num'], ['legsY', 'Tie legs ⊥ h', 'num'], ['esu', 'εsu of ties', 'num'], ['L', 'Member length L', 'num', 'm'], ['n', 'n factor (Ibarra-Krawinkler)', 'num'], ['thu', 'θu (rotasi ultimit)', 'num', 'rad']] : [])], () => run());
+    D.open('Section Tools — ' + o.name, h('div', {}, frm, out), [btn('Back to the section', () => D.frameSections(o.name)), btn('Close', () => D.close(), 'pri')], '820px');
+    setTimeout(run, 30);
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

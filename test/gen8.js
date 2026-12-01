@@ -1,0 +1,21 @@
+// Tahap 3: MVLEM_3D walls, buckling brace + fatigue, truss (BRB), isolators (elastomeric spring, FPS link), impact link, staged construction
+require('../src/model.js'); require('../src/geom.js'); require('../src/matlib.js'); require('../src/hinge.js'); require('../src/analysis.js');
+const fs=require('fs'); const OS=globalThis.OS; OS.RUNNER_PY=fs.readFileSync(__dirname+'/../src/runner.py','utf8');
+const M=OS.templateModel({nx:3,ny:3,ns:3,walls:'core',slab:'none',name:'T3'});
+Object.assign(M.shellSections.find(s=>s.kind==='Wall'),{model:'MVLEM',nf:8,rhoV:0.003,rhoB:0.02,bFrac:0.15,confK:1.2,rebarMat:'BJTS420'});
+M.frameSections.push({name:'BRC-WF',shape:'ISteel',mat:'BJ41',d:200,bf:100,tw:5.5,tf:8,behavior:'Fiber',buckle:'ya',nSub:4,impRatio:500,fatigue:'ya',fatE0:0.191,fatM:-0.458,mod:{A:1,I2:1,I3:1,J:1}});
+M.frameSections.push({name:'BRB',shape:'Rect',mat:'BJ41',b:60,h:60,behavior:'Truss',mod:{A:1,I2:1,I3:1,J:1}});
+const N=(x,y,z)=>OS.getNode(M,x,y,z); const zs=M.stories.map(s=>s.elev).sort((a,b)=>a-b); const xs=[...new Set(M.nodes.map(n=>n.x))].sort((a,b)=>a-b);
+OS.addFrame(M,N(xs[0],0,zs[0]),N(xs[1],0,zs[1]),'BRC-WF','Brace');
+OS.addFrame(M,N(xs[2],0,zs[0]),N(xs[3],0,zs[1]),'BRB','Brace');
+M.links.push({name:'LRB',kind:'Elastomeric',kInit:5000,qd:100,alpha1:0.1,alpha2:0,mu:2,kv:1e7,kr:1e3,kt:1e3,dofs:[]});
+M.links.push({name:'FPS1',kind:'FPS',kInit:50000,muF:0.05,Reff:2,kv:1e7,kr:1e3,kt:1e3,dofs:[]});
+M.links.push({name:'POUND',kind:'Impact',K1:1e6,K2:3e5,dy:0.001,gap:0.05,dir:'1',dofs:[]});
+const base=M.nodes.filter(n=>Math.abs(n.z)<1e-6 && n.x===xs[3]); base.forEach(n=>{n.restraint=[0,0,0,0,0,0];n.spring='LRB';});
+const top=N(xs[3],0,zs[1]); const far=N(xs[3]+0.1,0,zs[1]); far.restraint=[1,1,1,1,1,1];
+M.linkEls.push({id:'lk1',i:top.id,j:far.id,prop:'POUND'});
+const gnd=N(xs[0]-1,0,0), sup=N(xs[0]-1,0,0.001); gnd.restraint=[1,1,1,1,1,1]; M.linkEls.push({id:'lk2',i:gnd.id,j:sup.id,prop:'FPS1'});
+M.cases=M.cases.filter(c=>['DEAD','MODAL','GRAV-NL','PUSH-X','NLTHA-X'].includes(c.name));
+M.cases.push({name:'DEAD-ST',type:'LinearStatic',loads:[{pat:'Dead',sf:1}],staged:'ya',run:'ya'});
+const a=OS.buildAnalysis(M); console.log(a.stats,a.warnings, a.mvlem.length,'mvlem', a.elements.filter(e=>/Bearing|corot|MVLEM/.test(e.type)).map(e=>e.type).join(','));
+fs.writeFileSync(__dirname+'/t3.py',OS.RUNNER_PY.replace('__MODEL_JSON__',()=>JSON.stringify(a))); fs.writeFileSync(__dirname+'/t3.model.json',JSON.stringify(M));

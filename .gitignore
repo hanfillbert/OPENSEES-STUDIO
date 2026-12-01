@@ -1,0 +1,12 @@
+test/*.png
+test/*.html
+test/*_results.json
+test/*.log
+test/*.py
+test/*.json
+!test/gen*.js
+dist/
+app/.venv/
+app/build/
+app/dist/
+__pycache__/

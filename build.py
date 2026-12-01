@@ -1,0 +1,18 @@
+import json, pathlib
+src = pathlib.Path(__file__).parent / 'src'
+css = (src/'style.css').read_text()
+py = (src/'runner.py').read_text()
+js = ''.join((src/f).read_text() + '\n' for f in ['model.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','sectools.js','db.js','importer.js','post.js','post2.js','perf.js','local.js'])
+runner = 'window.OS = window.OS || {}; OS.RUNNER_PY = ' + json.dumps(py) + ';\n'
+html = f'''<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenSees Studio</title>
+<style>{css}</style></head>
+<body><div style="padding:20px;font-family:sans-serif">Memuat OpenSees Studio…</div>
+<script>{runner}</script>
+<script>{js}
+window.addEventListener('DOMContentLoaded', () => OS.App.init());
+</script></body></html>'''
+out = pathlib.Path(__file__).parent / 'dist'; out.mkdir(exist_ok=True)
+(out/'index.html').write_text(html)
+print('built', len(html)//1024, 'KB')

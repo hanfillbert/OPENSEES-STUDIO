@@ -1,0 +1,785 @@
+/* OpenSees Studio — Define / Assign / Analyze dialogs */
+(function (G) {
+  const OS = G.OS, h = OS.h, $ = OS.$;
+  const A = () => OS.App, M = () => OS.App.M;
+  const getK = (o, k) => k.split('.').reduce((a, p) => a == null ? a : a[p], o);
+  const setK = (o, k, v) => { const ps = k.split('.'); let a = o; ps.slice(0, -1).forEach(p => { a[p] = a[p] || {}; a = a[p]; }); a[ps[ps.length - 1]] = v; };
+
+  const OPTL = { ya: 'yes', tidak: 'no', 'rata-rata': 'mean', 'tidak di bawah': 'not below', 'Jenis frame': 'Frame type', Tumpuan: 'Support', material: 'material' }; // stored values kept for model compatibility
+  const D = OS.Dlg = {};
+  D.open = (title, body, buttons, wide) => {
+    const m = $('#modal'); m.innerHTML = '';
+    const dlg = h('div', { class: 'dlg', style: wide ? { width: typeof wide === 'string' ? wide : 'min(1100px,97vw)' } : {} },
+      h('div', { class: 'hd' }, h('span', {}, title), h('button', { onclick: () => D.close(), title: 'Close' }, '×')), h('div', { class: 'bd' }, body),
+      h('div', { class: 'ft' }, ...(buttons || [h('button', { class: 'btn pri', onclick: () => D.close() }, 'OK')])));
+    m.append(dlg); m.classList.add('show');
+    if (m.classList.contains('docked')) { // drag the top edge to resize the docked editor
+      const grip = h('div', { class: 'grip' }); m.append(grip);
+      grip.onmousedown = (e) => { const y0 = e.clientY, h0 = m.getBoundingClientRect().height; const mv = (ev) => { m.style.setProperty('--edh', Math.max(140, Math.min(innerHeight * 0.8, h0 - (ev.clientY - y0))) + 'px'); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+    }
+    return dlg;
+  };
+  D.close = () => { $('#modal').classList.remove('show'); $('#modal').innerHTML = ''; A().changed(); };
+  const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
+
+  // ---------- generic form ----------
+  // field: [key, label, type, options|unit, showFn]
+  D.form = (obj, fields, onChange) => {
+    const wrap = h('div', { class: 'frm' });
+    const render = () => {
+      wrap.innerHTML = '';
+      fields.forEach(f => {
+        const [key, label, type, opt, show] = f;
+        if (show && !show(obj)) return;
+        if (type === 'hdr') { wrap.append(h('h4', { style: { margin: '10px 0 4px' } }, label)); return; }
+        let inp; const val = getK(obj, key);
+        if (type === 'select') {
+          const opts = typeof opt === 'function' ? opt(obj) : opt;
+          inp = h('select', { onchange: (e) => { setK(obj, key, e.target.value); onChange && onChange(key); render(); } });
+          opts.forEach(o => inp.append(h('option', { value: o }, OPTL[o] || o))); inp.value = val;
+        } else if (type === 'check') inp = h('input', { type: 'checkbox', checked: !!val, onchange: (e) => { setK(obj, key, e.target.checked); onChange && onChange(key); render(); } });
+        else if (type === 'text') inp = h('input', { type: 'text', value: val ?? '', onchange: (e) => { const old = val; setK(obj, key, e.target.value.trim() || old); onChange && onChange(key, old); render(); } });
+        else if (type === 'ro') inp = h('span', {}, typeof opt === 'function' ? opt(obj) : String(val));
+        else inp = h('input', { type: 'number', step: 'any', value: val ?? '', onchange: (e) => { setK(obj, key, parseFloat(e.target.value)); onChange && onChange(key); render(); } });
+        const unitTxt = typeof opt === 'function' ? opt(obj) : opt;
+        const unit = type === 'num' && unitTxt ? h('span', { class: 'small muted', style: { marginLeft: '6px', whiteSpace: 'nowrap' } }, unitTxt) : null;
+        wrap.append(h('div', { class: 'row' }, h('label', {}, label), unit ? h('div', { style: { display: 'flex', alignItems: 'center' } }, inp, unit) : inp));
+      });
+    };
+    render(); wrap.rerender = render; return wrap;
+  };
+
+  // ---------- list editor (ETABS "Define …" style) ----------
+  D.listEditor = ({ title, list, fields, make, copy, kind, extra, sel, sub }) => {
+    let cur = (sel && list.find(x => x.name === sel)) || list[0];
+    const lst = h('div', { class: 'lst' }), frm = h('div'), ex = h('div');
+    const draw = () => {
+      lst.innerHTML = '';
+      list.forEach(it => lst.append(h('div', { class: it === cur ? 'sel' : '', onclick: () => { cur = it; draw(); } }, h('span', {}, it.name), h('span', { class: 'c' }, sub ? sub(it) : ''))));
+      frm.innerHTML = ''; ex.innerHTML = '';
+      if (cur) {
+        frm.append(D.form(cur, fields, (key, old) => { if (key === 'name' && old && old !== cur.name) { if (list.filter(x => x.name === cur.name).length > 1) { OS.say('Name already in use'); cur.name = old; } else D.rename(kind, old, cur.name); } draw(); }));
+        if (extra) ex.append(extra(cur, draw));
+      }
+    };
+    const uniq = (base) => { let n = base, k = 1; while (list.some(x => x.name === n)) n = base + '_' + (++k); return n; };
+    const body = h('div', {},
+      h('div', { class: 'le' }, h('div', {}, lst, h('div', { class: 'btns' }, btn('Add', () => { A().snapshot(); const o = make(); o.name = uniq(o.name); list.push(o); cur = o; draw(); }),
+        btn('Copy', () => { if (!cur) return; A().snapshot(); const o = OS.clone(cur); o.name = uniq(cur.name + '-copy'); list.push(o); cur = o; draw(); }),
+        btn('Delete', () => { if (!cur) return; const used = D.usage(kind, cur.name); const go = () => { A().snapshot(); list.splice(list.indexOf(cur), 1); cur = list[0]; draw(); }; if (used) OS.confirm2(`"${cur.name}" is used by ${used}. Delete anyway?`, go); else go(); }, 'dan'))),
+        h('div', {}, frm, ex)));
+    A().snapshot(); draw();
+    D.open(title, body, [btn('OK', () => D.close(), 'pri')], true);
+  };
+
+  D.usage = (kind, n) => {
+    const m = M(); let c = 0;
+    if (kind === 'material') c = m.frameSections.filter(s => s.mat === n || s.rebarMat === n).length + m.shellSections.filter(s => s.mat === n || s.rebarMat === n).length;
+    if (kind === 'frameSec') c = m.frames.filter(f => f.sec === n).length;
+    if (kind === 'shellSec') c = m.areas.filter(a => a.sec === n).length;
+    if (kind === 'link') c = m.nodes.filter(x => x.spring === n).length + m.linkEls.filter(l => l.prop === n).length;
+    if (kind === 'pattern') c = m.loads.nodal.concat(m.loads.frame, m.loads.area).filter(l => l.pat === n).length;
+    if (kind === 'function') c = m.cases.filter(x => x.func === n).length;
+    if (kind === 'case') c = m.combos.filter(x => x.items.some(i => i.c === n)).length + m.cases.filter(x => x.prev === n).length;
+    return c ? c + ' objek' : '';
+  };
+  D.rename = (kind, a, b) => {
+    const m = M();
+    if (kind === 'material') { m.frameSections.forEach(s => { if (s.mat === a) s.mat = b; if (s.rebarMat === a) s.rebarMat = b; }); m.shellSections.forEach(s => { if (s.mat === a) s.mat = b; if (s.rebarMat === a) s.rebarMat = b; }); }
+    if (kind === 'frameSec') m.frames.forEach(f => { if (f.sec === a) f.sec = b; });
+    if (kind === 'shellSec') m.areas.forEach(f => { if (f.sec === a) f.sec = b; });
+    if (kind === 'link') { m.nodes.forEach(n => { if (n.spring === a) n.spring = b; }); m.linkEls.forEach(l => { if (l.prop === a) l.prop = b; }); }
+    if (kind === 'pattern') { m.loads.nodal.concat(m.loads.frame, m.loads.area).forEach(l => { if (l.pat === a) l.pat = b; }); m.cases.forEach(c => (c.loads || []).forEach(l => { if (l.pat === a) l.pat = b; })); m.massSource.patterns.forEach(p => { if (p.pat === a) p.pat = b; }); }
+    if (kind === 'function') m.cases.forEach(c => { if (c.func === a) c.func = b; });
+    if (kind === 'case' || kind === 'combo') { m.combos.forEach(c => c.items.forEach(i => { if (i.c === a) i.c = b; })); m.cases.forEach(c => { if (c.prev === a) c.prev = b; }); }
+  };
+
+  // ---------- small chart helper for previews ----------
+  D.plot = (cv, series, opt = {}) => {
+    const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 400, H = cv.clientHeight || 200; cv.width = W * dpr; cv.height = H * dpr;
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const all = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]])); if (!all.length) return;
+    let x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(0, ...all.map(p => p[1])), y1 = Math.max(0, ...all.map(p => p[1]));
+    if (x1 === x0) x1 = x0 + 1; if (y1 === y0) y1 = y0 + 1;
+    const L = 52, R = 10, T = 10, B = 28, X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+    c.strokeStyle = '#d5dbe3'; c.fillStyle = '#5d6b7c'; c.font = '10px sans-serif'; c.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) { const yv = y0 + (y1 - y0) * k / 4, yy = Y(yv); c.beginPath(); c.moveTo(L, yy); c.lineTo(W - R, yy); c.stroke(); c.textAlign = 'right'; c.fillText(fmt(yv), L - 4, yy + 3); const xv = x0 + (x1 - x0) * k / 4; c.textAlign = 'center'; c.fillText(fmt(xv), X(xv), H - B + 13); }
+    if (opt.xl) { c.textAlign = 'center'; c.fillText(opt.xl, (L + W - R) / 2, H - 3); }
+    if (opt.yl) { c.save(); c.translate(10, (T + H - B) / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.fillText(opt.yl, 0, 0); c.restore(); }
+    c.strokeStyle = '#9aa7b8'; c.beginPath(); c.moveTo(L, Y(0)); c.lineTo(W - R, Y(0)); c.stroke();
+    const pal = ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8', '#c2255c', '#0c8599'];
+    series.forEach((s, k) => { c.strokeStyle = s.color || pal[k % pal.length]; c.lineWidth = 1.6; c.beginPath(); s.x.forEach((x, i) => i ? c.lineTo(X(x), Y(s.y[i])) : c.moveTo(X(x), Y(s.y[i]))); c.stroke(); });
+    if (series.length > 1) series.forEach((s, k) => { c.fillStyle = s.color || pal[k % pal.length]; c.textAlign = 'left'; c.fillText(s.name || '', L + 8, T + 12 + k * 12); });
+  };
+  const fmt = (v) => { const a = Math.abs(v); return a === 0 ? '0' : a >= 1e4 || a < 1e-3 ? v.toExponential(1) : a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(2) : v.toFixed(4); };
+  OS.fmt = fmt;
+
+  // ---------- Define: materials ----------
+  // interactive x–y plot with hover read-out (used by material / section tests)
+  OS.Plot = (cv, series, opt = {}) => {
+    const st = { hit: null };
+    const draw = () => {
+      const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 420, H = cv.clientHeight || 260; cv.width = W * dpr; cv.height = H * dpr;
+      const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+      const pts = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1])); if (!pts.length) return;
+      let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+      if (opt.zero !== false) { x0 = Math.min(0, x0); x1 = Math.max(0, x1); y0 = Math.min(0, y0); y1 = Math.max(0, y1); }
+      if (x1 - x0 < 1e-15) x1 = x0 + 1; if (y1 - y0 < 1e-15) y1 = y0 + 1; const py = (y1 - y0) * 0.06; y0 -= py; y1 += py;
+      const L = 60, R = 12, T = 12, B = 34, X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+      st.X = X; st.Y = Y;
+      c.font = '10px Segoe UI, sans-serif'; c.strokeStyle = '#e4e8ee'; c.fillStyle = '#5d6b7c'; c.lineWidth = 1;
+      for (let k = 0; k <= 5; k++) { const yv = y0 + (y1 - y0) * k / 5, yy = Y(yv); c.beginPath(); c.moveTo(L, yy); c.lineTo(W - R, yy); c.stroke(); c.textAlign = 'right'; c.fillText(fmt(yv), L - 4, yy + 3); const xv = x0 + (x1 - x0) * k / 5, xx = X(xv); c.beginPath(); c.moveTo(xx, T); c.lineTo(xx, H - B); c.stroke(); c.textAlign = 'center'; c.fillText(fmt(xv), xx, H - B + 13); }
+      c.strokeStyle = '#8795a8'; c.beginPath(); if (y0 < 0 && y1 > 0) { c.moveTo(L, Y(0)); c.lineTo(W - R, Y(0)); } if (x0 < 0 && x1 > 0) { c.moveTo(X(0), T); c.lineTo(X(0), H - B); } c.stroke();
+      c.fillStyle = '#3a4757'; c.textAlign = 'center'; if (opt.xl) c.fillText(opt.xl, (L + W - R) / 2, H - 6); if (opt.yl) { c.save(); c.translate(11, (T + H - B) / 2); c.rotate(-Math.PI / 2); c.fillText(opt.yl, 0, 0); c.restore(); }
+      series.forEach((s, k) => { c.strokeStyle = s.color || '#d00'; c.lineWidth = s.w || 1.6; c.setLineDash(s.dash || []); c.beginPath(); s.x.forEach((x, i) => i ? c.lineTo(X(x), Y(s.y[i])) : c.moveTo(X(x), Y(s.y[i]))); c.stroke(); c.setLineDash([]); if (s.pts) { c.fillStyle = s.color; s.x.forEach((x, i) => { c.beginPath(); c.arc(X(x), Y(s.y[i]), 2.2, 0, 7); c.fill(); }); } });
+      series.forEach((s, k) => { if (!s.name) return; c.fillStyle = s.color || '#d00'; c.fillRect(L + 8, T + 6 + k * 13, 12, 3); c.fillStyle = '#3a4757'; c.textAlign = 'left'; c.fillText(s.name, L + 24, T + 10 + k * 13); });
+      if (st.hit) { c.fillStyle = '#111'; c.beginPath(); c.arc(X(st.hit.x), Y(st.hit.y), 3.5, 0, 7); c.fill(); }
+    };
+    cv.onmousemove = (e) => { if (!st.X) return; const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; let best = null, bd = 25; series.forEach(s => s.x.forEach((x, i) => { const d = Math.hypot(st.X(x) - px, st.Y(s.y[i]) - py); if (d < bd) { bd = d; best = { x, y: s.y[i], s: s.name || '' }; } })); st.hit = best; draw(); if (opt.onHover) opt.onHover(best); };
+    cv.onmouseleave = () => { st.hit = null; draw(); if (opt.onHover) opt.onHover(null); };
+    setTimeout(draw, 20); return { draw };
+  };
+
+  // ---------- Define: materials (eSEES-style: model list, arguments, cyclic test, OpenSees command) ----------
+  D.materials = (sel) => {
+    const isC = o => o.type === 'Concrete', isS = o => o.type === 'Rebar' || o.type === 'Steel', isU = o => o.type === 'Uniaxial';
+    const mdl = (...ms) => o => ms.includes(o.model);
+    const UN = (o) => isU(o) ? '' : 'MPa';
+    D.listEditor({
+      title: 'Define Materials — choose an OpenSees model, set arguments, test hysteresis', list: M().materials, kind: 'material', sel, sub: o => `${o.type} · ${o.model}`,
+      make: () => ({ name: 'fc35', type: 'Concrete', model: 'Concrete02', fc: 35, E: +(4700 * Math.sqrt(35)).toFixed(0), nu: 0.2, gamma: 24, ec0: 0.002, ecu: 0.0035, ftRatio: 0.1, lambda: 0.1, fcuRatio: 0.2 }),
+      fields: [['name', 'Name', 'text'], ['type', 'Type', 'select', ['Concrete', 'Rebar', 'Steel', 'Uniaxial']], ['model', 'Model OpenSees', 'select', o => OS.Mat.models[o.type] || ['Elastic']],
+        ['E', 'Modulus E', 'num', o => isU(o) ? 'kN/m (or kN/m²)' : 'MPa', o => !(isU(o) && ['ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'MinMax'].includes(o.model))], ['nu', 'Poisson ν', 'num', '', o => !isU(o)], ['gamma', 'Unit weight', 'num', 'kN/m³', o => !isU(o)],
+        ['hdr', 'Concrete arguments', 'hdr', null, mdl('Concrete01', 'Concrete02')], ['fc', "f'c (compression, positive)", 'num', UN, mdl('Concrete01', 'Concrete02')], ['ec0', "εc0 at f'c", 'num', '', mdl('Concrete01', 'Concrete02')],
+        ['fcuRatio', "fcu / f'c (residual)", 'num', '', mdl('Concrete01', 'Concrete02')], ['ecu', 'εcu (hancur)', 'num', '', mdl('Concrete01', 'Concrete02')],
+        ['ftRatio', "ft / f'c", 'num', '', mdl('Concrete02')], ['lambda', 'λ (unloading ratio)', 'num', '', mdl('Concrete02')], ['Ets', 'Ets softening (0 = ft/0.002)', 'num', UN, mdl('Concrete02')],
+        ['hdr', 'Steel arguments', 'hdr', null, mdl('Steel01', 'Steel02')], ['fy', 'fy', 'num', UN, mdl('Steel01', 'Steel02')], ['fu', 'fu (info)', 'num', UN, o => isS(o)], ['b', 'b = Esh/E0', 'num', '', mdl('Steel01', 'Steel02')],
+        ['R0', 'R0', 'num', '', mdl('Steel02')], ['cR1', 'cR1', 'num', '', mdl('Steel02')], ['cR2', 'cR2', 'num', '', mdl('Steel02')],
+        ['epsyP', 'εy positif', 'num', '', mdl('ElasticPP')], ['epsyN', 'εy negatif', 'num', '', mdl('ElasticPP')],
+        ['Fy', 'Fy (yield force, sign = gap direction)', 'num', '', mdl('ElasticPPGap')], ['gap', 'gap (sign = direction)', 'num', '', mdl('ElasticPPGap')],
+        ['hdr', 'Hysteretic: envelope (+)', 'hdr', null, mdl('Hysteretic')], ['s1p', 's1p', 'num', '', mdl('Hysteretic')], ['e1p', 'e1p', 'num', '', mdl('Hysteretic')], ['s2p', 's2p', 'num', '', mdl('Hysteretic')], ['e2p', 'e2p', 'num', '', mdl('Hysteretic')], ['s3p', 's3p', 'num', '', mdl('Hysteretic')], ['e3p', 'e3p', 'num', '', mdl('Hysteretic')],
+        ['hdr', 'Hysteretic: envelope (−)', 'hdr', null, mdl('Hysteretic')], ['s1n', 's1n', 'num', '', mdl('Hysteretic')], ['e1n', 'e1n', 'num', '', mdl('Hysteretic')], ['s2n', 's2n', 'num', '', mdl('Hysteretic')], ['e2n', 'e2n', 'num', '', mdl('Hysteretic')], ['s3n', 's3n', 'num', '', mdl('Hysteretic')], ['e3n', 'e3n', 'num', '', mdl('Hysteretic')],
+        ['pinchX', 'pinchX', 'num', '', mdl('Hysteretic')], ['pinchY', 'pinchY', 'num', '', mdl('Hysteretic')], ['damage1', 'damage1', 'num', '', mdl('Hysteretic')], ['damage2', 'damage2', 'num', '', mdl('Hysteretic')], ['beta', 'beta', 'num', '', mdl('Hysteretic')]]
+        .concat(...Object.entries(OS.Mat.schema).map(([md, sc]) => [['hdr', 'Argumen ' + md + ' (urutan sesuai dokumentasi OpenSees)', 'hdr', null, mdl(md)]].concat(sc.filter(([k]) => k !== 'E').map(([k, lab, d, st]) =>
+          k === 'inner' ? [k, lab, 'select', o => M().materials.filter(x => x.name !== o.name && x.model !== 'MinMax').map(x => x.name), mdl(md)]
+          : k === 'dmgType' ? [k, lab, 'select', ['energy', 'cycle'], mdl(md)]
+          : k === 'pts' ? [k, lab, 'text', null, mdl(md)]
+          : [k, lab, 'num', st ? UN : '', mdl(md)])))),
+      extra: (o, redraw) => {
+        // defaults when switching type / model
+        const dflt = { Concrete02: { fc: 30, ec0: 0.002, ecu: 0.0035, fcuRatio: 0.2, ftRatio: 0.1, lambda: 0.1 }, Concrete01: { fc: 30, ec0: 0.002, ecu: 0.0035, fcuRatio: 0.2 }, Steel02: { fy: 420, b: 0.01, R0: 18, cR1: 0.925, cR2: 0.15 }, Steel01: { fy: 420, b: 0.01 }, ElasticPP: { epsyP: 0.01, epsyN: -0.01 }, ElasticPPGap: { Fy: -100, gap: -0.01 },
+          Hysteretic: { s1p: 100, e1p: 0.01, s2p: 120, e2p: 0.05, s3p: 40, e3p: 0.1, s1n: -100, e1n: -0.01, s2n: -120, e2n: -0.05, s3n: -40, e3n: -0.1, pinchX: 0.8, pinchY: 0.2, damage1: 0, damage2: 0, beta: 0 } };
+        if (!(OS.Mat.models[o.type] || []).includes(o.model)) { o.model = (OS.Mat.models[o.type] || ['Elastic'])[0]; setTimeout(redraw, 0); }
+        const sd = {}; (OS.Mat.schema[o.model] || []).forEach(([k, , d]) => { if (k !== 'E' && k !== 'inner') sd[k] = d; }); if (o.model === 'MinMax' && !o.inner) { const c = M().materials.find(x => x.name !== o.name && x.model !== 'MinMax'); if (c) sd.inner = c.name; }
+        let ch = false; Object.entries(Object.assign(sd, dflt[o.model] || {})).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (o.E === undefined) { o.E = isC(o) ? 25743 : isU(o) ? 1e4 : 200000; ch = true; } if (ch) setTimeout(redraw, 0);
+        const p = o.proto = o.proto || OS.Mat.defaultProto(o);
+        const box = h('div'); const cv = h('canvas', { class: 'prev', style: { height: '280px' } }); const rd = h('div', { class: 'small muted', style: { minHeight: '16px' } });
+        const R = A().R, osc = R && R.tests && R.tests.materials && R.tests.materials[o.name];
+        const run = () => {
+          const series = []; let t = null;
+          if (OS.Mat.preview.has(o.model)) { t = OS.Mat.test(o, p); if (t) series.push({ x: t.x, y: t.y, color: '#d00000', name: 'Preview (JS port of OpenSees)' }); }
+          if (!t) { const bb = OS.Mat.backbone(o); if (bb) series.push({ x: bb.x, y: bb.y, color: '#1f6feb', dash: [2, 2], w: 1.6, name: 'Backbone (envelope) from arguments' }); }
+          if (osc) series.push({ x: osc.x, y: osc.y, color: '#111', dash: [5, 3], w: 1.4, name: 'OpenSees (runner result)' });
+          if (!series.length) { cv.getContext('2d').clearRect(0, 0, 9999, 9999); rd.textContent = 'The cyclic preview of this model is computed by OpenSees: run the analysis, then import the results.'; return; }
+          if (!t && !osc) rd.textContent = 'Blue line = backbone from the arguments. The cyclic loop is computed by OpenSees (testUniaxialMaterial) when the runner executes.';
+          OS.Plot(cv, series, { xl: isU(o) ? 'deformasi' : 'strain', yl: isU(o) ? 'force' : 'stress (MPa)', onHover: (hh) => { rd.textContent = hh ? `${hh.s}: x = ${fmt(hh.x)}, y = ${fmt(hh.y)}` : (t ? `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` : ''); } });
+          if (t) rd.textContent = `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` + (osc ? '' : ' · the black OpenSees curve appears after importing results');
+        };
+        const pf = D.form(p, [['mode', 'Protokol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? 'deformasi' : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
+        const d = OS.Mat.uniax(o);
+        const cmd = `ops.uniaxialMaterial('${d.type}', tag, ${d.args.map(v => typeof v === 'number' ? +v.toPrecision(6) : v).join(', ')})`;
+        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
+          h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
+          isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');
+        setTimeout(run, 30);
+        return box;
+      },
+    });
+  };
+  OS.stressStrain = (o) => { const t = OS.Mat.test(o, { mode: 'mono', A: o.type === 'Concrete' ? 0.0035 : 0.05, n: 1, pos: o.type === 'Concrete' ? 0 : 1, neg: o.type === 'Concrete' ? 1 : 0 }); return t ? { x: t.x, y: t.y, name: o.name } : { x: [0], y: [0] }; };
+
+  // ---------- Define: frame sections ----------
+  D.frameSections = (sel) => {
+    const rc = o => o.shape === 'RectRC' || o.shape === 'CircRC' || o.shape === 'PolyRC';
+    const shp = (...s) => o => s.includes(o.shape);
+    const concrete = () => M().materials.filter(m => m.type === 'Concrete').map(m => m.name), steel = () => M().materials.filter(m => m.type !== 'Concrete').map(m => m.name), rebar = () => M().materials.filter(m => m.type === 'Rebar' || m.type === 'Steel').map(m => m.name);
+    D.listEditor({
+      title: 'Define Frame Sections', list: M().frameSections, kind: 'frameSec', sel, sub: o => `${o.shape} · ${o.behavior}`,
+      make: () => ({ name: 'K500x500', shape: 'RectRC', mat: concrete()[0] || 'fc30', rebarMat: rebar()[0] || 'BJTS420', b: 500, h: 500, cover: 40, nbH: 4, nbB: 4, dia: 22, tie: 10, behavior: 'Fiber', confK: 1.3, mod: { A: 1, I2: 0.7, I3: 0.7, J: 1 } }),
+      fields: [['name', 'Name', 'text'], ['shape', 'Shape', 'select', ['RectRC', 'CircRC', 'PolyRC', 'ISteel', 'Box', 'Pipe', 'Rect', 'Circ', 'General']],
+        ['pts', 'Outline "y z; y z; …" (mm, local 2/3)', 'text', null, shp('PolyRC')], ['bars', 'Bars "y z d; …" (mm)', 'text', null, shp('PolyRC')],
+        ['mat', 'Material', 'select', o => (rc(o) || o.shape === 'Rect' || o.shape === 'Circ' || o.shape === 'General') ? M().materials.map(m => m.name) : steel()],
+        ['behavior', 'Behavior', 'select', ['Elastic', 'Fiber', 'Hinge', 'Truss']],
+        ['hdr', 'Bracing (Brace frames only)', 'hdr', null, o => o.behavior === 'Fiber'],
+        ['buckle', 'Buckling brace (imperfection + corotational)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber'],
+        ['nSub', 'Sub-elements', 'num', '', o => o.behavior === 'Fiber' && o.buckle === 'ya'], ['impRatio', 'Initial imperfection L / …', 'num', '', o => o.behavior === 'Fiber' && o.buckle === 'ya'],
+        ['pz', 'Steel panel zone at beam ends (scissors, Krawinkler)', 'select', ['tidak', 'ya'], o => o.shape === 'ISteel'], ['tdp', 'Doubler plate thickness', 'num', 'mm', o => o.pz === 'ya'],
+        ['fatigue', 'Low-cycle fatigue (steel)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber' && ['ISteel', 'Box', 'Pipe'].includes(o.shape)],
+        ['fatE0', 'ε0 (Uriz-Mahin 0.191)', 'num', '', o => o.fatigue === 'ya'], ['fatM', 'm (−0.458)', 'num', '', o => o.fatigue === 'ya'],
+        ['elem', 'Fiber element formulation', 'select', ['force', 'disp'], o => o.behavior === 'Fiber'],
+        ['integ', 'Integration', 'select', ['Lobatto', 'HingeRadau'], o => o.behavior === 'Fiber' && o.elem !== 'disp'],
+        ['lp', 'Plastic hinge length Lp (0 = 0.5h)', 'num', 'mm', o => o.behavior === 'Fiber' && o.integ === 'HingeRadau' && o.elem !== 'disp'],
+        ['hdr', 'Lumped plastic hinges (zeroLength at the ends of an elastic element)', 'hdr', null, o => o.behavior === 'Hinge'],
+        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge'],
+        ['hingeMat2', 'Hinge material M2 (blank = same)', 'select', () => [''].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge'],
+        ['hingeEnds', 'Hinge location', 'select', ['both', 'i', 'j'], o => o.behavior === 'Hinge'],
+        ['hdr', 'Hinge acceptance criteria (IO / LS / CP)', 'hdr', null, o => o.behavior !== 'Elastic'],
+        ['acType', 'Criteria source', 'select', OS.Hinge.types, o => o.behavior !== 'Elastic'],
+        ['acNr', "Axial ratio P/(Ag·f'c)", 'num', '', o => o.behavior !== 'Elastic' && (o.acType === 'RC-Column' || (o.acType || 'Auto') === 'Auto' && rc(o))],
+        ['acRho', 'ρt of ties = Av/(bw·s)', 'num', '', o => o.behavior !== 'Elastic' && (o.acType === 'RC-Column' || (o.acType || 'Auto') === 'Auto' && rc(o))],
+        ['acVr', 'Vy/Vcol0 (shear ratio)', 'num', '', o => o.behavior !== 'Elastic' && (o.acType === 'RC-Column' || (o.acType || 'Auto') === 'Auto' && rc(o))],
+        ['acL', 'Span L for θy (steel beam)', 'num', 'm', o => o.behavior !== 'Elastic' && (o.acType === 'Steel-Beam' || (o.acType || 'Auto') === 'Auto' && ['ISteel', 'Box', 'Pipe'].includes(o.shape))],
+        ['acIO', 'θp IO', 'num', 'rad', o => o.acType === 'User'], ['acLS', 'θp LS', 'num', 'rad', o => o.acType === 'User'], ['acCP', 'θp CP', 'num', 'rad', o => o.acType === 'User'], ['acA', 'a (point C)', 'num', 'rad', o => o.acType === 'User'], ['acB', 'b (point E)', 'num', 'rad', o => o.acType === 'User'],
+        ['hdr', 'Dimensi', 'hdr'], ['b', 'Width b (local 3)', 'num', 'mm', shp('RectRC', 'Rect', 'Box')], ['h', 'Depth h (local 2)', 'num', 'mm', shp('RectRC', 'Rect')], ['D', 'Diameter D', 'num', 'mm', shp('CircRC', 'Circ', 'Pipe')],
+        ['d', 'Depth d', 'num', 'mm', shp('ISteel', 'Box')], ['bf', 'Flange width bf', 'num', 'mm', shp('ISteel')], ['tf', 'Flange thickness tf', 'num', 'mm', shp('ISteel')], ['tw', 'Web thickness tw', 'num', 'mm', shp('ISteel')], ['t', 'Thickness t', 'num', 'mm', shp('Box', 'Pipe')],
+        ['A', 'Area A', 'num', 'm²', shp('General')], ['I3', 'I33 (strong)', 'num', 'm⁴', shp('General')], ['I2', 'I22 (weak)', 'num', 'm⁴', shp('General')], ['J', 'Torsion J', 'num', 'm⁴', shp('General')],
+        ['hdr', 'Reinforcement', 'hdr', null, rc], ['rebarMat', 'Rebar material', 'select', rebar, rc], ['cover', 'Clear cover', 'num', 'mm', rc], ['tie', 'Tie diameter', 'num', 'mm', rc], ['dia', 'Longitudinal bar diameter', 'num', 'mm', o => rc(o) && o.shape !== 'PolyRC'],
+        ['nbB', 'Bars on b faces (top/bottom)', 'num', 'bh', shp('RectRC')], ['nbH', 'Bars on h faces (left/right)', 'num', 'bh', shp('RectRC')], ['nbars', 'Total bars', 'num', 'bh', shp('CircRC')],
+        ['confK', 'Core confinement factor K', 'num', 'fcc/fc', o => rc(o) && o.behavior === 'Fiber'],
+        ['hdr', 'Stiffness modifiers (cracked)', 'hdr'], ['mod.A', 'Area A', 'num'], ['mod.I3', 'I33', 'num', 'SNI: columns 0.7, beams 0.35'], ['mod.I2', 'I22', 'num'], ['mod.J', 'Torsion J', 'num']],
+      extra: (o, redraw) => {
+        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '' }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        const cv = h('canvas', { class: 'prev', style: { height: '230px' } });
+        const p = OS.secProps(o); const bars = OS.rebarLayout(o); const Ab = Math.PI * (o.dia || 0) ** 2 / 4;
+        const rho = rc(o) ? (bars.length * Ab) / (p.A * 1e6) : 0;
+        const tb = h('table', { class: 't', style: { marginTop: '6px' } });
+        [['A', p.A.toExponential(4) + ' m²'], ['I33', p.I3.toExponential(4) + ' m⁴'], ['I22', p.I2.toExponential(4) + ' m⁴'], ['J', p.J.toExponential(4) + ' m⁴'], ...(rc(o) ? [['Bar count', bars.length + ' D' + o.dia], ['ρ', (rho * 100).toFixed(2) + ' %']] : [])].forEach(r => tb.append(h('tr', {}, h('td', {}, r[0]), h('td', {}, r[1]))));
+        setTimeout(() => OS.drawSection(cv, o), 20);
+        const note = o.behavior === 'Fiber' ? h('div', { class: 'note' }, 'Fiber: forceBeamColumn + Fiber section (confined core, cover, bars). Stiffness modifiers are not used for fiber sections.') : h('div', { class: 'okbox' }, 'Elastic: elasticBeamColumn with stiffness modifiers.');
+        // ---- component test: cyclic moment–curvature + P–M interaction (like eSEES TEST / TEST ROTATED)
+        const d = (o.h || o.d || o.D || 400) / 1000;
+        const tp = o._t = o._t || { P: o.testP || 0, axis: 'z', phi: o.testPhi || +(0.05 / d).toFixed(4), mode: 'full', n: 3 };
+        const mc = h('canvas', { class: 'prev', style: { height: '260px' } }), pmc = h('canvas', { class: 'prev', style: { height: '260px' } }), rd = h('div', { class: 'small muted', style: { minHeight: '16px' } });
+        const R = A().R, osc = R && R.tests && R.tests.sections && R.tests.sections[o.name];
+        const P0 = (() => { const pm = OS.Mat.interaction(M(), o, 'z') || [[0, -1000]]; return Math.min(...pm.map(q => q[1])); })();
+        const runMC = () => {
+          o.testP = tp.P; o.testPhi = tp.phi;
+          const r = OS.Mat.momentCurvature(M(), o, tp.P, tp.axis, tp.phi, tp.mode, tp.n);
+          const series = [];
+          if (r && !r.error) series.push({ x: r.x, y: r.y, color: '#d00000', name: 'Pratinjau JS (fiber)' });
+          const oc = osc && osc.curves && osc.curves[tp.axis]; if (oc && Math.abs((osc.P || 0) - tp.P) < 1e-6) series.push({ x: oc.x, y: oc.y, color: '#111', dash: [5, 3], w: 1.4, name: 'OpenSees zeroLengthSection' });
+          if (!series.length) { rd.textContent = r && r.error ? r.error : 'No data'; return; }
+          OS.Plot(mc, series, { xl: 'kurvatur φ (1/m)', yl: (tp.axis === 'z' ? 'M33' : 'M22') + ' (kNm)', onHover: hh => { rd.textContent = hh ? `${hh.s}: φ = ${fmt(hh.x)} 1/m, M = ${fmt(hh.y)} kNm` : ''; } });
+          if (r && !r.error) rd.textContent = `M max ${fmt(Math.max(...r.y))} · min ${fmt(Math.min(...r.y))} kNm · ${r.fibers} fibers` + (oc ? '' : ' · the black OpenSees curve appears after importing results (same P)');
+        };
+        const runPM = () => {
+          const sz = OS.Mat.interaction(M(), o, 'z') || [], sy = OS.Mat.interaction(M(), o, 'y') || [];
+          OS.Plot(pmc, [{ x: sz.map(q => q[0]), y: sz.map(q => q[1]), color: '#1663c7', name: 'M33' }, { x: sy.map(q => q[0]), y: sy.map(q => q[1]), color: '#2b8a3e', name: 'M22' }, { x: [0], y: [tp.P], color: '#d00000', pts: true, name: 'Test P' }], { xl: 'M (kNm)', yl: 'P (kN, compression −)' });
+        };
+        const pf = D.form(tp, [['P', 'Test axial load P', 'num', 'kN (compression −)'], ['axis', 'Axis', 'select', ['z', 'y']], ['phi', 'Max curvature', 'num', '1/m'], ['mode', 'Protokol', 'select', ['full', 'mono']], ['n', 'Siklus', 'num', '', x => x.mode === 'full']], () => { runMC(); runPM(); });
+        const slider = h('input', { type: 'range', min: Math.round(P0 * 0.8), max: Math.round(-P0 * 0.2), step: 10, value: tp.P, style: { width: '100%' }, oninput: e => { tp.P = +e.target.value; pf.rerender(); runMC(); runPM(); } });
+        const box = h('div', {}, h('h4', {}, 'Section (local 2 up, 3 to the right)'), cv, tb, note,
+          h('div', { class: 'btns' }, btn('Section tools: Mander · bilinear M–φ · automatic IMK…', () => D.sectionTools(o), 'pri')));
+        if (o.behavior !== 'Elastic') { // acceptance criteria preview (beam & column variants when Auto)
+          const tbl = h('table', { class: 't', style: { fontSize: '11px', marginTop: '6px' } }, h('tr', {}, ...['Applied to', 'IO', 'LS', 'CP', 'a (C)', 'b (E)', 'Sumber'].map(t => h('th', {}, t))));
+          [['Beam', 'Beam'], ['Column', 'Column']].forEach(([lb, kd]) => { const ac = OS.Hinge.criteria(o, M(), kd); if (ac) tbl.append(h('tr', {}, h('td', {}, lb), ...['IO', 'LS', 'CP', 'a', 'b'].map(k => h('td', {}, (+ac[k]).toFixed(4))), h('td', { class: 'small' }, ac.src))); });
+          box.append(h('h4', {}, 'Plastic hinge acceptance criteria (plastic rotation, rad)'), tbl,
+            h('div', { class: 'small muted' }, 'ASCE/SEI 41 defaults as a starting point; check them against the standard’s tables for your reinforcement, shear and detailing. Hinge states in the post-processor: B (yield) → IO → LS → CP → C (past a) → E (past b), coloured as in ETABS.'),
+            o.behavior === 'Hinge' ? h('div', { class: 'small muted' }, 'Lumped hinge: θp = zeroLength θ − M/K0 of the hinge material. Use effective stiffness for the elastic element and a ModIMKPeakOriented / Hysteretic / Pinching4 material (Uniaxial type, kNm & rad).') :
+            o.elem === 'disp' ? h('div', { class: 'small', style: { color: '#c92a2a' } }, 'dispBeamColumn has no plasticDeformation response, so hinge states are not computed. Use forceBeamColumn for hinges.') :
+            h('div', { class: 'small muted' }, o.integ === 'HingeRadau' ? 'forceBeamColumn + HingeRadau: fibers only in the hinge regions Lp (two-point Gauss-Radau over 4Lp), elastic interior. θp from the plasticDeformation response.' : 'forceBeamColumn + Lobatto: distributed plasticity. θp from the plasticDeformation response (Scott 2007).'));
+        }
+        if (rc(o) || ['ISteel', 'Box', 'Pipe'].includes(o.shape)) {
+          box.append(h('h4', {}, 'Component test: cyclic moment–curvature (TEST = z/strong axis, TEST ROTATED = y/weak axis)'), mc, rd, h('div', { class: 'small muted' }, `Test axial load: ${'drag the slider'} (P0 ≈ ${fmt(P0)} kN)`), slider, pf,
+            h('h4', {}, 'P–M interaction diagram (εcu = 0.003, material envelope)'), pmc,
+            h('div', { class: 'small muted' }, 'The red curve is computed in the browser with a JavaScript port of the OpenSees Steel02/Concrete02 and the same fibers as the analysis model. The runner recomputes it with real OpenSees (zeroLengthSection) at the same P and shows it as a black dashed line.'));
+          setTimeout(() => { runMC(); runPM(); }, 40);
+        }
+        return box;
+      },
+    });
+  };
+  OS.drawSection = (cv, s) => {
+    const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 220; cv.width = W * dpr; cv.height = H * dpr;
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const pg = s.shape === 'PolyRC' ? OS.polyGeom(s) : null;
+    const dimH = pg ? 2 * Math.max(...pg.pts.map(p => Math.abs(p[0]))) : s.h || s.d || s.D || 400, dimB = pg ? 2 * Math.max(...pg.pts.map(p => Math.abs(p[1]))) : s.b || s.bf || s.D || 300; const sc = 0.8 * Math.min(W / dimB, H / dimH);
+    const X = z => W / 2 + z * sc, Y = y => H / 2 - y * sc;
+    c.fillStyle = '#c9d3df'; c.strokeStyle = '#43536a'; c.lineWidth = 1;
+    if (pg) { c.beginPath(); pg.pts.forEach(([y, z], i) => i ? c.lineTo(X(z), Y(y)) : c.moveTo(X(z), Y(y))); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = 'rgba(43,138,62,0.18)'; OS.polyFibers(s).filter(f => f.core).forEach(f => { c.fillRect(X(f.z * 1000) - 1, Y(f.y * 1000) - 1, 2, 2); });
+      c.fillStyle = '#c92a2a'; OS.rebarBars(s).forEach(([y, z, Ab]) => { c.beginPath(); c.arc(X(z), Y(y), Math.max(2, Math.sqrt(Ab / Math.PI) * sc), 0, 7); c.fill(); }); }
+    else if (s.shape === 'RectRC' || s.shape === 'Rect') {
+      c.fillRect(X(-s.b / 2), Y(s.h / 2), s.b * sc, s.h * sc); c.strokeRect(X(-s.b / 2), Y(s.h / 2), s.b * sc, s.h * sc);
+      if (s.shape === 'RectRC') { c.fillStyle = '#aebccd'; const cv_ = s.cover; c.fillRect(X(-s.b / 2 + cv_), Y(s.h / 2 - cv_), (s.b - 2 * cv_) * sc, (s.h - 2 * cv_) * sc); c.strokeStyle = '#2b8a3e'; c.strokeRect(X(-s.b / 2 + cv_ + s.tie / 2), Y(s.h / 2 - cv_ - s.tie / 2), (s.b - 2 * cv_ - s.tie) * sc, (s.h - 2 * cv_ - s.tie) * sc); }
+    } else if (s.shape === 'CircRC' || s.shape === 'Circ' || s.shape === 'Pipe') {
+      c.beginPath(); c.arc(X(0), Y(0), s.D / 2 * sc, 0, 7); c.fill(); c.stroke();
+      if (s.shape === 'Pipe') { c.fillStyle = '#fbfcfe'; c.beginPath(); c.arc(X(0), Y(0), (s.D / 2 - s.t) * sc, 0, 7); c.fill(); c.stroke(); }
+      if (s.shape === 'CircRC') { c.strokeStyle = '#2b8a3e'; c.beginPath(); c.arc(X(0), Y(0), (s.D / 2 - s.cover - s.tie / 2) * sc, 0, 7); c.stroke(); }
+    } else if (s.shape === 'ISteel') {
+      c.fillRect(X(-s.bf / 2), Y(s.d / 2), s.bf * sc, s.tf * sc); c.fillRect(X(-s.bf / 2), Y(-s.d / 2 + s.tf), s.bf * sc, s.tf * sc); c.fillRect(X(-s.tw / 2), Y(s.d / 2 - s.tf), s.tw * sc, (s.d - 2 * s.tf) * sc);
+    } else if (s.shape === 'Box') { c.fillRect(X(-s.b / 2), Y(s.d / 2), s.b * sc, s.d * sc); c.fillStyle = '#fbfcfe'; c.fillRect(X(-s.b / 2 + s.t), Y(s.d / 2 - s.t), (s.b - 2 * s.t) * sc, (s.d - 2 * s.t) * sc); }
+    if (!pg) { c.fillStyle = '#c92a2a'; OS.rebarLayout(s).forEach(([y, z]) => { c.beginPath(); c.arc(X(z), Y(y), Math.max(2, s.dia / 2 * sc), 0, 7); c.fill(); }); }
+    c.strokeStyle = '#1663c7'; c.fillStyle = '#1663c7'; c.font = '11px sans-serif';
+    c.beginPath(); c.moveTo(20, H - 20); c.lineTo(20, H - 55); c.moveTo(20, H - 20); c.lineTo(55, H - 20); c.stroke(); c.fillText('2', 16, H - 60); c.fillText('3', 60, H - 16);
+  };
+
+  // ---------- Define: shell sections ----------
+  D.shellSections = (sel) => {
+    const wall = o => o.kind === 'Wall';
+    D.listEditor({
+      title: 'Define Shell Sections (Slabs & Walls)', list: M().shellSections, kind: 'shellSec', sel, sub: o => `${o.kind} · ${o.model}`,
+      make: () => ({ name: 'Slab150', kind: 'Slab', model: 'Shell', t: 150, mat: 'fc30', mod: 0.25 }),
+      fields: [['name', 'Name', 'text'], ['kind', 'Type', 'select', ['Slab', 'Wall']], ['model', 'Modelling', 'select', o => wall(o) ? ['ShellElastic', 'ShellLayered', 'MVLEM', 'Infill'] : ['Shell', 'Membrane']],
+        ['nf', 'Macro-fibers m', 'num', '', o => o.model === 'MVLEM'], ['rhoB', 'ρ boundary elements (ends)', 'num', '', o => o.model === 'MVLEM'], ['bFrac', 'Boundary element width (× Lw, each end)', 'num', '', o => o.model === 'MVLEM'], ['confK', 'Boundary element confinement factor K', 'num', '', o => o.model === 'MVLEM'],
+        ['fm', "Masonry f'm (prism compression)", 'num', 'MPa', o => o.model === 'Infill'], ['Em', 'Em', 'num', 'MPa (≈550 f′m)', o => o.model === 'Infill'], ['em', 'εm at peak (0 = 2f′m/Em)', 'num', '', o => o.model === 'Infill'], ['eu', 'εu (hancur)', 'num', '', o => o.model === 'Infill'],
+        ['dist', 'Load distribution', 'select', ['two', 'one'], o => o.model === 'Membrane'],
+        ['t', 'Thickness', 'num', 'mm'], ['mat', 'Material', 'select', () => M().materials.filter(m => m.type === 'Concrete').map(m => m.name)], ['mod', 'Stiffness modifier', 'num', 'slab 0.25, wall 0.7', o => o.model !== 'Infill' && o.model !== 'Membrane' && o.model !== 'ShellLayered'],
+        ['rebarMat', 'Rebar material', 'select', () => M().materials.filter(m => m.type !== 'Concrete').map(m => m.name), o => o.model === 'ShellLayered' || o.model === 'MVLEM'], ['rhoV', 'ρ vertikal (badan)', 'num', '', o => o.model === 'ShellLayered' || o.model === 'MVLEM'], ['rhoH', 'ρ horizontal', 'num', '', o => o.model === 'ShellLayered']],
+      extra: (o) => h('div', { class: 'note' }, {
+        Shell: 'Shell: ShellMITC4 + ElasticMembranePlateSection. The slab carries bending and is meshed automatically (mesh size: Analyze › Analysis Options).',
+        Membrane: 'Membrane: the slab is not modelled with elements. Loads go to the edge beams along 45° yield lines: triangles on short sides, trapezoids on long sides, and the true shape for any polygon/opening ("two"). "one" sends loads to the two long sides (one-way slab). Edge beams are split into segments so the load shape is carried. See Display › Slab Load Distribution.',
+        MVLEM: 'RC wall macro-model MVLEM_3D (Kolozvari et al.): one element per story panel, m vertical macro-fibers (concrete + steel, boundary elements at both ends with their own ρ and confinement), elastic shear spring G·Aw, center of rotation c = 0.4. Flexure and shear are uncoupled (use SFI when shear governs). The panel must be a vertical 4-point rectangle. Results: macro-fiber strains → crack/yield maps.',
+        Infill: 'Masonry infill: replaced by two equivalent diagonal struts (Truss, compression only, Concrete01 with f′m, εm, εu). Mainstone strut width w = 0.175(λh·h)^−0.4·d, λh = [Em·t·sin2θ/(4·Ec·Ic·h)]^¼ using the column at the panel edge. The panel must be a vertical 4-point quad. Wall self-weight is not included: apply it as a line load on the beam. Post-processor damage levels: Slight (ε ≥ 0.5εm), Moderate (≥ εm, peak), Extensive (≥ (εm+εu)/2), Complete (≥ εu) — this program’s definition.',
+        ShellElastic: 'Elastic wall: ShellMITC4 + ElasticMembranePlateSection with a stiffness modifier.',
+        ShellLayered: 'Nonlinear wall: ShellDKGQ + LayeredShell (PlasticDamageConcretePlaneStress + PlateRebar layers). If the material is missing in your OpenSeesPy build, the runner falls back to an elastic shell.',
+      }[o.model] || ''),
+    });
+  };
+
+  // ---------- Define: links ----------
+  D.links = (sel) => {
+    D.listEditor({
+      title: 'Define Link / Spring', list: M().links, kind: 'link', sel, sub: o => (o.kind && o.kind !== 'DOF') ? o.kind : o.dofs.filter(d => d.on).length + ' DOF',
+      make: () => ({ name: 'Spring', dofs: [0, 1, 2, 3, 4, 5].map(k => ({ on: k < 3, type: 'Linear', k: 1e5, fy: 0, b: 0.01, gap: 0 })) }),
+      fields: [['name', 'Name', 'text'], ['kind', 'Type', 'select', ['DOF', 'Elastomeric', 'FPS', 'Impact']],
+        ['hdr', 'Elastomeric bearing (elastomericBearingPlasticity)', 'hdr', null, o => o.kind === 'Elastomeric'],
+        ['kInit', 'Initial shear stiffness kInit', 'num', 'kN/m', o => o.kind === 'Elastomeric' || o.kind === 'FPS'], ['qd', 'Characteristic strength qd', 'num', 'kN', o => o.kind === 'Elastomeric'],
+        ['alpha1', 'α1 (post-yield ratio)', 'num', '', o => o.kind === 'Elastomeric'], ['alpha2', 'α2 (nonlinear hardening)', 'num', '', o => o.kind === 'Elastomeric'], ['mu', 'μ (hardening exponent)', 'num', '', o => o.kind === 'Elastomeric'],
+        ['hdr', 'Friction pendulum (singleFPBearing + Coulomb)', 'hdr', null, o => o.kind === 'FPS'],
+        ['muF', 'Koefisien gesek μ', 'num', '', o => o.kind === 'FPS'], ['Reff', 'Radius efektif Reff', 'num', 'm', o => o.kind === 'FPS'],
+        ['kv', 'Axial (vertical) stiffness', 'num', 'kN/m', o => o.kind === 'Elastomeric' || o.kind === 'FPS'], ['kr', 'Rotational stiffness', 'num', 'kNm/rad', o => o.kind === 'Elastomeric' || o.kind === 'FPS'], ['kt', 'Torsional stiffness', 'num', 'kNm/rad', o => o.kind === 'Elastomeric' || o.kind === 'FPS'],
+        ['hdr', 'Pounding / impact (ImpactMaterial, compression only)', 'hdr', null, o => o.kind === 'Impact'],
+        ['K1', 'K1 initial stiffness', 'num', 'kN/m', o => o.kind === 'Impact'], ['K2', 'K2 secondary stiffness', 'num', 'kN/m', o => o.kind === 'Impact'], ['dy', 'δy yield (positive)', 'num', 'm', o => o.kind === 'Impact'], ['gap', 'Initial gap (positive)', 'num', 'm', o => o.kind === 'Impact'], ['dir', 'Direction (1/2/3)', 'select', ['1', '2', '3'], o => o.kind === 'Impact']],
+      extra: (o, redraw) => {
+        const dfl = { kind: 'DOF', kInit: 5000, qd: 100, alpha1: 0.1, alpha2: 0, mu: 2, muF: 0.05, Reff: 2.0, kv: 1e7, kr: 1e3, kt: 1e3, K1: 1e6, K2: 3e5, dy: 0.001, gap: 0.05, dir: '1' };
+        let ch = false; Object.entries(dfl).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0);
+        if (o.kind && o.kind !== 'DOF') return h('div', { class: 'note' }, {
+          Elastomeric: 'elastomericBearingPlasticity: coupled bidirectional plastic shear (kInit, qd, α1, α2, μ); axial, torsion and rotation elastic. Local x = vertical (-orient 0 0 1 1 0 0). Use as a support spring (Assign › Spring) or a 2-joint link.',
+          FPS: 'singleFPBearing + Coulomb friction model: friction strength μ·P and post-slip stiffness P/Reff, so gravity must be active (continue from a gravity case). Axial is compression only (ENT).',
+          Impact: 'ImpactMaterial (Muthukumar): active only when the gap closes. δy and the gap are entered positive and passed negative to OpenSees as the material notes require. Place it as a 2-joint link between adjacent buildings; direction = link local axis (1 = along the link).' }[o.kind]);
+        const umats = M().materials.filter(x => x.type === 'Uniaxial').map(x => x.name);
+        const tb = h('table', { class: 't' }, h('tr', {}, ...['DOF', 'Active', 'Tipe', 'k (kN/m | kNm/rad)', 'Fy / gap force', 'b (hardening)', 'Gap (m)', 'Material'].map(t => h('th', {}, t))));
+        ['U1 (X)', 'U2 (Y)', 'U3 (Z)', 'R1', 'R2', 'R3'].forEach((nm, k) => {
+          const d = o.dofs[k];
+          const ty = h('select', { onchange: e => { d.type = e.target.value; if (d.type === 'Material' && !d.mat) d.mat = umats[0]; redraw(); } }); ['Linear', 'Bilinear', 'ElasticPP', 'Gap', 'CompressionOnly', 'Material'].forEach(x => ty.append(h('option', { value: x }, x))); ty.value = d.type;
+          const ms = h('select', { onchange: e => { d.mat = e.target.value; } }); umats.forEach(x => ms.append(h('option', { value: x }, x))); ms.value = d.mat || ''; ms.disabled = d.type !== 'Material';
+          const n = (key) => h('input', { type: 'number', step: 'any', value: d[key], onchange: e => { d[key] = parseFloat(e.target.value) || 0; } });
+          tb.append(h('tr', {}, h('td', {}, nm), h('td', {}, h('input', { type: 'checkbox', checked: d.on, onchange: e => { d.on = e.target.checked; } })), h('td', { class: 'l' }, ty), h('td', {}, n('k')), h('td', {}, n('fy')), h('td', {}, n('b')), h('td', {}, n('gap')), h('td', { class: 'l' }, ms)));
+        });
+        return h('div', {}, h('h4', {}, 'Properties per DOF (global axes for support springs; local axes for 2-joint links)'), tb,
+          h('div', { class: 'note' }, 'Linear → Elastic · Bilinear → Steel01 (hysteretic isolator/damper) · ElasticPP → ElasticPP · Gap → ElasticPPGap (compression gap) · CompressionOnly → ENT (e.g. no-tension soil) · Material → a "Uniaxial" material from Define › Materials (e.g. Hysteretic with pinching) with its hysteresis test. Use as a support spring (Assign › Support Springs) or a 2-joint link (Draw › Link).'));
+      },
+    });
+  };
+
+  // ---------- Define: functions ----------
+  D.functions = (sel) => {
+    D.listEditor({
+      title: 'Define Functions — Response Spectrum & Time History', list: M().functions, kind: 'function', sel, sub: o => o.type === 'RS' ? 'Spektrum' : 'Time history',
+      make: () => ({ name: 'GM-1', type: 'TH', dt: 0.01, units: 'g', values: [0, 0.05, -0.05, 0] }),
+      fields: [['name', 'Name', 'text'], ['type', 'Type', 'select', ['RS', 'TH']],
+        ['SDS', 'SDS', 'num', 'g', o => o.type === 'RS'], ['SD1', 'SD1', 'num', 'g', o => o.type === 'RS'], ['TL', 'TL', 'num', 'detik', o => o.type === 'RS'],
+        ['dt', 'Record Δt', 'num', 'detik', o => o.type === 'TH'], ['units', 'Acceleration units', 'select', ['g', 'm/s2'], o => o.type === 'TH'], ['scaleNote', 'Scale note', 'ro', o => o.type === 'TH' ? (o.scaleNote || '-') : '', o => o.type === 'TH'], ['__n', 'Number of points', 'ro', o => (o.values || o.T || []).length]],
+      extra: (o, redraw) => {
+        const cv = h('canvas', { class: 'prev', style: { height: '210px' } });
+        const box = h('div');
+        if (o.type === 'RS') {
+          if (!o.T) { const s = OS.sniSpectrum(o.SDS || 0.8, o.SD1 || 0.5, o.TL || 6); o.T = s.T; o.Sa = s.Sa; }
+          box.append(h('div', { class: 'btns' }, btn('Generate spektrum SNI 1726:2019', () => { const s = OS.sniSpectrum(o.SDS, o.SD1, o.TL); o.T = s.T; o.Sa = s.Sa; redraw(); }, 'pri'),
+            btn('Paste T, Sa table…', () => OS.ask({ title: 'Tempel spektrum', text: 'Two columns per row: T (s) and Sa (g)', multi: true }, (t) => { if (!t) return; const rows = t.trim().split(/\n+/).map(r => r.trim().split(/[\s,;]+/).map(Number)).filter(r => r.length >= 2 && !isNaN(r[0])); o.T = rows.map(r => r[0]); o.Sa = rows.map(r => r[1]); redraw(); }))));
+          setTimeout(() => D.plot(cv, [{ x: o.T, y: o.Sa, name: o.name }], { xl: 'Periode T (s)', yl: 'Sa (g)' }), 20);
+        } else {
+          box.append(h('div', { class: 'btns' }, btn('Import records (multiple files)…', () => D.importGM(o, redraw), 'pri'),
+            btn('Paste values…', () => OS.ask({ title: 'Paste record', text: 'Acceleration values, separated by spaces or new lines', multi: true }, (t) => { if (!t) return; o.values = t.trim().split(/[\s,;]+/).map(Number).filter(v => !isNaN(v)); redraw(); })),
+            btn('Scale to PGA…', () => OS.ask({ title: 'Scale to PGA', text: 'Target PGA (same units as the record)', def: '0.4' }, (t) => { const p = parseFloat(t); if (!p) return; const mx = Math.max(...o.values.map(Math.abs)); o.values = o.values.map(v => +(v * p / mx).toFixed(6)); redraw(); }))));
+          const tt = o.values.map((_, i) => i * o.dt), pga = Math.max(...o.values.map(Math.abs));
+          box.append(h('div', { class: 'small muted' }, `Durasi ${(o.values.length * o.dt).toFixed(2)} s · PGA ${pga.toFixed(4)} ${o.units}`));
+          setTimeout(() => D.plot(cv, [{ x: tt, y: o.values, name: o.name }], { xl: 'time (s)', yl: 'a (' + o.units + ')' }), 20);
+          // response spectrum of the record (5% damping) and scaling to a target RS function
+          const cv2 = h('canvas', { class: 'prev', style: { height: '210px' } }), sc = o._sc = o._sc || { target: (M().functions.find(f => f.type === 'RS') || {}).name || '', T1: 1.0, lo: 0.2, hi: 1.5, rule: 'rata-rata', zeta: 0.05 };
+          const info = h('div', { class: 'small muted' });
+          const draw2 = () => {
+            const T = Array.from({ length: 80 }, (_, k) => +(0.02 * Math.pow(6 / 0.02, k / 79)).toFixed(4));
+            const ag = o.values.map(v => o.units === 'g' ? v : v / 9.80665), Sa = OS.respSpec(ag, o.dt, T, +sc.zeta || 0.05);
+            const ser = [{ x: T, y: Sa, name: 'Record spectrum (ζ=' + sc.zeta + ')', color: '#1663c7' }];
+            const tf = M().functions.find(f => f.name === sc.target && f.type === 'RS');
+            if (tf && tf.T) {
+              ser.push({ x: tf.T, y: tf.Sa, name: 'Target ' + tf.name, color: '#c92a2a', dash: [5, 3] });
+              const Tl = sc.lo * sc.T1, Th = sc.hi * sc.T1, idx = T.map((t, k) => k).filter(k => T[k] >= Tl && T[k] <= Th);
+              if (idx.length) { const rat = idx.map(k => OS.lerpXY(tf.T, tf.Sa, T[k]) / Math.max(Sa[k], 1e-9)); const f = sc.rule === 'rata-rata' ? idx.reduce((a, k) => a + OS.lerpXY(tf.T, tf.Sa, T[k]), 0) / idx.reduce((a, k) => a + Sa[k], 0) : Math.max(...rat);
+                sc.factor = f; ser.push({ x: T, y: Sa.map(v => v * f), name: `Record × ${f.toFixed(3)}`, color: '#2b8a3e' }); info.textContent = `Range ${Tl.toFixed(2)}–${Th.toFixed(2)} s · scale factor ${f.toFixed(3)} (${sc.rule === 'rata-rata' ? 'record spectrum mean = target mean' : 'record spectrum not below the target'})`; }
+            } else info.textContent = 'Choose a target RS function to compute the scale factor.';
+            D.plot(cv2, ser, { xl: 'Periode T (s)', yl: 'Sa (g)' });
+          };
+          const fs_ = D.form(sc, [['target', 'Spektrum target', 'select', () => [''].concat(M().functions.filter(f => f.type === 'RS').map(f => f.name))], ['T1', 'Periode fundamental T', 'num', 's'], ['lo', 'Lower limit (×T)', 'num'], ['hi', 'Upper limit (×T)', 'num'], ['rule', 'Aturan', 'select', ['rata-rata', 'tidak di bawah']], ['zeta', 'Damping ζ', 'num']], () => draw2());
+          box.append(h('h4', {}, 'Record response spectrum & scaling to a target'), cv2, info, fs_, h('div', { class: 'btns' }, btn('Apply factor to the record', () => { if (!sc.factor) return; o.values = o.values.map(v => +(v * sc.factor).toPrecision(6)); o.scaleNote = `×${sc.factor.toFixed(3)} to ${sc.target} (${sc.lo}–${sc.hi}T, T=${sc.T1}s, ${sc.rule})`; redraw(); A().toast('Record scaled'); }, 'pri')),
+            h('div', { class: 'small muted' }, 'Spectrum computed with Newmark average acceleration (exact for a linear SDOF). The 0.2T–1.5T range follows SNI 1726:2019 / ASCE 7-16 practice; check the official scaling rules (suite mean, maximum component) against the applicable clauses.'));
+          setTimeout(draw2, 40);
+        }
+        return h('div', {}, cv, box);
+      },
+    });
+  };
+  OS.lerpXY = (X, Y, x) => { if (x <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (x <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; };
+  // pseudo-acceleration spectrum (same units as ag) of a linear SDOF, Newmark average acceleration (unconditionally stable, exact for linear)
+  OS.respSpec = (ag, dt, Ts, zeta = 0.05) => Ts.map(T => {
+    const w = 2 * Math.PI / T, k = w * w, c = 2 * zeta * w; let sub = Math.max(1, Math.ceil(dt / (T / 20))); const h_ = dt / sub;
+    const kh = k + 2 * c / h_ + 4 / (h_ * h_); let u = 0, v = 0, a = -ag[0], umax = 0;
+    for (let i = 1; i < ag.length; i++) for (let s = 1; s <= sub; s++) {
+      const p = -(ag[i - 1] + (ag[i] - ag[i - 1]) * s / sub);
+      const ph = p + (4 / (h_ * h_) * u + 4 / h_ * v + a) + c * (2 / h_ * u + v);
+      const un = ph / kh, vn = 2 / h_ * (un - u) - v, an = 4 / (h_ * h_) * (un - u) - 4 / h_ * v - a; u = un; v = vn; a = an; umax = Math.max(umax, Math.abs(u));
+    }
+    return k * umax;
+  });
+  OS.GM_UNITS = { g: 1, 'm/s2': 1 / 9.80665, 'cm/s2 (gal)': 0.01 / 9.80665, 'mm/s2': 0.001 / 9.80665, 'ft/s2': 0.3048 / 9.80665, 'in/s2': 0.0254 / 9.80665 };
+  D.importGM = (o, redraw) => {
+    const i = h('input', { type: 'file', multiple: true, accept: '.at2,.AT2,.txt,.csv,.dat,.acc,.th', style: { display: 'none' } });
+    i.onchange = async () => {
+      const files = [...i.files]; i.remove(); if (!files.length) return;
+      const recs = await Promise.all(files.map(f => f.text().then(t => Object.assign(OS.parseGM(t), { fname: f.name }))));
+      const opt = { units: recs[0].units || 'g', dt: recs[0].dt || 0.01, col: 'semua', skip: 0, scale: 1 };
+      const list = h('div', { class: 'small' }); const upd = () => { list.innerHTML = ''; recs.forEach(r => list.append(h('div', {}, `${r.fname}: ${r.values.length} points · dt ${r.dt || opt.dt} · PGA ${Math.max(...r.values.map(Math.abs)).toPrecision(4)} (raw)`))); };
+      upd();
+      const frm = D.form(opt, [['units', 'Units in file', 'select', Object.keys(OS.GM_UNITS)], ['dt', 'Δt (used if the file has none)', 'num', 's'], ['skip', 'Skip first n values', 'num'], ['scale', 'Additional scale factor', 'num']]);
+      D.open('Import ground motions', h('div', {}, list, frm, h('div', { class: 'small muted' }, 'Formats: PEER NGA .AT2 (NPTS/DT read from the header), a single column, several values per line, or time–value pairs. Values are converted to g. The first file fills this function; the others become new functions.')),
+        [btn('Cancel', () => D.functions(o.name)), btn('Import', () => {
+          const fu = OS.GM_UNITS[opt.units] || 1;
+          recs.forEach((r, k) => {
+            const vals = r.values.slice(+opt.skip || 0).map(v => +(v * fu * (+opt.scale || 1)).toPrecision(6)), nm = r.fname.replace(/\.[^.]+$/, '');
+            const tgt = k === 0 ? o : (() => { const f = { name: nm, type: 'TH' }; let n = nm, c = 1; while (M().functions.some(x => x.name === n)) n = nm + '_' + (++c); f.name = n; M().functions.push(f); return f; })();
+            tgt.values = vals; tgt.dt = r.dt || +opt.dt; tgt.units = 'g'; tgt.source = r.fname;
+            if (k === 0 && tgt.name.startsWith('GM-') && !M().functions.some(f => f.name === nm)) { D.rename('function', tgt.name, nm); tgt.name = nm; }
+          });
+          A().changed(); D.functions(o.name); A().toast(`${recs.length} records imported (in g)`);
+        }, 'pri')], '560px');
+    };
+    document.body.append(i); i.click();
+  };
+  OS.parseGM = (txt) => {
+    const lines = txt.split(/\r?\n/); let dt = null, start = 0, units = null;
+    // PEER NGA .AT2: line 4 has NPTS= , DT=
+    for (let i = 0; i < Math.min(lines.length, 8); i++) {
+      const m = lines[i].match(/DT\s*=\s*([0-9.Ee+-]+)/i) || lines[i].match(/^\s*\d+\s+([0-9.]+)\s*SEC/i);
+      if (m) { dt = parseFloat(m[1]); start = i + 1; if (/UNITS OF G/i.test(txt.slice(0, 400)) || /\bG\b/.test(lines[i - 1] || '')) units = 'g'; break; }
+    }
+    const values = [];
+    lines.slice(start).forEach(l => { const parts = l.trim().split(/[\s,;]+/); if (parts.length === 2 && !dt) { /* time-value pairs */ const t = parseFloat(parts[0]), v = parseFloat(parts[1]); if (!isNaN(t) && !isNaN(v)) { values.push(v); values._t = (values._t || []); values._t.push(t); } return; } parts.forEach(p => { const v = parseFloat(p); if (!isNaN(v) && /^[-+0-9.]/.test(p)) values.push(v); }); });
+    if (!dt && values._t && values._t.length > 1) dt = +(values._t[1] - values._t[0]).toFixed(6);
+    if (/units of g/i.test(txt)) units = 'g';
+    return { values: Array.from(values), dt, units };
+  };
+
+  // ---------- Define: patterns ----------
+  D.patterns = () => {
+    const m = M(); A().snapshot();
+    const tb = h('table', { class: 't' });
+    const draw = () => {
+      tb.innerHTML = ''; tb.append(h('tr', {}, ...['Name', 'Tipe', 'Self-weight multiplier', 'Load count', ''].map(t => h('th', {}, t))));
+      m.patterns.forEach(p => {
+        const ty = h('select', { onchange: e => { p.type = e.target.value; } }); ['Dead', 'SuperDead', 'Live', 'RoofLive', 'Wind', 'Quake', 'Other'].forEach(x => ty.append(h('option', { value: x }, x))); ty.value = p.type;
+        tb.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: p.name, onchange: e => { const o = p.name, n = e.target.value.trim(); if (!n || m.patterns.some(q => q !== p && q.name === n)) { e.target.value = o; return; } p.name = n; D.rename('pattern', o, n); } })),
+          h('td', { class: 'l' }, ty), h('td', {}, h('input', { type: 'number', step: 'any', value: p.sw, onchange: e => { p.sw = parseFloat(e.target.value) || 0; } })), h('td', {}, D.usage('pattern', p.name) || '0'),
+          h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); const go = () => { m.patterns.splice(m.patterns.indexOf(p), 1); ['nodal', 'frame', 'area'].forEach(k => { m.loads[k] = m.loads[k].filter(l => l.pat !== p.name); }); draw(); }; if (D.usage('pattern', p.name)) OS.confirm2('Pattern is in use. Delete it with its loads?', go); else go(); } }, 'delete'))));
+      });
+    };
+    draw();
+    D.open('Define Load Pattern', h('div', {}, tb, h('div', { class: 'btns' }, btn('Add Pattern', () => { let n = 'LP' + (m.patterns.length + 1); m.patterns.push({ name: n, type: 'Other', sw: 0 }); draw(); })),
+      h('div', { class: 'note' }, 'Self-weight is computed from the material (γ × volume) for patterns with a multiplier > 0. Usually only "Dead" = 1.')), null, '760px');
+  };
+
+  // ---------- Define: cases ----------
+  D.cases = (sel) => {
+    const m = M(); const pats = () => m.patterns.map(p => p.name), funcs = (t) => m.functions.filter(f => f.type === t).map(f => f.name);
+    const statics = () => ['', ...m.cases.filter(c => c.type === 'LinearStatic' || c.type === 'NonlinearStatic').map(c => c.name)];
+    const T = (...t) => o => t.includes(o.type);
+    m.cases.forEach(c => { if (c.run === undefined || c.run === true) c.run = 'ya'; if (c.run === false) c.run = 'tidak'; });
+    D.listEditor({
+      title: 'Define Load Case', list: m.cases, kind: 'case', sel, sub: o => o.type + (o.run === false ? ' · off' : ''),
+      make: () => ({ name: 'CASE', type: 'LinearStatic', loads: [{ pat: pats()[0], sf: 1 }], run: 'ya' }),
+      fields: [['name', 'Name', 'text'], ['type', 'Tipe analisis', 'select', ['LinearStatic', 'NonlinearStatic', 'Modal', 'ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA']],
+        ['prev', 'Continue from state (gravity)', 'select', statics, T('NonlinearStatic', 'Pushover', 'TimeHistory', 'Modal', 'IDA')],
+        ['steps', 'Number of steps', 'num', '', T('NonlinearStatic', 'Pushover', 'TimeHistory')], ['nModes', 'Number of modes', 'num', '', T('Modal', 'ResponseSpectrum')],
+        ['func', 'Function', 'select', o => funcs(o.type === 'ResponseSpectrum' ? 'RS' : 'TH'), T('ResponseSpectrum', 'TimeHistory')],
+        ['dir', 'Direction', 'select', o => o.type === 'Pushover' ? ['X', 'Y'] : ['X', 'Y', 'Z'], T('ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA')],
+        ['scale', 'Scale factor', 'num', 'e.g. Ie/R for a spectrum', T('ResponseSpectrum', 'TimeHistory')], ['method', 'Modal combination', 'select', ['CQC', 'SRSS'], T('ResponseSpectrum')],
+        ['damping', 'Damping ratio ζ', 'num', '', T('ResponseSpectrum', 'TimeHistory')], ['dt', 'Δt analisis', 'num', 's', T('TimeHistory')],
+        ['pattern', 'Lateral load pattern', 'select', ['Modal', 'Triangular', 'Uniform'], T('Pushover')], ['target', 'Target roof displacement', 'num', '< 0.2 = drift ratio; ≥ 0.2 = meter', T('Pushover')],
+        ['protocol', 'Protokol', 'select', ['mono', 'cyclic'], T('Pushover')], ['amps', 'Amplitudo siklik (× target)', 'text', null, o => o.type === 'Pushover' && o.protocol === 'cyclic'], ['cycles', 'Siklus per amplitudo', 'num', '', o => o.type === 'Pushover' && o.protocol === 'cyclic'],
+        ['hdr', 'Additional ground-motion components (bidirectional / vertical)', 'hdr', null, T('TimeHistory')],
+        ['func2', '2nd record', 'select', () => [''].concat(funcs('TH')), T('TimeHistory')], ['dir2', '2nd direction', 'select', ['Y', 'X', 'Z'], o => o.type === 'TimeHistory' && o.func2], ['scale2', '2nd scale', 'num', '', o => o.type === 'TimeHistory' && o.func2],
+        ['func3', '3rd record', 'select', () => [''].concat(funcs('TH')), o => o.type === 'TimeHistory' && o.func2], ['dir3', '3rd direction', 'select', ['Z', 'X', 'Y'], o => o.type === 'TimeHistory' && o.func3], ['scale3', '3rd scale', 'num', '', o => o.type === 'TimeHistory' && o.func3],
+        ['tail', 'Free vibration after the record (residual drift)', 'num', 's', T('TimeHistory')],
+        ['hdr', 'IDA — Incremental Dynamic Analysis', 'hdr', null, T('IDA')],
+        ['records', 'Records (names, comma-separated)', 'text', null, T('IDA')], ['im', 'Intensity measure', 'select', ['Sa', 'PGA'], T('IDA')], ['levels', 'IM levels (g)', 'text', null, T('IDA')],
+        ['T1', 'T1 for Sa(T1) (0 = from eigen)', 'num', 's', T('IDA')], ['damping', 'Damping ratio ζ', 'num', '', T('IDA')], ['collapseDrift', 'Collapse limit: max drift', 'num', '', T('IDA')],
+        ['parallel', 'Parallel processes (local app)', 'num', '', T('IDA')],
+        ['staged', 'Staged construction by story (linear)', 'select', ['tidak', 'ya'], T('LinearStatic')],
+        ['run', 'Run this case', 'select', ['ya', 'tidak']]],
+      extra: (o, redraw) => {
+        if (o.run === undefined || o.run === true) o.run = 'ya'; if (o.run === false) o.run = 'tidak';
+        const defaults = { NonlinearStatic: { steps: 10, loads: o.loads || [{ pat: 'Dead', sf: 1 }] }, Modal: { nModes: 12 }, ResponseSpectrum: { func: funcs('RS')[0], dir: 'X', scale: 1, nModes: 12, method: 'CQC', damping: 0.05 }, Pushover: { prev: statics()[1] || '', dir: 'X', pattern: 'Modal', target: 0.02, steps: 200, protocol: 'mono', amps: '0.25 0.5 0.75 1.0', cycles: 2 },
+          IDA: { prev: statics()[1] || '', dir: 'X', records: funcs('TH').join(', '), im: 'Sa', levels: '0.1 0.2 0.3 0.5 0.75 1.0 1.25 1.5', T1: 0, damping: 0.05, collapseDrift: 0.1, parallel: Math.max(1, Math.min(8, ((OS.Local && OS.Local.info && OS.Local.info.cpu) || 4) - 1)) }, TimeHistory: { prev: statics()[1] || '', func: funcs('TH')[0], dir: 'X', scale: 1, dt: 0.01, steps: 1000, damping: 0.05 }, LinearStatic: { loads: o.loads || [{ pat: 'Dead', sf: 1 }] } };
+        let changed = false; Object.entries(defaults[o.type] || {}).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; changed = true; } });
+        if (o.type === 'TimeHistory' && o.func && changed) { const f = m.functions.find(x => x.name === o.func); if (f) { o.dt = f.dt; o.steps = f.values.length; } }
+        if (changed) setTimeout(redraw, 0);
+        const box = h('div');
+        if (o.type === 'LinearStatic' || o.type === 'NonlinearStatic') {
+          const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Load pattern'), h('th', {}, 'Factor'), h('th', {}, '')));
+          (o.loads || []).forEach((l, k) => { const s = h('select', { onchange: e => { l.pat = e.target.value; } }); pats().forEach(p => s.append(h('option', { value: p }, p))); s.value = l.pat; tb.append(h('tr', {}, h('td', { class: 'l' }, s), h('td', {}, h('input', { type: 'number', step: 'any', value: l.sf, onchange: e => { l.sf = parseFloat(e.target.value) || 0; } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); o.loads.splice(k, 1); redraw(); } }, 'delete')))); });
+          box.append(h('h4', {}, 'Applied loads'), tb, h('div', { class: 'btns' }, btn('+ Add load', () => { o.loads = o.loads || []; o.loads.push({ pat: pats()[0], sf: 1 }); redraw(); })));
+        }
+        const info = { LinearStatic: 'Linear static analysis (1 step). Can be combined in Load Combinations.', NonlinearStatic: 'Incremental nonlinear static (Newton + fallback algorithms). Used as the initial gravity state for pushover/NLTHA.', Modal: 'Eigen: periods, mode shapes and mass participation ratios (from the mass source).', ResponseSpectrum: 'Response spectrum: equivalent forces per mode (m·φ·Γ·Sa), combined by CQC/SRSS. Results are a ± envelope.', Pushover: 'Pushover with DisplacementControl at the roof (top diaphragm master), after the gravity state.', TimeHistory: 'NLTHA: UniformExcitation, Newmark (γ = 0.5, β = 0.25), Rayleigh damping from modes 1–2, after the gravity state.' }[o.type];
+        box.append(h('div', { class: 'okbox' }, info));
+        return box;
+      },
+    });
+  };
+
+  // ---------- Define: combos ----------
+  D.combos = (sel) => {
+    const m = M(); const opts = (o) => [...m.cases.filter(c => ['LinearStatic', 'NonlinearStatic', 'ResponseSpectrum'].includes(c.type)).map(c => c.name), ...m.combos.filter(c => c !== o).map(c => c.name)];
+    D.listEditor({
+      title: 'Define Load Combination', list: m.combos, kind: 'combo', sel, sub: o => o.type,
+      make: () => ({ name: 'COMB', type: 'Linear', items: [{ c: opts()[0], sf: 1 }] }),
+      fields: [['name', 'Name', 'text'], ['type', 'Tipe', 'select', ['Linear', 'Envelope']]],
+      extra: (o, redraw) => {
+        const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Case / combination'), h('th', {}, 'Factor'), h('th', {}, '')));
+        o.items.forEach((it, k) => { const s = h('select', { onchange: e => { it.c = e.target.value; } }); opts(o).forEach(p => s.append(h('option', { value: p }, p))); s.value = it.c; tb.append(h('tr', {}, h('td', { class: 'l' }, s), h('td', {}, h('input', { type: 'number', step: 'any', value: it.sf, onchange: e => { it.sf = parseFloat(e.target.value) || 0; } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); o.items.splice(k, 1); redraw(); } }, 'delete')))); });
+        return h('div', {}, tb, h('div', { class: 'btns' }, btn('+ Add', () => { o.items.push({ c: opts(o)[0], sf: 1 }); redraw(); }),
+          btn('Generate SNI 1727/2847 combinations…', () => D.genCombos())),
+          h('div', { class: 'note' }, 'Combinations are computed in the runner from linear cases, nonlinear static (final state) and response spectrum (± envelope). A combination may use combinations listed above it. Pushover and NLTHA are not combined.'));
+      },
+    });
+  };
+  D.genCombos = () => {
+    const m = M(); const has = n => m.cases.some(c => c.name === n);
+    const D_ = ['DEAD', 'SIDL'].filter(has), L = has('LIVE') ? 'LIVE' : null, EX = has('RSX') ? 'RSX' : null, EY = has('RSY') ? 'RSY' : null;
+    if (!D_.length) return OS.say('Needs a DEAD case (and optionally SIDL, LIVE, RSX, RSY).');
+    const sds = (m.functions.find(f => f.type === 'RS') || {}).SDS || 0.8, ev = 0.2 * sds;
+    const mk = (name, d, l, ex, ey) => ({ name, type: 'Linear', items: [...D_.map(c => ({ c, sf: +d.toFixed(3) })), ...(L && l ? [{ c: L, sf: l }] : []), ...(ex && EX ? [{ c: EX, sf: ex }] : []), ...(ey && EY ? [{ c: EY, sf: ey }] : [])] });
+    const out = [mk('U1: 1.4D', 1.4, 0), mk('U2: 1.2D+1.6L', 1.2, 1.6)];
+    if (EX || EY) { out.push(mk('U3: (1.2+0.2SDS)D+L+Ex+0.3Ey', 1.2 + ev, 1, 1, 0.3), mk('U4: (1.2+0.2SDS)D+L+0.3Ex+Ey', 1.2 + ev, 1, 0.3, 1), mk('U5: (0.9-0.2SDS)D+Ex+0.3Ey', 0.9 - ev, 0, 1, 0.3), mk('U6: (0.9-0.2SDS)D+0.3Ex+Ey', 0.9 - ev, 0, 0.3, 1)); }
+    out.push({ name: 'ENVELOPE-ULT', type: 'Envelope', items: out.map(c => ({ c: c.name, sf: 1 })) });
+    A().snapshot(); m.combos = m.combos.filter(c => !out.some(o => o.name === c.name)).concat(out); A().toast(out.length + ' combinations created (ρ = 1 assumed)'); D.combos(out[0].name);
+  };
+
+  // ---------- mass source, diaphragms, options ----------
+  D.massSource = () => {
+    const m = M(), ms = m.massSource; A().snapshot();
+    const tb = h('table', { class: 't' });
+    const draw = () => { tb.innerHTML = ''; tb.append(h('tr', {}, h('th', {}, 'Load pattern'), h('th', {}, 'Pengali'), h('th', {}, ''))); ms.patterns.forEach((p, k) => { const s = h('select', { onchange: e => { p.pat = e.target.value; } }); m.patterns.forEach(q => s.append(h('option', { value: q.name }, q.name))); s.value = p.pat; tb.append(h('tr', {}, h('td', { class: 'l' }, s), h('td', {}, h('input', { type: 'number', step: 'any', value: p.sf, onchange: e => { p.sf = parseFloat(e.target.value) || 0; } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); ms.patterns.splice(k, 1); draw(); } }, 'delete')))); }); };
+    draw();
+    const dirs = h('div', {}, ...['X', 'Y', 'Z'].map((d, k) => h('label', { style: { marginRight: '12px' } }, h('input', { type: 'checkbox', checked: ms.dirs[k], onchange: e => { ms.dirs[k] = e.target.checked; } }), ' Mass direction ' + d)));
+    D.open('Mass Source', h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: ms.selfWeight, onchange: e => { ms.selfWeight = e.target.checked; } }), ' Include element self-weight mass'),
+      h('h4', {}, 'Mass from load patterns (gravity load ÷ g)'), tb, h('div', { class: 'btns' }, btn('+ Add', () => { ms.patterns.push({ pat: m.patterns[0].name, sf: 1 }); draw(); })), h('h4', {}, 'Mass directions'), dirs,
+      h('div', { class: 'note' }, 'Mass is lumped at the joints. With rigid diaphragms the floor rotational inertia follows from the distribution of joint masses.')), null, '620px');
+  };
+  D.diaphragms = () => {
+    const m = M(); A().snapshot();
+    const list = h('div', {}, ...m.stories.slice(1).map(s => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !!m.diaphragms[s.name], onchange: e => { m.diaphragms[s.name] = e.target.checked; } }), ` ${s.name} (Z = ${s.elev} m)`))));
+    D.open('Rigid Floor Diaphragms', h('div', {}, list, h('div', { class: 'btns' }, btn('All', () => { m.stories.slice(1).forEach(s => { m.diaphragms[s.name] = true; }); D.diaphragms(); }), btn('None', () => { m.diaphragms = {}; D.diaphragms(); })),
+      h('div', { class: 'note' }, 'rigidDiaphragm with the master at the floor’s center of mass. Every joint on the floor elevation that is connected to an element becomes a slave.')), null, '520px');
+  };
+  D.analysisOptions = () => {
+    const s = M().settings; A().snapshot();
+    D.open('Opsi Analisis', D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'pushover/NLTHA/statik NL'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), null, '560px');
+  };
+  D.runCases = () => {
+    const m = M(); A().snapshot();
+    D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), null, '480px');
+  };
+
+  // ---------- stories & grids ----------
+  D.storiesGrids = () => {
+    const m = M(); const st = OS.clone(m.stories), gx = OS.clone(m.grids.x), gy = OS.clone(m.grids.y);
+    st.forEach((s, i) => { s._old = s.elev; s.h = i ? +(s.elev - st[i - 1].elev).toFixed(4) : 0; }); gx.forEach(g => { g._old = g.c; }); gy.forEach(g => { g._old = g.c; });
+    const tS = h('table', { class: 't' }), tX = h('table', { class: 't' }), tY = h('table', { class: 't' });
+    const drawS = () => {
+      tS.innerHTML = ''; tS.append(h('tr', {}, h('th', {}, 'Story'), h('th', {}, 'Height (m)'), h('th', {}, 'Elevation (m)'), h('th', {}, '')));
+      let z = st[0].elev; st.forEach((s, i) => { if (i) { z += s.h; s.elev = +z.toFixed(4); } });
+      st.slice().reverse().forEach(s => { const i = st.indexOf(s); tS.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: s.name, onchange: e => { s.name = e.target.value.trim() || s.name; } })), h('td', {}, i ? h('input', { type: 'number', step: 'any', value: s.h, onchange: e => { s.h = parseFloat(e.target.value) || s.h; drawS(); } }) : '—'), h('td', {}, s.elev.toFixed(3)), h('td', {}, i ? h('a', { href: '#', onclick: e => { e.preventDefault(); st.splice(i, 1); drawS(); } }, 'delete') : ''))); });
+    };
+    const drawG = (t, list, ax) => { t.innerHTML = ''; t.append(h('tr', {}, h('th', {}, 'Grid ' + ax), h('th', {}, 'Coordinate (m)'), h('th', {}, ''))); list.forEach((g, i) => t.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: g.id, onchange: e => { g.id = e.target.value.trim() || g.id; } })), h('td', {}, h('input', { type: 'number', step: 'any', value: g.c, onchange: e => { g.c = parseFloat(e.target.value); } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); list.splice(i, 1); drawG(t, list, ax); } }, 'delete'))))); };
+    drawS(); drawG(tX, gx, 'X'); drawG(tY, gy, 'Y');
+    const body = h('div', { class: 'cols2', style: { gridTemplateColumns: '1.2fr 1fr 1fr' } },
+      h('div', {}, h('h4', {}, 'Story'), tS, h('div', { class: 'btns' }, btn('+ Story above', () => { st.push({ name: 'Story' + st.length, h: st[st.length - 1].h || 3.5, elev: 0 }); drawS(); }))),
+      h('div', {}, h('h4', {}, 'Grid X'), tX, h('div', { class: 'btns' }, btn('+ Grid X', () => { const l = gx[gx.length - 1]; gx.push({ id: String.fromCharCode(65 + gx.length), c: l ? l.c + 6 : 0 }); drawG(tX, gx, 'X'); }))),
+      h('div', {}, h('h4', {}, 'Grid Y'), tY, h('div', { class: 'btns' }, btn('+ Grid Y', () => { const l = gy[gy.length - 1]; gy.push({ id: String(gy.length + 1), c: l ? l.c + 6 : 0 }); drawG(tY, gy, 'Y'); }))));
+    D.open('Story & Grid', h('div', {}, body, h('div', { class: 'note' }, 'Changing a story height or grid coordinate moves the model joints on that elevation/grid line (like "glue to grid" in ETABS).')),
+      [btn('Cancel', () => D.close()), btn('OK', () => {
+        A().snapshot();
+        const mv = (axis, list) => list.forEach(g => { if (g._old != null && Math.abs(g._old - g.c) > 1e-9) m.nodes.forEach(n => { if (Math.abs(n[axis] - g._old) < 1e-4) n['_' + axis] = g.c; }); });
+        mv('z', st.map(s => ({ _old: s._old, c: s.elev }))); mv('x', gx); mv('y', gy);
+        m.nodes.forEach(n => ['x', 'y', 'z'].forEach(a => { if (n['_' + a] != null) { n[a] = n['_' + a]; delete n['_' + a]; } }));
+        const oldNames = m.stories.map(s => s.name);
+        m.stories = st.map(s => ({ name: s.name, elev: s.elev })).sort((a, b) => a.elev - b.elev);
+        m.stories.forEach((s, i) => { if (oldNames[i] && oldNames[i] !== s.name && m.diaphragms[oldNames[i]] != null) { m.diaphragms[s.name] = m.diaphragms[oldNames[i]]; } if (i && m.diaphragms[s.name] == null) m.diaphragms[s.name] = true; });
+        m.grids.x = gx.map(g => ({ id: g.id, c: g.c })).sort((a, b) => a.c - b.c); m.grids.y = gy.map(g => ({ id: g.id, c: g.c })).sort((a, b) => a.c - b.c);
+        D.close(); A().viewer.fit();
+      }, 'pri')], true);
+  };
+
+  // ---------- assign ----------
+  const need = (k) => { const so = A().selObjs(); if (!so[k].length) { A().toast({ nodes: 'Select joints first', frames: 'Select frames first', areas: 'Select slabs/walls first' }[k], 2500); return null; } return so[k]; };
+  D.assignRestraint = () => {
+    const ns = need('nodes'); if (!ns) return; const r = ns[0].restraint.slice();
+    const cbs = ['UX', 'UY', 'UZ', 'RX', 'RY', 'RZ'].map((d, k) => h('label', { style: { marginRight: '10px' } }, h('input', { type: 'checkbox', checked: !!r[k], 'data-k': k, onchange: e => { r[k] = e.target.checked ? 1 : 0; } }), ' ' + d));
+    const box = h('div', {}, ...cbs);
+    const preset = (v) => { v.forEach((x, k) => { r[k] = x; box.querySelectorAll('input')[k].checked = !!x; }); };
+    D.open(`Restraints — ${ns.length} joints`, h('div', {}, h('div', { class: 'btns' }, btn('Jepit', () => preset([1, 1, 1, 1, 1, 1])), btn('Pinned', () => preset([1, 1, 1, 0, 0, 0])), btn('Rol (Z)', () => preset([0, 0, 1, 0, 0, 0])), btn('Free', () => preset([0, 0, 0, 0, 0, 0]))), box),
+      [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); ns.forEach(n => { n.restraint = r.slice(); }); D.close(); }, 'pri')], '520px');
+  };
+  D.assignSpring = () => {
+    const ns = need('nodes'); if (!ns) return; const s = h('select'); ['(none)', ...M().links.map(l => l.name)].forEach(n => s.append(h('option', { value: n }, n)));
+    D.open(`Support Springs — ${ns.length} joints`, h('div', {}, A().row('Link properties', s), h('div', { class: 'note' }, 'The spring connects the joint to ground (zeroLength). Remove the translational restraints at that joint so the spring works. Edit properties in Define › Links / Springs.')),
+      [btn('Define…', () => D.links()), btn('Apply', () => { A().snapshot(); ns.forEach(n => { n.spring = s.value === '(none)' ? null : s.value; if (n.spring) { const lp = M().links.find(l => l.name === n.spring); lp.dofs.forEach((d, k) => { if (d.on) n.restraint[k] = 0; }); } }); D.close(); }, 'pri')], '520px');
+  };
+  const patSel = () => { const s = h('select'); M().patterns.forEach(p => s.append(h('option', { value: p.name }, p.name))); return s; };
+  const modeSel = () => { const s = h('select'); [['add', 'Add to existing loads'], ['replace', 'Replace this pattern’s loads'], ['delete', 'Delete this pattern’s loads']].forEach(([v, t]) => s.append(h('option', { value: v }, t))); return s; };
+  D.assignNodalLoad = () => {
+    const ns = need('nodes'); if (!ns) return; const ps = patSel(), md = modeSel(); const F = [0, 0, 0, 0, 0, 0];
+    const ins = ['Fx (kN)', 'Fy (kN)', 'Fz (kN)', 'Mx (kNm)', 'My (kNm)', 'Mz (kNm)'].map((l, k) => A().row(l, h('input', { type: 'number', step: 'any', value: 0, onchange: e => { F[k] = parseFloat(e.target.value) || 0; } })));
+    D.open(`Joint Load — ${ns.length} joints`, h('div', {}, A().row('Load pattern', ps), A().row('Opsi', md), ...ins, h('div', { class: 'small muted' }, 'Global direction. Gravity = negative Fz.')),
+      [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); const L = M().loads; ns.forEach(n => { if (md.value !== 'add') L.nodal = L.nodal.filter(l => !(l.node === n.id && l.pat === ps.value)); if (md.value !== 'delete') L.nodal.push({ node: n.id, pat: ps.value, F: F.slice() }); }); D.close(); }, 'pri')], '480px');
+  };
+  D.assignFrameSection = () => {
+    const fs = need('frames'); if (!fs) return; const s = h('select'); M().frameSections.forEach(x => s.append(h('option', { value: x.name }, x.name))); s.value = fs[0].sec;
+    D.open(`Frame Section — ${fs.length} frames`, A().row('Section', s), [btn('Define…', () => D.frameSections()), btn('Apply', () => { A().snapshot(); fs.forEach(f => { f.sec = s.value; }); D.close(); }, 'pri')], '460px');
+  };
+  D.assignReleases = () => {
+    const fs = need('frames'); if (!fs) return; const r = { i: fs[0].rel.i.slice(), j: fs[0].rel.j.slice() };
+    const grid = h('table', { class: 't' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'M2 (weak)'), h('th', {}, 'M3 (strong)'), h('th', {}, 'Torsion T')));
+    ['i', 'j'].forEach(e => grid.append(h('tr', {}, h('td', {}, 'End ' + e.toUpperCase()), ...[0, 1, 2].map(k => h('td', { style: { textAlign: 'center' } }, h('input', { type: 'checkbox', checked: !!r[e][k], onchange: ev => { r[e][k] = ev.target.checked ? 1 : 0; } }))))));
+    D.open(`Frame End Releases — ${fs.length} frames`, h('div', {}, grid, h('div', { class: 'note' }, 'Releases are modelled as a duplicate joint + zeroLength (rigid translations, released rotations very soft). Do not release torsion at both ends (mechanism).'), h('div', { class: 'btns' }, btn('M2+M3 release, both ends', () => { r.i = [1, 1, 0]; r.j = [1, 1, 0]; D.close(); A().snapshot(); fs.forEach(f => { f.rel = OS.clone(r); }); A().changed(); }))),
+      [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); fs.forEach(f => { f.rel = OS.clone(r); }); D.close(); }, 'pri')], '560px');
+  };
+  D.assignAngle = () => {
+    const fs = need('frames'); if (!fs) return; const inp = h('input', { type: 'number', value: fs[0].angle || 0 });
+    D.open('Local Axis Angle', A().row('Angle (°)', inp), [btn('Apply', () => { A().snapshot(); fs.forEach(f => { f.angle = parseFloat(inp.value) || 0; }); D.close(); }, 'pri')], '420px');
+  };
+  D.assignFrameLoad = () => {
+    const fs = need('frames'); if (!fs) return; const ps = patSel(), md = modeSel(); const dir = h('select'); ['Gravity', 'X', 'Y', 'Z'].forEach(d => dir.append(h('option', { value: d }, d))); const w = h('input', { type: 'number', step: 'any', value: 5 });
+    D.open(`Frame Distributed Load — ${fs.length} frames`, h('div', {}, A().row('Load pattern', ps), A().row('Opsi', md), A().row('Direction (global)', dir), A().row('w (kN/m)', w), h('div', { class: 'small muted' }, 'Gravity = downward (global −Z). Converted to element local axes (eleLoad -beamUniform).')),
+      [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); const L = M().loads; fs.forEach(f => { if (md.value !== 'add') L.frame = L.frame.filter(l => !(l.frame === f.id && l.pat === ps.value)); if (md.value !== 'delete') L.frame.push({ frame: f.id, pat: ps.value, dir: dir.value, w: parseFloat(w.value) || 0 }); }); D.close(); }, 'pri')], '480px');
+  };
+  D.assignMonitor = () => {
+    const ns = need('nodes'); if (!ns) return; const m = M(); m.monitors = m.monitors || [];
+    const dir = h('select'); ['X', 'Y', 'Z'].forEach(d => dir.append(h('option', {}, d)));
+    const list = h('div', { class: 'small' }, ...m.monitors.map(mo => h('div', {}, `${mo.name} — direction ${mo.dof}`)));
+    D.open(`Monitor Joints — ${ns.length} joints`, h('div', {}, A().row('Displacement direction', dir), h('div', { class: 'note' }, 'Like ATENA monitors: the runner records this joint’s displacement every step (nonlinear static, pushover, NLTHA). Curves appear under Results › Charts.'), h('h4', {}, 'Existing monitors'), list),
+      [btn('Delete all monitors', () => { A().snapshot(); m.monitors = []; D.close(); }), btn('Add', () => { A().snapshot(); ns.forEach(n => { if (!m.monitors.some(mo => mo.node === n.id && mo.dof === dir.value)) m.monitors.push({ node: n.id, dof: dir.value, name: 'MON' + (m.monitors.length + 1) }); }); D.close(); }, 'pri')], '480px');
+  };
+  D.assignShellSection = () => {
+    const as = need('areas'); if (!as) return; const s = h('select'); M().shellSections.forEach(x => s.append(h('option', { value: x.name }, `${x.name} (${x.kind})`))); s.value = as[0].sec;
+    D.open(`Shell Section — ${as.length} areas`, A().row('Section', s), [btn('Define…', () => D.shellSections()), btn('Apply', () => { A().snapshot(); as.forEach(a => { a.sec = s.value; }); D.close(); }, 'pri')], '460px');
+  };
+  D.assignAreaLoad = () => {
+    const as = need('areas'); if (!as) return; const ps = patSel(), md = modeSel(); const q = h('input', { type: 'number', step: 'any', value: 2.5 });
+    D.open(`Area Uniform Load — ${as.length} areas`, h('div', {}, A().row('Load pattern', ps), A().row('Opsi', md), A().row('q (kN/m²) gravitasi', q)),
+      [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); const L = M().loads; as.forEach(a => { if (md.value !== 'add') L.area = L.area.filter(l => !(l.area === a.id && l.pat === ps.value)); if (md.value !== 'delete') L.area.push({ area: a.id, pat: ps.value, q: parseFloat(q.value) || 0 }); }); D.close(); }, 'pri')], '460px');
+  };
+
+  // ---------- edit helpers ----------
+  D.replicate = () => {
+    const so = A().selObjs(); if (!so.frames.length && !so.areas.length) return A().toast('Select frames/areas to replicate');
+    const m = M(); const z0 = Math.min(...so.frames.flatMap(f => [OS.nodeById(m, f.i).z, OS.nodeById(m, f.j).z]), ...so.areas.flatMap(a => a.nodes.map(n => OS.nodeById(m, n).z)));
+    const k0 = m.stories.findIndex(s => s.elev >= z0 - 1e-6);
+    const boxes = m.stories.map((s, k) => k > 0 ? h('div', {}, h('label', {}, h('input', { type: 'checkbox', 'data-k': k }), ` ${s.name} (${s.elev} m)`)) : null);
+    D.open('Replicate to Stories', h('div', {}, h('div', { class: 'small muted' }, 'Objects are copied with a vertical offset equal to the story elevation difference (the lowest story of the selection is the reference).'), ...boxes), [btn('Apply', () => {
+      A().snapshot(); const ks = [...document.querySelectorAll('#modal input[data-k]')].filter(i => i.checked).map(i => +i.dataset.k);
+      ks.forEach(k => {
+        const dz = m.stories[k].elev - m.stories[Math.max(0, k0)].elev; if (Math.abs(dz) < 1e-9) return; const N = id => { const n = OS.nodeById(m, id); return OS.getNode(m, n.x, n.y, +(n.z + dz).toFixed(4)); };
+        so.frames.forEach(f => { const nf = OS.addFrame(m, N(f.i), N(f.j), f.sec, f.kind); nf.rel = OS.clone(f.rel); nf.angle = f.angle; m.loads.frame.filter(l => l.frame === f.id).forEach(l => m.loads.frame.push(Object.assign({}, l, { frame: nf.id }))); });
+        so.areas.forEach(a => { const na = OS.addArea(m, a.nodes.map(N), a.sec, a.kind); m.loads.area.filter(l => l.area === a.id).forEach(l => m.loads.area.push(Object.assign({}, l, { area: na.id }))); });
+      });
+      D.close();
+    }, 'pri')], '440px');
+  };
+  D.selectBy = () => {
+    const m = M(); const ty = h('select'); ['Frame section', 'Shell section', 'Jenis frame', 'Story (elevation)', 'Tumpuan'].forEach(t => ty.append(h('option', {}, t)));
+    const val = h('select'); const fill = () => { val.innerHTML = ''; const o = { 'Frame section': m.frameSections.map(s => s.name), 'Shell section': m.shellSections.map(s => s.name), 'Jenis frame': ['Column', 'Beam', 'Brace'], 'Story (elevation)': m.stories.map(s => s.name), 'Tumpuan': ['all supports'] }[ty.value]; o.forEach(x => val.append(h('option', {}, x))); };
+    ty.onchange = fill; fill();
+    D.open('Select By', h('div', {}, A().row('Criteria', ty), A().row('Value', val)), [btn('Select', () => {
+      const S = A().sel, v = val.value, t = ty.value;
+      if (t === 'Frame section') m.frames.filter(f => f.sec === v).forEach(f => S.add(f.id));
+      if (t === 'Shell section') m.areas.filter(f => f.sec === v).forEach(f => S.add(f.id));
+      if (t === 'Jenis frame') m.frames.filter(f => f.kind === v).forEach(f => S.add(f.id));
+      if (t === 'Story (elevation)') { const z = m.stories.find(s => s.name === v).elev; m.frames.filter(f => { const a = OS.nodeById(m, f.i), b = OS.nodeById(m, f.j); return Math.abs(Math.max(a.z, b.z) - z) < 1e-4; }).forEach(f => S.add(f.id)); m.areas.filter(a => Math.max(...a.nodes.map(n => OS.nodeById(m, n).z)) - z < 1e-4 && Math.max(...a.nodes.map(n => OS.nodeById(m, n).z)) - z > -1e-4).forEach(a => S.add(a.id)); }
+      if (t === 'Tumpuan') m.nodes.filter(n => n.restraint.some(x => x) || n.spring).forEach(n => S.add(n.id));
+      D.close(); A().toast(S.size + ' objects selected');
+    }, 'pri')], '440px');
+  };
+  D.pickPlan = () => { const m = M(); D.open('Choose Story Plan', h('div', {}, ...m.stories.slice().reverse().map(s => h('div', {}, btn(`${s.name} — Z ${s.elev} m`, () => { D.close(); A().viewer.setView('Plan', m.stories.indexOf(s)); })))), null, '360px'); };
+  D.pickElev = () => { const m = M(); D.open('Choose Grid Elevation', h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Grid X (Y–Z elevation)'), ...m.grids.x.map(g => h('div', {}, btn(`Grid ${g.id} (X=${g.c})`, () => { D.close(); A().viewer.setView('Elev', { axis: 'x', c: g.c, id: g.id }); })))), h('div', {}, h('h4', {}, 'Grid Y (X–Z elevation)'), ...m.grids.y.map(g => h('div', {}, btn(`Grid ${g.id} (Y=${g.c})`, () => { D.close(); A().viewer.setView('Elev', { axis: 'y', c: g.c, id: g.id }); }))))), null, '520px'); };
+  D.showLoads = () => { const s = h('select'); ['(hide)', ...M().patterns.map(p => p.name)].forEach(n => s.append(h('option', {}, n))); s.value = A().viewer.opts.showLoads || '(hide)'; D.open('Show Loads', A().row('Load pattern', s), [btn('OK', () => { A().viewer.opts.showLoads = s.value === '(hide)' ? null : s.value; D.close(); }, 'pri')], '400px'); };
+
+  // ---------- new model ----------
+  D.newModel = () => {
+    const o = { name: 'Model1', nx: 3, ny: 3, dx: 6, dy: 6, ns: 4, h1: 4, h: 3.5, slab: 'Slab120', walls: 'none', base: 'Fixed', type: 'Building' };
+    const f = D.form(o, [['name', 'Model name', 'text'], ['type', 'Template', 'select', ['Building', 'Grid only (empty)']], ['nx', 'Bays in X', 'num'], ['dx', 'Bay width X', 'num', 'm'], ['ny', 'Bays in Y', 'num'], ['dy', 'Bay width Y', 'num', 'm'],
+      ['ns', 'Number of stories', 'num'], ['h1', 'First story height', 'num', 'm'], ['h', 'Typical story height', 'num', 'm'], ['slab', 'Slab', 'select', ['Slab120', 'SlabMembrane', 'none'], x => x.type === 'Gedung'], ['walls', 'Shear walls', 'select', ['none', 'core', 'perimeter'], x => x.type === 'Gedung'], ['base', 'Base supports', 'select', ['Fixed', 'Pinned'], x => x.type === 'Gedung']]);
+    D.open('New Model — Initialization', h('div', {}, f, h('div', { class: 'note' }, 'The template uses default sections and materials (editable in Define). Example loads: SIDL 1.5 kN/m², Live 2.5 kN/m², perimeter wall 7 kN/m.')),
+      [btn('Cancel', () => D.close()), btn('Buat Model', () => {
+        A().snapshot(); const opt = Object.assign({}, o, { nx: Math.max(1, o.nx | 0), ny: Math.max(1, o.ny | 0), ns: Math.max(1, o.ns | 0) });
+        let m;
+        if (o.type === 'Building') m = OS.templateModel(opt);
+        else { m = OS.templateModel(Object.assign({}, opt, { slab: 'none', walls: 'none' })); m.nodes = []; m.frames = []; m.areas = []; m.loads = { nodal: [], frame: [], area: [] }; }
+        A().M = m; A().R = null; A().sel.clear(); $('#modal').classList.remove('show'); A().refreshAll(); A().viewer.setView(o.type === 'Gedung' ? '3D' : 'Plan', o.type === 'Gedung' ? undefined : 1);
+      }, 'pri')], '560px');
+  };
+
+  // ---------- check / run ----------
+  D.checkModel = () => {
+    let a; try { a = OS.buildAnalysis(M()); } catch (e) { return D.open('Check Model', h('div', { class: 'note' }, 'Error: ' + e.message)); }
+    const tot = {};
+    Object.entries(a.patterns).forEach(([k, p]) => { let fz = 0, fx = 0, fy = 0; Object.values(p.nodal).forEach(v => { fx += v[0]; fy += v[1]; fz += v[2]; }); p.ele.forEach(r => { const fr = a.frames.find(f => f.tag === r[0]); if (!fr) return; const ax = fr.axes; const w = [0, 1, 2].map(i => r[3] * ax.x[i] + r[1] * ax.y[i] + r[2] * ax.z[i]); fx += w[0] * fr.L; fy += w[1] * fr.L; fz += w[2] * fr.L; }); tot[k] = [fx, fy, fz]; });
+    const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Load pattern'), h('th', {}, 'ΣFx (kN)'), h('th', {}, 'ΣFy (kN)'), h('th', {}, 'ΣFz (kN)')));
+    Object.entries(tot).forEach(([k, v]) => tb.append(h('tr', {}, h('td', {}, k), ...v.map(x => h('td', {}, x.toFixed(1))))));
+    const st = h('table', { class: 't' }); Object.entries(a.stats).forEach(([k, v]) => st.append(h('tr', {}, h('td', {}, k), h('td', {}, String(v)))));
+    st.append(h('tr', {}, h('td', {}, 'Massa total'), h('td', {}, a.totalMass.toFixed(2) + ' ton  (' + (a.totalMass * a.g).toFixed(0) + ' kN)')));
+    st.append(h('tr', {}, h('td', {}, 'Diafragma'), h('td', {}, String(a.diaphragms.length))));
+    D.open('Check Model', h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Analysis model (after meshing)'), st, a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Warnings:'), h('ul', {}, ...a.warnings.map(w => h('li', {}, w)))) : h('div', { class: 'okbox' }, 'No warnings.')),
+      h('div', {}, h('h4', {}, 'Load resultant per pattern (incl. self-weight)'), tb)), null, '860px');
+    return a;
+  };
+  OS.makePython = (m) => {
+    const a = OS.buildAnalysis(m);
+    const json = JSON.stringify(a).replace(/'''/g, "' ''");
+    return { py: OS.RUNNER_PY.replace('__MODEL_JSON__', () => json), a };
+  };
+  D.runDialog = () => {
+    const m = M(); let res;
+    try { res = OS.makePython(m); } catch (e) { return D.open('Run Analysis', h('div', { class: 'note' }, 'Could not build the analysis model: ' + e.message)); }
+    const fn = (m.name || 'model').replace(/[^\w\-]+/g, '_') + '.py';
+    const cases = res.a.cases.filter(c => !(c.run === false || c.run === 'tidak')).map(c => c.name).join(', ');
+    D.open('Run the Analysis with OpenSeesPy', h('div', {},
+      h('div', { class: 'okbox' }, `Model ready: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t. Cases: ${cases || '(none)'}`),
+      res.a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Warnings: '), res.a.warnings.join(' · ')) : null,
+      h('h4', {}, 'Steps'),
+      h('ol', {}, h('li', {}, 'Click ', h('b', {}, 'Download ' + fn), '. This file contains the model and all load cases.'), h('li', {}, 'Once only: install OpenSeesPy on your PC.'), h('li', {}, 'Run the script from the same folder.'), h('li', {}, 'Then come back here: ', h('b', {}, 'Import Results'), ' then select ', h('code', {}, fn.replace('.py', '_results.json')), '.')),
+      h('div', { class: 'code' }, `pip install openseespy\npython ${fn}\n# selected cases only:\npython ${fn} --cases=MODAL,RSX`),
+      h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'A browser cannot run OpenSees directly, so the analysis runs in your local Python. Results are written to one JSON file. When opened from the Claude page the script is saved as .py.txt and still runs as is: python name.py.txt')),
+      [btn('Check Model', () => D.checkModel()), btn('Copy script', () => D.copyText(res.py)), btn('Import Results…', () => { D.close(); A().importResults(); }), btn('Download ' + fn, () => { A().download(fn, res.py, 'text/x-python'); A().toast('Script downloaded'); }, 'pri')], '720px');
+  };
+
+  D.copyText = (t) => {
+    const done = () => A().toast('Script copied. Paste it into a .py file on your PC');
+    const fallback = () => { const ta = h('textarea', { style: { position: 'fixed', left: '-9999px' } }); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { OS.say('Automatic copy is not available.'); } ta.remove(); };
+    try { navigator.clipboard.writeText(t).then(done, fallback); } catch (e) { fallback(); }
+  };
+  D.help = () => D.open('Quick Guide', h('div', { html: `
+    <h4>Workflow (ETABS / SAP2000 style)</h4>
+    <ol><li><b>Pre-processing</b>: follow the tree on the left from top to bottom — Grids &amp; stories, Materials, Sections, Topology, Loads &amp; supports, Load cases. A ✓ marks finished steps. Editors open in the panel below the model.</li>
+    <li><b>Grids &amp; stories</b>: type grid coordinates and story heights. Use <b>Plan @ story</b> and <b>Elevation @ grid</b> in the toolbar (or ▲/▼) to work story by story or grid line by grid line; drawing tools snap to grid intersections.</li>
+    <li><b>Draw</b>: columns, beams, braces, slabs (any polygon), walls, openings, links — easiest in Plan. Tick <i>All stories</i> to draw on every story.</li>
+    <li><b>Assign</b>: select objects, then set sections, releases, restraints, springs, loads and monitors.</li>
+    <li><b>Analysis</b>: Run (F5). In the desktop app OpenSees runs locally with live progress; in a browser, export the .py script and import <code>*_results.json</code>.</li>
+    <li><b>Post-processing</b>: contours, deformed shape and modes, frame diagrams, crack/yield maps, plastic hinge states (B/IO/LS/CP/C/E), damage levels, story charts, custom charts, IDA &amp; fragility, ASCE 41 performance point, report and animation export.</li></ol>
+    <h4>Modelling options</h4><p>Materials: Elastic, ElasticPP, Steel01/02, SteelMPF, ReinforcingSteel, Concrete01/02/04, Hysteretic, ModIMKPeakOriented, Pinching4, BoucWen, MultiLinear, ViscousDamper, MinMax — each with a cyclic test. Frame behavior: Elastic, Fiber (force/disp, Lobatto/HingeRadau), lumped Hinge, Truss; buckling braces, fatigue, steel panel zones. Shells: elastic, layered nonlinear, MVLEM_3D walls, masonry infill struts. Links: per-DOF springs, elastomeric and friction-pendulum bearings, impact (pounding).</p>
+    <h4>Mouse</h4><p>Right-drag = orbit (3D) · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right: inside, right→left: crossing) · double-click = edit.</p>
+    <h4>Conventions</h4><p>Units kN–m–t–s; materials in MPa, section dimensions in mm. Frame local axes follow OpenSees: beams have local 2 up, columns local 3 along global X (change with Local Axis Angle).</p>
+    <p class="small muted">Defaults taken from codes and papers (ASCE 41, Haselton, Mander, Krawinkler…) are starting values — check them against the source before design or assessment.</p>` }), null, '720px');
+  D.about = () => D.open('About', h('div', { html: '<p><b>OpenSees Studio</b> v1.1 — a pre/post-processor for OpenSeesPy.</p><p>The model is converted into a stand-alone OpenSeesPy script (beam-columns, fiber sections, hinges, shells, MVLEM walls, links, bearings, rigid diaphragms), run locally, and the results are read back here.</p><p class="small muted">Always verify results against hand calculations or other software before using them for design.</p>' }), null, '560px');
+})(window);

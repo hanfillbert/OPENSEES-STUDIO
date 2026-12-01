@@ -1,0 +1,593 @@
+/* OpenSees Studio — converts the drawing model into an analysis model
+   (meshing, frame splitting, releases, springs, diaphragms, loads, mass). */
+(function (G) {
+  const OS = G.OS = G.OS || {};
+  const TOL = 1e-4;
+  const V = {
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+    mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    len: (a) => Math.hypot(a[0], a[1], a[2]),
+    norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  };
+  OS.V = V;
+
+  // OpenSees local axes for a frame; returns {x,y,z,vecxz}
+  OS.frameAxes = (pi, pj, kind, angleDeg) => {
+    const x = V.norm(V.sub(pj, pi));
+    let v;
+    if (Math.abs(x[2]) > 0.999) v = [1, 0, 0];           // vertical member
+    else v = V.norm(V.cross(x, [0, 0, 1]));              // makes local y point up for beams
+    const th = (angleDeg || 0) * Math.PI / 180;
+    if (th) { const c = Math.cos(th), s = Math.sin(th); v = V.add(V.add(V.mul(v, c), V.mul(V.cross(x, v), s)), V.mul(x, V.dot(x, v) * (1 - c))); }
+    const z = V.norm(V.sub(v, V.mul(x, V.dot(v, x))));
+    const y = V.cross(z, x);
+    return { x, y, z, vecxz: z };
+  };
+
+  const MPA = 1000; // MPa -> kN/m²
+
+  OS.buildAnalysis = (M) => {
+    const warnings = OS.validateModel(M).slice();
+    const S = M.settings || {};
+    const g = S.g || 9.81, mesh = Math.max(0.1, +S.meshSize || 1);
+    const A = {
+      name: M.name, g, units: { force: 'kN', length: 'm', mass: 'ton', time: 's' },
+      nodes: [], fix: [], uniax: [], nd: [], sections: [], elements: [], diaphragms: [], hinges: [], infills: [], mvlem: [], friction: [],
+      masses: {}, patterns: {}, functions: M.functions, cases: M.cases, combos: M.combos,
+      frames: [], shells: [], links: [], stories: [], baseNodes: [], settings: Object.assign({}, S), warnings, secPost: {}, monitors: [],
+    };
+    // ---------- nodes with merge ----------
+    const keyOf = (x, y, z) => `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
+    const nmap = new Map(); const coord = {};
+    let nTag = 0;
+    const node = (x, y, z) => {
+      const k = keyOf(x, y, z);
+      if (nmap.has(k)) return nmap.get(k);
+      const t = ++nTag; nmap.set(k, t); coord[t] = [x, y, z]; A.nodes.push([t, +x.toFixed(6), +y.toFixed(6), +z.toFixed(6)]); return t;
+    };
+    const mNode = {}; // model node id -> tag
+    M.nodes.forEach(n => { mNode[n.id] = node(n.x, n.y, n.z); });
+    const P = (id) => { const n = OS.nodeById(M, id); return [n.x, n.y, n.z]; };
+
+    // ---------- materials ----------
+    let mTag = 0;
+    const umat = (type, args) => { const t = ++mTag; A.uniax.push({ tag: t, type, args }); return t; };
+    const matCache = {};
+    const concreteMat = (mat, conf) => {
+      const key = mat.name + '|' + (conf || 1);
+      if (matCache[key]) return matCache[key];
+      const d = OS.Mat.uniax(mat, conf || 1);
+      if (d.inner !== undefined) { // wrapper (MinMax): build the wrapped material first
+        const im = OS.matByName(M, d.inner);
+        if (!im || im === mat) { warnings.push(`Material ${mat.name}: wrapped material '${d.inner}' not found, Elastic used.`); return (matCache[key] = umat('Elastic', [1])); }
+        return (matCache[key] = umat(d.type, [concreteMat(im, conf)].concat(d.args)));
+      }
+      return (matCache[key] = umat(d.type, d.args));
+    };
+    const steelMat = (mat) => concreteMat(mat, 1);
+    const getMat = (name) => { const m = OS.matByName(M, name); if (!m) { warnings.push(`Material ${name} missing; using fc30 defaults.`); return OS.defaultMaterials()[0]; } return m; };
+
+    // ---------- frame sections ----------
+    let sTag = 0;
+    const secInfo = {};
+    const frameSection = (name) => {
+      if (secInfo[name]) return secInfo[name];
+      const s = M.frameSections.find(x => x.name === name);
+      if (!s) { warnings.push(`Frame section ${name} missing.`); return null; }
+      const mat = getMat(s.mat);
+      const p = OS.secProps(s), mod = s.mod || { A: 1, I2: 1, I3: 1, J: 1 };
+      const E = mat.E * MPA, Gm = E / (2 * (1 + (mat.nu ?? 0.2)));
+      const info = { s, mat, A: p.A, I3: p.I3, I2: p.I2, J: p.J, E, G: Gm, gamma: mat.gamma || 0,
+        el: { A: p.A * mod.A, Iz: p.I3 * mod.I3, Iy: p.I2 * mod.I2, J: p.J * mod.J } };
+      { // geometry/material summary used by the runner (fiber strains) and the post-processor (cracks, yield)
+        const mm = 1e-3, rb = (s.shape === 'RectRC' || s.shape === 'CircRC' || s.shape === 'PolyRC') ? getMat(s.rebarMat) : null;
+        const pg = s.shape === 'PolyRC' ? OS.polyGeom(s) : null;
+        const hh = pg ? Math.max(...pg.pts.map(p => Math.abs(p[0]))) * mm : (s.h || s.d || s.D || 0) * mm / 2, bb = pg ? Math.max(...pg.pts.map(p => Math.abs(p[1]))) * mm : (s.b || s.bf || s.D || 0) * mm / 2;
+        A.secPost[name] = { shape: s.shape, fiber: s.behavior === 'Fiber', A: p.A, I2: p.I2 * (s.behavior === 'Fiber' ? 1 : mod.I2), I3: p.I3 * (s.behavior === 'Fiber' ? 1 : mod.I3), hy: hh, bz: bb,
+          round: /Circ|Pipe/.test(s.shape), mat: mat.type, E: mat.E * MPA, ft: (mat.ftRatio || 0.1) * (mat.fc || 0) * MPA, fc: (mat.fc || 0) * MPA, ecu: mat.ecu || 0.0035,
+          fy: (rb ? rb.fy : mat.fy || 0) * MPA, Es: (rb ? rb.E : mat.E) * MPA, bars: rb ? OS.rebarLayout(s).map(([y, z]) => [y * mm, z * mm]) : [], np: S.intPts || 5 };
+      }
+      if (s.behavior === 'Fiber') {
+        const tag = ++sTag, mm = 1e-3, patches = [], fibers = [];
+        const isRC = s.shape === 'RectRC' || s.shape === 'CircRC' || s.shape === 'PolyRC';
+        if (s.shape === 'PolyRC') {
+          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          OS.polyFibers(s).forEach(f => fibers.push([f.y, f.z, f.A, f.core ? core : cov]));
+        } else if (s.shape === 'RectRC') {
+          const h = s.h * mm, b = s.b * mm, c = s.cover * mm;
+          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          const ny = Math.max(6, Math.round(s.h / 40)), nz = Math.max(4, Math.round(s.b / 60));
+          patches.push({ kind: 'rect', mat: core, ny, nz, y1: -h / 2 + c, z1: -b / 2 + c, y2: h / 2 - c, z2: b / 2 - c });
+          patches.push({ kind: 'rect', mat: cov, ny: 2, nz, y1: h / 2 - c, z1: -b / 2, y2: h / 2, z2: b / 2 });
+          patches.push({ kind: 'rect', mat: cov, ny: 2, nz, y1: -h / 2, z1: -b / 2, y2: -h / 2 + c, z2: b / 2 });
+          patches.push({ kind: 'rect', mat: cov, ny, nz: 2, y1: -h / 2 + c, z1: -b / 2, y2: h / 2 - c, z2: -b / 2 + c });
+          patches.push({ kind: 'rect', mat: cov, ny, nz: 2, y1: -h / 2 + c, z1: b / 2 - c, y2: h / 2 - c, z2: b / 2 });
+        } else if (s.shape === 'CircRC') {
+          const R = s.D * mm / 2, c = s.cover * mm;
+          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          patches.push({ kind: 'circ', mat: core, nc: 16, nr: 6, yc: 0, zc: 0, ri: 0, ro: R - c, a1: 0, a2: 360 });
+          patches.push({ kind: 'circ', mat: cov, nc: 16, nr: 2, yc: 0, zc: 0, ri: R - c, ro: R, a1: 0, a2: 360 });
+        } else {
+          let st = steelMat(mat);
+          if (s.fatigue === 'ya') st = umat('Fatigue', [st, '-E0', +(s.fatE0 ?? 0.191), '-m', +(s.fatM ?? -0.458)]); // low-cycle fatigue (Uriz & Mahin)
+          if (s.shape === 'ISteel') {
+            const d = s.d * mm, bf = s.bf * mm, tf = s.tf * mm, tw = s.tw * mm;
+            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - tf, z1: -bf / 2, y2: d / 2, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -bf / 2, y2: -d / 2 + tf, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: st, ny: 10, nz: 1, y1: -d / 2 + tf, z1: -tw / 2, y2: d / 2 - tf, z2: tw / 2 });
+          } else if (s.shape === 'Box') {
+            const d = s.d * mm, b = s.b * mm, t = s.t * mm;
+            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - t, z1: -b / 2, y2: d / 2, z2: b / 2 });
+            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -b / 2, y2: -d / 2 + t, z2: b / 2 });
+            patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: -b / 2, y2: d / 2 - t, z2: -b / 2 + t });
+            patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: b / 2 - t, y2: d / 2 - t, z2: b / 2 });
+          } else if (s.shape === 'Pipe') {
+            const ro = s.D * mm / 2, ri = ro - s.t * mm;
+            patches.push({ kind: 'circ', mat: st, nc: 24, nr: 2, yc: 0, zc: 0, ri, ro, a1: 0, a2: 360 });
+          } else if (s.shape === 'Rect' || s.shape === 'Circ' || s.shape === 'General') {
+            warnings.push(`Section ${name}: fiber behavior needs an RC or steel shape; using elastic.`);
+            secInfo[name] = info; return info;
+          }
+        }
+        if (isRC) {
+          const rb = steelMat(getMat(s.rebarMat));
+          OS.rebarBars(s).forEach(([y, z, Ab]) => fibers.push([y * mm, z * mm, Ab * mm * mm, rb]));
+        }
+        A.sections.push({ tag, name, type: 'Fiber', GJ: Gm * p.J * (mod.J || 1), patches, fibers });
+        info.fiberTag = tag;
+        if (s.integ === 'HingeRadau') { // elastic interior between the two plastic-hinge regions (effective stiffness modifiers apply)
+          const et = ++sTag; A.sections.push({ tag: et, name: name + '_int', type: 'Elastic', args: [E, info.el.A, info.el.Iz, info.el.Iy, Gm, info.el.J] });
+          info.elTag = et; info.lp = ((s.lp || 0.5 * (s.h || s.d || s.D || 500))) * mm;
+        }
+      }
+      secInfo[name] = info; return info;
+    };
+
+    // ---------- shell sections ----------
+    const shellInfo = {};
+    const shellSection = (name) => {
+      if (shellInfo[name]) return shellInfo[name];
+      const s = M.shellSections.find(x => x.name === name);
+      if (!s) { warnings.push(`Shell section ${name} missing.`); return null; }
+      const mat = getMat(s.mat), t = s.t / 1000, E = mat.E * MPA, nu = mat.nu ?? 0.2;
+      const rbm = OS.matByName(M, s.rebarMat) || M.materials.find(x => x.type === 'Rebar') || { fy: 420, E: 200000 };
+      if (s.model === 'MVLEM') { // RC wall macro-model: MVLEM_3D per story panel
+        const rb = rbm, mC = concreteMat(mat, 1), mCb = concreteMat(mat, s.confK || 1), mS = steelMat(rb);
+        const info = { s, mat, t, gamma: mat.gamma || 0, mvlem: true, E, nu, G: E / (2 * (1 + nu)), mC, mCb, mS, m: Math.max(4, Math.round(s.nf || 8)),
+          rhoW: +(s.rhoV ?? 0.0025), rhoB: +(s.rhoB ?? 0.02), bFrac: +(s.bFrac ?? 0.15), ft: (mat.ftRatio || 0.1) * mat.fc * MPA, fy: (rb.fy || 420) * MPA, Es: (rb.E || 200000) * MPA };
+        shellInfo[name] = info; return info;
+      }
+      if (s.model === 'Infill') { // masonry infill → equivalent diagonal struts (no shell elements)
+        const fm = (s.fm || 4) * MPA, Em = (s.Em || 2200) * MPA, em = s.em || 2 * (s.fm || 4) / (s.Em || 2200), eu = s.eu || 0.008;
+        const info = { s, mat, t, gamma: 0, infill: true, fm, Em, em, eu, matTag: umat('Concrete01', [-fm, -em, -0.2 * fm, -eu]) };
+        shellInfo[name] = info; return info;
+      }
+      const info = { s, mat, t, gamma: mat.gamma || 0, E: E * (s.mod || 1), nu, ft: (mat.ftRatio || 0.1) * mat.fc * MPA, fc: mat.fc * MPA, layered: s.model === 'ShellLayered', fy: (rbm.fy || 420) * MPA, Es: (rbm.E || 200000) * MPA };
+      if (s.model === 'Membrane') { shellInfo[name] = info; return info; }
+      const tag = ++sTag;
+      if (s.model === 'ShellLayered') {
+        const tc = A.nd.length + 1, tcp = tc + 1;
+        A.nd.push({ tag: tc, type: 'PlasticDamageConcretePlaneStress', args: [E, nu, (mat.ftRatio || 0.1) * mat.fc * MPA, mat.fc * MPA] });
+        A.nd.push({ tag: tcp, type: 'PlateFromPlaneStress', args: [tc, E / (2 * (1 + nu))] });
+        const rb = steelMat(getMat(s.rebarMat || 'BJTS420'));
+        const tv = tcp + 2, th = tcp + 3;
+        A.nd.push({ tag: tcp + 1, type: 'ElasticIsotropic', args: [E, nu] });
+        A.nd.push({ tag: tv, type: 'PlateRebar', args: [rb, 90] });
+        A.nd.push({ tag: th, type: 'PlateRebar', args: [rb, 0] });
+        const rv = (s.rhoV || 0.0025) * t / 2, rh = (s.rhoH || 0.0025) * t / 2;
+        const cover = Math.min(0.04, t * 0.15), core = t - 2 * cover - 2 * (rv + rh);
+        const n = 4, layers = [[tcp, cover], [th, rh], [tv, rv]];
+        for (let i = 0; i < n; i++) layers.push([tcp, core / n]);
+        layers.push([tv, rv], [th, rh], [tcp, cover]);
+        A.sections.push({ tag, name, type: 'LayeredShell', layers, fallback: { E: E * (s.mod || 1), nu, h: t } });
+        info.ele = 'ShellDKGQ';
+      } else {
+        A.sections.push({ tag, name, type: 'ElasticMembranePlateSection', args: [E * (s.mod || 1), nu, t, 0] });
+        info.ele = 'ShellMITC4';
+      }
+      info.tag = tag; shellInfo[name] = info; return info;
+    };
+
+    // ---------- mass + loads accumulators ----------
+    const addMass = (tag, m) => { if (!(m > 0)) return; A.masses[tag] = (A.masses[tag] || 0) + m; };
+    const pat = (name) => (A.patterns[name] = A.patterns[name] || { nodal: {}, ele: [] });
+    const addNodal = (pname, tag, F) => { const p = pat(pname); const r = p.nodal[tag] || (p.nodal[tag] = [0, 0, 0, 0, 0, 0]); for (let i = 0; i < 6; i++) r[i] += F[i] || 0; };
+    const swPats = M.patterns.filter(p => +p.sw);
+    const ms = M.massSource || { selfWeight: true, patterns: [] };
+    const massPatSF = {}; (ms.patterns || []).forEach(x => { massPatSF[x.pat] = (massPatSF[x.pat] || 0) + (+x.sf || 0); });
+    // gravity weight W (kN) at node → mass + load in self-weight patterns
+    const weightAt = (tag, W, isSelf, pname) => {
+      if (isSelf) { if (ms.selfWeight) addMass(tag, W / g); swPats.forEach(p => addNodal(p.name, tag, [0, 0, -W * p.sw])); }
+      else { addNodal(pname, tag, [0, 0, -W]); if (massPatSF[pname]) addMass(tag, W * massPatSF[pname] / g); }
+    };
+
+    // ---------- areas: any planar polygon, openings, meshing ----------
+    const tOn = (c, a, b) => { const d = V.sub(b, a); return V.dot(V.sub(c, a), d) / V.dot(d, d); };
+    const onSeg = (c, a, b) => { const d = V.sub(b, a), L2 = V.dot(d, d); if (L2 < 1e-12) return false; const t = V.dot(V.sub(c, a), d) / L2; return t > -1e-6 && t < 1 + 1e-6 && V.len(V.sub(V.sub(c, a), V.mul(d, t))) < 2e-3; };
+    const areaInfo = {}, meshFix = {};
+    const openings = M.areas.filter(a => a.kind === 'Opening');
+    const loadSeg = Math.max(2, S.loadSeg || 8);
+    M.areas.forEach(ar => {
+      if (ar.kind === 'Opening') return;
+      const si = shellSection(ar.sec); if (!si) return;
+      const p = ar.nodes.map(P);
+      if (p.length < 3) { warnings.push('Areas with fewer than 3 points are ignored.'); return; }
+      const B = OS.Geo.basis(p), pl = OS.Geo.planarity(p);
+      if (pl > 0.01) warnings.push(`Area ${ar.sec}: points not coplanar (deviation ${pl.toFixed(3)} m); the mean plane is used.`);
+      const q2 = p.map(B.to2);
+      const holes = openings.map(o => o.nodes.map(P)).filter(op => op.every(x => Math.abs(V.dot(V.sub(x, B.o), B.n)) < 0.01) && OS.Geo.inPoly(OS.Geo.centroid2(op.map(B.to2)), q2)).map(op => op.map(B.to2));
+      const info = { ar, si, B, q2, holes, p, corners: ar.nodes.map(id => mNode[id]) };
+      areaInfo[ar.id] = info;
+      if (si.mvlem) {
+        if (p.length !== 4) { warnings.push(`MVLEM wall ${ar.id}: needs exactly 4 corners; ignored.`); info.skip = true; return; }
+        const zs = p.map(x => x[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+        const bot = p.map((x, k) => k).filter(k => p[k][2] < z0 + 0.01), top = p.map((x, k) => k).filter(k => p[k][2] > z1 - 0.01);
+        if (bot.length !== 2 || top.length !== 2 || z1 - z0 < 0.1) { warnings.push(`MVLEM wall ${ar.id}: must be a vertical rectangle (2 bottom, 2 top points); ignored.`); info.skip = true; return; }
+        // counter-clockwise in the wall plane: bottom-left, bottom-right, top-right, top-left
+        const u = V.sub(p[bot[1]], p[bot[0]]); const [bl, br] = [bot[0], bot[1]];
+        const tr = top.reduce((a, k) => V.len(V.sub(p[k], p[br])) < V.len(V.sub(p[a], p[br])) ? k : a, top[0]), tl = top.find(k => k !== tr);
+        info.order = [bl, br, tr, tl].map(k => info.corners[k]); info.Lw = V.len(u); info.hw = z1 - z0;
+        return;
+      }
+      if (si.infill) {
+        if (p.length !== 4) { warnings.push(`Infill ${ar.id}: needs exactly 4 corners; ignored.`); info.skip = true; return; }
+        const zs = p.map(x => x[2]), hgt = Math.max(...zs) - Math.min(...zs);
+        if (hgt < 0.1) { warnings.push(`Infill ${ar.id}: must be vertical; ignored.`); info.skip = true; return; }
+        // column next to the panel (for Mainstone's λh); defaults if none is found
+        let Ec = 25e6, Ic = 0.4 ** 4 / 12;
+        const col = M.frames.find(f => f.kind === 'Column' && p.some(x => V.len(V.sub(x, P(f.i))) < 1e-3) && p.some(x => V.len(V.sub(x, P(f.j))) < 1e-3));
+        if (col) { const ci = frameSection(col.sec); if (ci) { Ec = ci.E; Ic = Math.min(ci.el.Iz, ci.el.Iy); } }
+        const lo = p.filter(x => x[2] < Math.min(...zs) + 0.01), Lh = lo.length >= 2 ? V.len(V.sub(lo[0], lo[1])) : 3, dg = Math.hypot(Lh, hgt), th = Math.atan2(hgt, Lh);
+        const lam = Math.pow(si.Em * si.t * Math.sin(2 * th) / (4 * Ec * Ic * hgt), 0.25), w = 0.175 * Math.pow(lam * hgt, -0.4) * dg;
+        info.strut = { w, A: w * si.t, lam };
+        info.dg = dg; return; // struts are created with the other elements below
+      }
+      if (si.s.model === 'Membrane') {
+        info.membrane = true;
+        info.trib = OS.Geo.tributary(q2, holes, si.s.dist === 'one' ? 'one' : 'two', L => Math.max(24, Math.ceil(L / 0.1)));
+        // subdivide beams on the slab edges so the triangle / trapezoid profile is applied piecewise
+        p.forEach((a, k) => { const b = p[(k + 1) % p.length]; M.frames.forEach(f => { const fi = P(f.i), fj = P(f.j); if (onSeg(fi, a, b) && onSeg(fj, a, b)) for (let s2 = 1; s2 < loadSeg; s2++) { const t = s2 / loadSeg; node(fi[0] + (fj[0] - fi[0]) * t, fi[1] + (fj[1] - fi[1]) * t, fi[2] + (fj[2] - fi[2]) * t); } }); });
+        return;
+      }
+      const m = OS.Geo.meshPolygon(q2, holes, mesh);
+      const tags = m.pts.map(q => { const r = B.to3(q); return node(r[0], r[1], r[2]); });
+      info.cells = [...m.quads.map(c => c.map(i => tags[i])), ...m.tris.map(c => c.map(i => tags[i]))];
+    });
+    // support restraints spread along supported area edges (e.g. the whole base of a wall)
+    Object.values(areaInfo).forEach(info => {
+      if (info.membrane || info.skip || info.si.infill || info.si.mvlem) return;
+      const cs = info.ar.nodes.map(id => OS.nodeById(M, id));
+      info.p.forEach((a, k) => {
+        const k2 = (k + 1) % info.p.length, ra = cs[k].restraint || [], rb = cs[k2].restraint || [];
+        const r = [0, 1, 2, 3, 4, 5].map(d => (ra[d] && rb[d]) ? 1 : 0); if (!r.some(v => v)) return;
+        A.nodes.forEach(([t]) => { if (onSeg(coord[t], a, info.p[k2])) meshFix[t] = meshFix[t] ? meshFix[t].map((v, d) => v || r[d]) : r; });
+      });
+    });
+
+    // ---------- frames: split at any node lying on them ----------
+    let eTag = 0;
+    const frameSegs = {}; // model frame id -> [{tag, i, j, L}]
+    const allTags = () => A.nodes.map(r => r[0]);
+    M.frames.forEach(f => {
+      const pi = P(f.i), pj = P(f.j), d = V.sub(pj, pi), L = V.len(d);
+      if (L < TOL) return;
+      const ts = [];
+      allTags().forEach(t => {
+        const c = coord[t], w = V.sub(c, pi), s = V.dot(w, d) / (L * L);
+        if (s <= 1e-6 || s >= 1 - 1e-6) return;
+        const perp = V.len(V.sub(w, V.mul(d, s)));
+        if (perp < 2e-3) ts.push([s, t]);
+      });
+      ts.sort((a, b) => a[0] - b[0]);
+      const chain = [mNode[f.i], ...ts.map(x => x[1]), mNode[f.j]];
+      frameSegs[f.id] = chain.slice(0, -1).map((t, k) => ({ i: t, j: chain[k + 1] }));
+    });
+
+    // releases → duplicate node + zeroLength with soft rotational dof
+    let extraTag = 100000;
+    const big = S.rigidK || 1e9;
+    const relMat = { rigid: umat('Elastic', [big]), soft: umat('Elastic', [1e-3]) };
+    const releaseNode = (tag, axes, relFlags) => {
+      // relFlags [M2(T about y), M3(about z), T(about x)] in local axes -> map to global rotation dofs 4..6
+      const c = coord[tag];
+      const dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const freeRot = new Set();
+      const pick = (v) => { const a = v.map(Math.abs); return 4 + a.indexOf(Math.max(...a)); };
+      if (relFlags[0]) freeRot.add(pick(axes.y));
+      if (relFlags[1]) freeRot.add(pick(axes.z));
+      if (relFlags[2]) freeRot.add(pick(axes.x));
+      const mats = [], dirs = [];
+      for (let d = 1; d <= 6; d++) { mats.push(freeRot.has(d) ? relMat.soft : relMat.rigid); dirs.push(d); }
+      A.elements.push({ tag: ++eTag, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'release' });
+      return dup;
+    };
+
+    const warned = new Set(); const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); warnings.push(msg); } };
+    const hingeNode = (tag, axes, sec) => {
+      // like releaseNode, but the rotations about local z (M3) and local y (M2) get the hinge material
+      const m3 = OS.matByName(M, sec.hingeMat), m2 = OS.matByName(M, sec.hingeMat2 || sec.hingeMat);
+      if (!m3) { warnings.push(`Section ${sec.name}: hinge material '${sec.hingeMat || '-'}' not found (create a Uniaxial material, e.g. ModIMKPeakOriented).`); return { node: tag, zl: null, idx: [], K0: [] }; }
+      const c = coord[tag]; const dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const pick = (v) => { const a = v.map(Math.abs); return 4 + a.indexOf(Math.max(...a)); };
+      const d3 = pick(axes.z), d2 = pick(axes.y);
+      if (Math.max(...axes.z.map(Math.abs)) < 0.999 || Math.max(...axes.y.map(Math.abs)) < 0.999) warnOnce('skew', 'Lumped hinges on inclined/rotated members are mapped to the nearest global axes (approximation).');
+      const t3 = concreteMat(m3, 1), t2 = sec.hingeM2 === false ? relMat.rigid : concreteMat(m2, 1);
+      const mats = [], dirs = [];
+      for (let d = 1; d <= 6; d++) { mats.push(d === d3 ? t3 : d === d2 ? t2 : relMat.rigid); dirs.push(d); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'hinge' });
+      return { node: dup, zl, idx: [d3 - 1, d2 - 1], K0: [OS.Mat.k0(m3), sec.hingeM2 === false ? 0 : OS.Mat.k0(m2)] };
+    };
+    // steel panel zone (scissors model with the Krawinkler / Gupta trilinear backbone) at a beam end framing into a steel I-column
+    const pzNode = (tag, axes, beamSec) => {
+      const c = coord[tag];
+      const col = M.frames.find(fr => fr.kind === 'Column' && [fr.i, fr.j].some(id => V.len(V.sub(P(id), c)) < 1e-3));
+      const cs = col && M.frameSections.find(x => x.name === col.sec);
+      if (!cs || cs.shape !== 'ISteel' || beamSec.shape !== 'ISteel') { warnOnce('pz', 'Panel zones apply only to ISteel beams framing into ISteel columns; other ends are ignored.'); return tag; }
+      const cm = getMat(cs.mat), mm = 1e-3, Fy = (cm.fy || 250) * MPA, Es = (cm.E || 200000) * MPA, Gs = Es / (2 * (1 + (cm.nu ?? 0.3)));
+      const dc = cs.d * mm, tp = (cs.tw + (+beamSec.tdp || 0)) * mm, bcf = cs.bf * mm, tcf = cs.tf * mm, db = beamSec.d * mm;
+      const Vy = 0.55 * Fy * dc * tp, gy = Fy / (Math.sqrt(3) * Gs), Ke = 0.95 * dc * tp * Gs, Vp = Vy * (1 + 3 * bcf * tcf * tcf / (db * dc * tp));
+      const M1 = Vy * db, M2 = Vp * db, e3 = 100 * gy, M3 = M2 + 0.03 * Ke * db * (e3 - 4 * gy);
+      const mt = umat('Hysteretic', [M1, gy, M2, 4 * gy, M3, e3, -M1, -gy, -M2, -4 * gy, -M3, -e3, 1, 1, 0, 0, 0]);
+      const dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const pick = (v) => { const a = v.map(Math.abs); return 4 + a.indexOf(Math.max(...a)); }, d3 = pick(axes.z);
+      const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === d3 ? mt : relMat.rigid); dirs.push(d); }
+      A.elements.push({ tag: ++eTag, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'panelzone' });
+      A.panelZones = A.panelZones || []; A.panelZones.push({ node: tag, My: +M1.toFixed(2), gy: +gy.toExponential(4), Vp: +Vp.toFixed(1) });
+      return dup;
+    };
+    const gravityVecLoad = (dir, w) => dir === 'X' ? [w, 0, 0] : dir === 'Y' ? [0, w, 0] : dir === 'Z' ? [0, 0, w] : [0, 0, -w];
+    const frameEleOf = {};
+    M.frames.forEach(f => {
+      const segs = frameSegs[f.id]; if (!segs) return;
+      const si = frameSection(f.sec); if (!si) return;
+      const axes = OS.frameAxes(P(f.i), P(f.j), f.kind, f.angle);
+      const isCol = Math.abs(axes.x[2]) > 0.999;
+      let transf = { type: (S.pdelta && (isCol || f.kind === 'Column')) ? 'PDelta' : 'Linear', vecxz: axes.vecxz.map(v => +v.toFixed(8)) };
+      frameEleOf[f.id] = [];
+      let segList = segs;
+      if (si.s.buckle === 'ya' && si.fiberTag && segs.length === 1) {
+        // buckling brace: n sub-elements, initial sinusoidal camber L/impRatio in local y, corotational transformation
+        const nS = Math.max(2, Math.round(+si.s.nSub || 4)), pa = coord[segs[0].i], pb = coord[segs[0].j], Lb = V.len(V.sub(pb, pa)), d0 = Lb / (+si.s.impRatio || 500);
+        const chain = [segs[0].i];
+        for (let q = 1; q < nS; q++) { const x = q / nS, pt = [0, 1, 2].map(i => pa[i] + x * (pb[i] - pa[i]) + axes.y[i] * d0 * Math.sin(Math.PI * x)); chain.push(node(pt[0], pt[1], pt[2])); }
+        chain.push(segs[0].j); segList = chain.slice(0, -1).map((t, q) => ({ i: t, j: chain[q + 1] }));
+        transf = Object.assign({}, transf, { type: 'Corotational' });
+      }
+      segList.forEach((sg, k) => {
+        let ni = sg.i, nj = sg.j;
+        if (k === 0 && f.rel && f.rel.i.some(v => v)) ni = releaseNode(ni, axes, f.rel.i);
+        if (k === segList.length - 1 && f.rel && f.rel.j.some(v => v)) nj = releaseNode(nj, axes, f.rel.j);
+        const s0 = si.s, endI = k === 0, endJ = k === segList.length - 1;
+        // concentrated (lumped) plastic hinges: zeroLength with the hinge material on the local M3/M2 rotations
+        let hzI = null, hzJ = null;
+        if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
+        if (!si.fiberTag && s0.behavior === 'Hinge') {
+          if (endI && s0.hingeEnds !== 'j') { hzI = hingeNode(ni, axes, s0); ni = hzI.node; }
+          if (endJ && s0.hingeEnds !== 'i') { hzJ = hingeNode(nj, axes, s0); nj = hzJ.node; }
+        }
+        const tag = ++eTag;
+        const L = V.len(V.sub(coord[sg.j], coord[sg.i]));
+        const ac = OS.Hinge ? OS.Hinge.criteria(s0, M, f.kind) : null;
+        if (s0.behavior === 'Truss') {
+          A.elements.push({ tag, type: 'corotTruss', nodes: [ni, nj], A: +si.A.toFixed(8), mat: steelMat(si.mat) });
+        } else if (si.fiberTag) {
+          const disp = s0.elem === 'disp';
+          if (si.elTag && !disp) A.elements.push({ tag, type: 'forceBeamColumn', nodes: [ni, nj], sec: si.fiberTag, np: 6, integ: 'HingeRadau', lp: si.lp, secE: si.elTag, transf });
+          else A.elements.push({ tag, type: disp ? 'dispBeamColumn' : 'forceBeamColumn', nodes: [ni, nj], sec: si.fiberTag, np: S.intPts || 5, transf });
+          if (!disp && ac) { if (endI) A.hinges.push({ ele: tag, end: 'i', kind: 'fiber', ac }); if (endJ) A.hinges.push({ ele: tag, end: 'j', kind: 'fiber', ac }); }
+          if (disp && ac && endI) warnOnce('disp', 'dispBeamColumn has no plasticDeformation response: hinge states (IO/LS/CP) are computed only for forceBeamColumn and lumped hinges.');
+        }
+        else A.elements.push({ tag, type: 'elasticBeamColumn', nodes: [ni, nj], A: si.el.A, E: si.E, G: si.G, J: si.el.J, Iy: si.el.Iy, Iz: si.el.Iz, transf });
+        [[hzI, 'i'], [hzJ, 'j']].forEach(([hz, end]) => { if (hz) A.hinges.push({ ele: tag, end, kind: 'lumped', zl: hz.zl, idx: hz.idx, K0: hz.K0, ac: ac || { IO: 0.01, LS: 0.02, CP: 0.03, a: 0.03, b: 0.05 } }); });
+        A.frames.push({ tag, fid: f.id, seg: k, i: sg.i, j: sg.j, sec: f.sec, kind: f.kind, L: +L.toFixed(5), axes: { x: axes.x, y: axes.y, z: axes.z } });
+        frameEleOf[f.id].push({ tag, L, axes });
+        // self weight
+        const wsw = si.gamma * si.A; // kN/m (gross area)
+        if (wsw > 0) {
+          if (ms.selfWeight) { addMass(sg.i, wsw * L / 2 / g); addMass(sg.j, wsw * L / 2 / g); }
+          swPats.forEach(p => {
+            const wv = [0, 0, -wsw * p.sw];
+            pat(p.name).ele.push([tag, V.dot(wv, axes.y), V.dot(wv, axes.z), V.dot(wv, axes.x)]);
+          });
+        }
+      });
+    });
+    const applyFrameLoad = (fid, pname, wvec) => {
+      (frameEleOf[fid] || []).forEach(e => {
+        pat(pname).ele.push([e.tag, V.dot(wvec, e.axes.y), V.dot(wvec, e.axes.z), V.dot(wvec, e.axes.x)]);
+        if (massPatSF[pname] && wvec[2] < 0) {
+          const seg = A.frames.find(fr => fr.tag === e.tag);
+          addMass(seg.i, -wvec[2] * e.L / 2 * massPatSF[pname] / g); addMass(seg.j, -wvec[2] * e.L / 2 * massPatSF[pname] / g);
+        }
+      });
+    };
+    M.loads.frame.forEach(l => applyFrameLoad(l.frame, l.pat, gravityVecLoad(l.dir, +l.w)));
+
+    // ---------- shells: elements, self weight, area loads ----------
+    const gravOnEle = (fr, w, isSelf, pname) => { // uniform gravity w (kN/m) on one analysis frame element
+      const ax = fr.axes, L = fr.L;
+      const push = (pn, ww) => { const wv = [0, 0, -ww]; pat(pn).ele.push([fr.tag, V.dot(wv, ax.y), V.dot(wv, ax.z), V.dot(wv, ax.x)]); };
+      if (isSelf) { if (ms.selfWeight) { addMass(fr.i, w * L / 2 / g); addMass(fr.j, w * L / 2 / g); } swPats.forEach(sp => push(sp.name, w * sp.sw)); }
+      else { push(pname, w); if (massPatSF[pname]) { addMass(fr.i, w * L / 2 * massPatSF[pname] / g); addMass(fr.j, w * L / 2 * massPatSF[pname] / g); } }
+    };
+    const edgeCache = (info, k) => {
+      info.ec = info.ec || {}; if (info.ec[k]) return info.ec[k];
+      const a = info.p[k], b = info.p[(k + 1) % info.p.length];
+      const els = A.frames.filter(fr => onSeg(coord[fr.i], a, b) && onSeg(coord[fr.j], a, b)).map(fr => { const t0 = tOn(coord[fr.i], a, b), t1 = tOn(coord[fr.j], a, b); return { fr, ta: Math.min(t0, t1), tb: Math.max(t0, t1) }; });
+      const nodesOn = A.nodes.filter(([t]) => t < 100000 && connectedTag(t) && onSeg(coord[t], a, b)).map(([t]) => [tOn(coord[t], a, b), t]).sort((x, y) => x[0] - y[0]);
+      return (info.ec[k] = { els, nodesOn });
+    };
+    const connSet = new Set(); const connectedTag = (t) => { if (!connSet.size) A.elements.forEach(e => e.nodes.forEach(n => connSet.add(n))); return connSet.has(t) || info0Corner.has(t); };
+    const info0Corner = new Set(Object.values(areaInfo).flatMap(i => i.corners));
+    const distributeMembrane = (info, q, isSelf, pname) => {
+      info.p.forEach((a, k) => {
+        const tr = info.trib[k]; if (!tr || tr.L < 1e-9) return;
+        const { els, nodesOn } = edgeCache(info, k); const acc = els.map(() => 0);
+        for (let kb = 0; kb < tr.nb; kb++) {
+          const W = q * tr.bins[kb]; if (!(W > 0)) continue;
+          const tc = (kb + 0.5) / tr.nb, ie = els.findIndex(e => tc >= e.ta - 1e-9 && tc <= e.tb + 1e-9);
+          if (ie >= 0) { acc[ie] += W; continue; }
+          let lo = null, hi = null; for (const nd of nodesOn) { if (nd[0] <= tc) lo = nd; if (nd[0] >= tc && !hi) hi = nd; }
+          lo = lo || hi; hi = hi || lo; if (!lo) continue;
+          const span = hi[0] - lo[0], f = span > 1e-9 ? (tc - lo[0]) / span : 0.5;
+          weightAt(lo[1], W * (1 - f), isSelf, pname); weightAt(hi[1], W * f, isSelf, pname);
+        }
+        els.forEach((e, i) => { if (acc[i] > 0) gravOnEle(e.fr, acc[i] / ((e.tb - e.ta) * tr.L), isSelf, pname); });
+      });
+    };
+    M.areas.forEach(ar => {
+      const info = areaInfo[ar.id]; if (!info || info.skip) return;
+      if (info.si.mvlem) {
+        const si = info.si, n = si.m, w = info.Lw / n, nb = Math.max(1, Math.round(si.bFrac * n));
+        const rho = Array.from({ length: n }, (_, k) => (k < nb || k >= n - nb) ? si.rhoB : si.rhoW);
+        const matC = rho.map((_, k) => (k < nb || k >= n - nb) ? si.mCb : si.mC), matS = rho.map(() => si.mS);
+        const tag = ++eTag, sh = umat('Elastic', [si.G * si.t * info.Lw]); // shear spring G·Aw (as in the MVLEM examples)
+        A.elements.push({ tag, type: 'MVLEM_3D', nodes: info.order, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), rho, matC, matS, matSh: sh, c: 0.4 });
+        A.mvlem.push({ tag, aid: ar.id, nodes: info.order, m: n, L: +info.Lw.toFixed(4), h: +info.hw.toFixed(4), t: si.t, ecr: si.ft / si.E, ey: si.fy / si.Es });
+        const qsw = si.gamma * si.t; if (qsw > 0) info.order.forEach(t => weightAt(t, qsw * info.Lw * info.hw / 4, true));
+        return;
+      }
+      if (info.si.infill) {
+        const si = info.si, w = info.strut.w;
+        [[0, 2], [1, 3]].forEach(([a_, b_]) => { const tag = ++eTag, ni = info.corners[a_], nj = info.corners[b_];
+          A.elements.push({ tag, type: 'Truss', nodes: [ni, nj], A: +(w * si.t).toFixed(6), mat: si.matTag });
+          A.infills.push({ tag, aid: ar.id, i: ni, j: nj, L: +info.dg.toFixed(4), em: si.em, eu: si.eu, w: +w.toFixed(4) }); });
+        return;
+      }
+      const si = info.si, qsw = si.gamma * si.t;
+      if (info.membrane) { A.shells.push({ tag: null, aid: ar.id, nodes: info.corners, kind: ar.kind, membrane: true }); return; }
+      info.eles = [];
+      info.cells.forEach(ns => {
+        const tag = ++eTag, tri = ns.length === 3;
+        A.elements.push({ tag, type: tri ? 'ShellDKGT' : si.ele, nodes: ns, sec: si.tag });
+        const c = ns.map(t => coord[t]);
+        const area = tri ? 0.5 * V.len(V.cross(V.sub(c[1], c[0]), V.sub(c[2], c[0]))) : 0.5 * V.len(V.cross(V.sub(c[2], c[0]), V.sub(c[3], c[1])));
+        A.shells.push({ tag, aid: ar.id, nodes: ns, kind: ar.kind, t: si.t, E: si.E, nu: si.nu, ft: si.ft, fc: si.fc, layered: si.layered, fy: si.fy, Es: si.Es, Le: +Math.sqrt(area).toFixed(4) });
+        info.eles.push({ tag, ns, area });
+        if (qsw > 0) ns.forEach(t => weightAt(t, qsw * area / ns.length, true));
+      });
+    });
+    Object.values(areaInfo).forEach(info => { const qsw = info.si.gamma * info.si.t; if (info.membrane && qsw > 0) distributeMembrane(info, qsw, true); });
+    M.loads.area.forEach(l => {
+      const info = areaInfo[l.area]; if (!info) return;
+      if (info.skip || info.si.infill || info.si.mvlem) { warnOnce('infload', 'Area loads on infill/MVLEM walls are ignored (these elements take no surface load); apply line loads on the beams.'); return; }
+      if (info.membrane) { distributeMembrane(info, +l.q, false, l.pat); return; }
+      info.eles.forEach(e => e.ns.forEach(t => weightAt(t, (+l.q) * e.area / e.ns.length, false, l.pat)));
+    });
+    // material & section verification data for the runner (same protocols as the JS previews)
+    A.matTests = M.materials.filter(m => { const d = OS.Mat.uniax(m); return d && !d.rate; }).map(m => { const p = m.proto || OS.Mat.defaultProto(m); return { name: m.name, tag: concreteMat(m, 1), raw: m.type === 'Uniaxial', mode: p.mode, A: p.A, n: p.n, pos: p.pos, neg: p.neg }; });
+    A.secTests = M.frameSections.filter(s => s.behavior === 'Fiber').map(s => { const si = frameSection(s.name); const d = (s.h || s.d || s.D || 400) / 1000; return si && si.fiberTag ? { name: s.name, tag: si.fiberTag, P: +(s.testP || 0), phi: +(s.testPhi || +(0.05 / d).toFixed(4)), mode: 'full', n: 3 } : null; }).filter(Boolean);
+    A.monitors = (M.monitors || []).map(mo => ({ tag: mNode[mo.node], name: mo.name, dof: mo.dof || 'X' })).filter(mo => mo.tag);
+    M.loads.nodal.forEach(l => {
+      const t = mNode[l.node]; if (!t) return;
+      addNodal(l.pat, t, l.F.map(Number));
+      if (massPatSF[l.pat] && +l.F[2] < 0) addMass(t, -l.F[2] * massPatSF[l.pat] / g);
+    });
+
+    // ---------- links / springs ----------
+    const linkMats = (lp) => {
+      const mats = [], dirs = [];
+      lp.dofs.forEach((d, k) => {
+        if (!d.on) return;
+        let t;
+        if (d.type === 'Material') { const mm = M.materials.find(x => x.name === d.mat); if (!mm) { warnings.push(`Link ${lp.name}: material ${d.mat} not found.`); return; } t = steelMat(mm); }
+        else if (d.type === 'Bilinear') t = umat('Steel01', [+d.fy, +d.k, +d.b || 0.01]);
+        else if (d.type === 'ElasticPP') t = umat('ElasticPP', [+d.k, (+d.fy) / (+d.k)]);
+        else if (d.type === 'Gap') t = umat('ElasticPPGap', [+d.k, -(+d.fy || 1e10), -(+d.gap || 0)]);
+        else if (d.type === 'CompressionOnly') t = umat('ENT', [+d.k]);
+        else t = umat('Elastic', [+d.k]);
+        mats.push(t); dirs.push(k + 1);
+      });
+      return { mats, dirs };
+    };
+    // isolators & impact: dedicated OpenSees elements instead of per-DOF springs
+    let frn = 0;
+    const special = (lp, a, b) => {
+      const k = lp.kind || 'DOF', tag = ++eTag;
+      if (k === 'Elastomeric' || k === 'FPS') {
+        const P = k === 'FPS' ? umat('ENT', [+lp.kv || 1e7]) : umat('Elastic', [+lp.kv || 1e7]);
+        const T = umat('Elastic', [+lp.kt || 1e3]), R = umat('Elastic', [+lp.kr || 1e3]);
+        const orient = [0, 0, 1, 1, 0, 0]; // local x = vertical (axial), local y = global X
+        if (k === 'Elastomeric') A.elements.push({ tag, type: 'elastomericBearingPlasticity', nodes: [a, b], args: [+lp.kInit, +lp.qd, +lp.alpha1, +(lp.alpha2 || 0), +(lp.mu || 0)], P, T, My: R, Mz: R, orient, role: 'link' });
+        else { const ft = ++frn; A.friction.push({ tag: ft, type: 'Coulomb', args: [+lp.muF] }); A.elements.push({ tag, type: 'singleFPBearing', nodes: [a, b], args: [ft, +lp.Reff, +lp.kInit], P, T, My: R, Mz: R, orient, role: 'link' }); }
+        return tag;
+      }
+      if (k === 'Impact') { // ImpactMaterial: compression-only, δy and gap entered positive, passed negative
+        const mt = umat('ImpactMaterial', [+lp.K1, +lp.K2, -Math.abs(+lp.dy), -Math.abs(+lp.gap)]);
+        const L = V.len(V.sub(coord[b], coord[a]));
+        A.elements.push({ tag, type: L < 1e-6 ? 'zeroLength' : 'twoNodeLink', nodes: [a, b], mats: [mt], dirs: [+lp.dir || 1], role: 'link' });
+        return tag;
+      }
+      return null;
+    };
+    M.nodes.forEach(n => {
+      if (n.spring) {
+        const lp = M.links.find(l => l.name === n.spring); if (!lp) return;
+        const c = coord[mNode[n.id]], gtag = ++extraTag;
+        coord[gtag] = c; A.nodes.push([gtag, c[0], c[1], c[2]]); A.fix.push([gtag, 1, 1, 1, 1, 1, 1]);
+        let tag = special(lp, gtag, mNode[n.id]);
+        if (tag == null) {
+          const { mats, dirs } = linkMats(lp);
+          if (!mats.length) return;
+          tag = ++eTag;
+          A.elements.push({ tag, type: 'zeroLength', nodes: [gtag, mNode[n.id]], mats, dirs, role: 'spring' });
+        }
+        A.links.push({ tag, nodes: [gtag, mNode[n.id]], prop: lp.name, kind: 'spring' });
+        A.baseNodes.push(gtag);
+      }
+      if (n.restraint && n.restraint.some(v => v)) { A.fix.push([mNode[n.id], ...n.restraint.map(v => v ? 1 : 0)]); A.baseNodes.push(mNode[n.id]); }
+    });
+    const fixedTags = new Set(A.fix.map(f => f[0]));
+    Object.entries(meshFix).forEach(([t, r]) => { t = +t; if (fixedTags.has(t)) return; A.fix.push([t, ...r]); A.baseNodes.push(t); fixedTags.add(t); });
+    M.linkEls.forEach(le => {
+      const lp = M.links.find(l => l.name === le.prop); if (!lp) return;
+      const a = mNode[le.i], b = mNode[le.j];
+      const st_ = special(lp, a, b); if (st_ != null) { A.links.push({ tag: st_, nodes: [a, b], prop: lp.name, kind: 'link' }); return; }
+      const { mats, dirs } = linkMats(lp);
+      const tag = ++eTag, L = V.len(V.sub(coord[b], coord[a]));
+      if (L < 1e-6) A.elements.push({ tag, type: 'zeroLength', nodes: [a, b], mats, dirs, role: 'link' });
+      else A.elements.push({ tag, type: 'twoNodeLink', nodes: [a, b], mats, dirs, role: 'link' });
+      A.links.push({ tag, nodes: [a, b], prop: lp.name, kind: 'link' });
+    });
+
+    // ---------- stories & diaphragms ----------
+    const connected = new Set();
+    A.elements.forEach(e => e.nodes.forEach(t => connected.add(t)));
+    const stories = M.stories.slice().sort((a, b) => a.elev - b.elev);
+    let masterTag = 200000;
+    stories.forEach((st, k) => {
+      const tags = A.nodes.filter(r => Math.abs(r[3] - st.elev) < 1e-3 && r[0] < 100000 && connected.has(r[0])).map(r => r[0]);
+      const rec = { name: st.name, z: st.elev, nodes: tags, master: null };
+      if (k > 0 && M.diaphragms[st.name] && tags.length > 1) {
+        const fixed = new Set(A.fix.map(f => f[0]));
+        const slaves = tags.filter(t => !fixed.has(t));
+        let mx = 0, my = 0, mt = 0;
+        slaves.forEach(t => { const m = A.masses[t] || 0; mx += m * coord[t][0]; my += m * coord[t][1]; mt += m; });
+        if (mt <= 0) { slaves.forEach(t => { mx += coord[t][0]; my += coord[t][1]; }); mt = slaves.length; }
+        const mtag = ++masterTag;
+        A.nodes.push([mtag, +(mx / mt).toFixed(6), +(my / mt).toFixed(6), st.elev]);
+        coord[mtag] = [mx / mt, my / mt, st.elev];
+        A.fix.push([mtag, 0, 0, 1, 1, 1, 0]);
+        A.diaphragms.push({ story: st.name, master: mtag, slaves, z: st.elev });
+        rec.master = mtag;
+      }
+      A.stories.push(rec);
+    });
+
+    // masses to arrays with dirs
+    const dirs = (ms.dirs || [true, true, false]);
+    A.massDirs = dirs.map(v => v ? 1 : 0);
+    Object.keys(A.masses).forEach(t => { A.masses[t] = +A.masses[t].toFixed(6); });
+    A.totalMass = Object.values(A.masses).reduce((a, b) => a + b, 0);
+    // patterns with no loads still exist
+    M.patterns.forEach(p => pat(p.name));
+    // round pattern values
+    Object.values(A.patterns).forEach(p => { Object.keys(p.nodal).forEach(k => { p.nodal[k] = p.nodal[k].map(v => +v.toFixed(6)); }); p.ele = p.ele.map(r => r.map((v, i) => i ? +v.toFixed(6) : v)); });
+    A.stats = { nodes: A.nodes.length, elements: A.elements.length, frames: A.frames.length, shells: A.shells.filter(s => s.tag).length, links: A.links.length };
+    A.warnings = [...new Set(warnings)];
+    return A;
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

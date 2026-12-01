@@ -1,0 +1,28 @@
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   Version=24.0.0   CurrUnits="KN, m, C"
+TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+   Material=A992Fy50   Type=Steel
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=A992Fy50   UnitWeight=76.97   E1=199947978
+TABLE:  "MATERIAL PROPERTIES 03A - STEEL DATA"
+   Material=A992Fy50   Fy=344737.9   Fu=448159.3
+TABLE:  "FRAME SECTION PROPERTIES 01 - GENERAL"
+   SectionName=W14X90   Material=A992Fy50   Shape="I/Wide Flange"   t3=0.356   t2=0.369   tf=0.018   tw=0.0112
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=3.5
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=0   Z=0
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=0   _
+      Z=3.5
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=1   JointI=1   JointJ=2
+   Frame=2   JointI=3   JointJ=4
+   Frame=3   JointI=2   JointJ=4
+TABLE:  "FRAME SECTION ASSIGNMENTS"
+   Frame=1   AnalSect=W14X90
+   Frame=2   AnalSect=W14X90
+   Frame=3   AnalSect=W14X90
+TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+   Joint=1   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+   Joint=3   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+END TABLE DATA
