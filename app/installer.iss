@@ -2,7 +2,7 @@
 ; 1) Jalankan build_exe.bat dulu  2) Buka file ini di Inno Setup (gratis: jrsoftware.org)  3) Build
 [Setup]
 AppName=OpenSees Studio
-AppVersion=1.1
+AppVersion=1.2
 DefaultDirName={autopf}\OpenSees Studio
 DefaultGroupName=OpenSees Studio
 OutputBaseFilename=OpenSeesStudio-Setup
