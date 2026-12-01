@@ -1,5 +1,14 @@
 # Changelog — OpenSees Studio
 
+## 1.4 — 2026-12-02
+- New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa). Internal forces are stored with every step snapshot, so these contours and the force diagrams follow the step bar and playback.
+- Response dashboard (Analyze menu or "▶ Response dashboard" in the results panel): 3D view with the current contour / damage levels, four story profiles (displacement, inter-story drift, story shear, overturning moment — minimum, maximum, current step) and the ground-acceleration (or capacity) history with a moving point. Play, PNG, and one-click video recording of the whole dashboard.
+- Dashboard fully customizable: any number of panels (story profiles, any step series vs time / control variable, hysteresis, capacity, convergence), columns, 3D width, bottom strip series and title, caption, credit line, min/max envelopes on/off, colours, logos; saved with the model.
+- MVLEM walls: vertical divisions per story (0 = auto, element height ≈ macro-fiber width → square mesh).
+- Convergence: every step records iterations, last residual norm and how it converged (Newton / other algorithm / substeps / not converged). Charts in Post-processing (+ summary in the results panel), live in the run bar, and as dashboard panels.
+- Step-following charts: the whole curve stays as it is and only a red point moves with the step / time (charts panel and the monitor in the view).
+- Version shown as 1.4 (start screen, app, installer).
+
 ## 1.3 — 2026-12-01
 - Start screen with features, "educational purposes only", what's new, credits and acknowledgements (Help › Start Screen).
 - File › Open (and templates / examples / import) now fully replaces the model: leaves post-processing and clears old results.
@@ -13,14 +22,8 @@
 - Start screen wording updated.
 - Left (Model explorer) and right (Properties / Results) panels can be hidden completely and restored from the View menu (Ctrl+E, Ctrl+Shift+E). The "Display" menu is now "View".
 - Model display options grouped (Shape, Plastic hinges, Damage, Overlays); only the options that apply to the model and case are shown.
-- New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa). Internal forces are stored with every step snapshot, so these contours and the force diagrams follow the step bar and playback.
 - Time-history charts added and shown by default: base shear vs time, roof displacement vs time, ground acceleration vs time, roof displacement vs base shear, energy vs time.
-- Response dashboard (Analyze menu or "▶ Response dashboard" in the results panel): 3D view with the current contour / damage levels, four story profiles (displacement, inter-story drift, story shear, overturning moment — minimum, maximum, current step) and the ground-acceleration (or capacity) history with a moving point. Play, PNG, and one-click video recording of the whole dashboard.
-- Dashboard fully customizable: any number of panels (story profiles, any step series vs time / control variable, hysteresis, capacity, convergence), columns, 3D width, bottom strip series and title, caption, credit line, min/max envelopes on/off, colours, logos; saved with the model.
-- MVLEM walls: vertical divisions per story (0 = auto, element height ≈ macro-fiber width → square mesh).
-- Convergence: every step records iterations, last residual norm and how it converged (Newton / other algorithm / substeps / not converged). Charts in Post-processing (+ summary in the results panel), live in the run bar, and as dashboard panels.
 - Compact one-row toolbar with smaller icons.
-- Step-following charts: the whole curve stays as it is and only a red point moves with the step / time (charts panel and the monitor in the view).
 - Charts follow the step / time: red marker on pushover, time-history and custom step charts; story profiles draw the profile at the current step over the final / envelope one; the monitor overlay follows playback smoothly.
 - Add Load Pattern: unique names, and a linear static load case with the same name is created (as in ETABS).
 - Remaining Indonesian texts translated; consistent English UI.

@@ -5295,7 +5295,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.3';
+  OS.APP_VERSION = '1.4';
   const S = OS.Splash = {};
   const feat = (t, d) => h('div', { class: 'spf' }, h('b', {}, t), h('div', {}, d));
   const ico = {
@@ -5307,14 +5307,15 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
     text: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>'
   };
   const news = [
-    ['views', 'Several views', 'Post-processing shows 1, 2 or 4 views of the model (3D, top, front, side) side by side.'],
-    ['curve', 'Live response while running', 'The run bar on top draws roof displacement / base shear at every step.'],
-    ['play', 'Smooth step playback', 'Interpolated frames for the step bar and the WebM video export.'],
-    ['hinge', 'Plastic hinges fixed', 'Fiber hinges turn "B" only when the steel yields; shown without a contour too.'],
-    ['win', 'Pop-up editors', 'Define and Assign windows float, move and resize; charts sit on the left.'],
-    ['text', 'English everywhere', 'All menus, dialogs and messages in one language.']
+    ['views', 'Response dashboard', '3D damage view, story profiles (min / max / current) and the ground motion in one recordable screen.'],
+    ['text', 'Customize everything', 'Choose the dashboard panels, layout, bottom strip, texts and colours; saved with the model.'],
+    ['curve', 'Convergence charts', 'Iterations and residual norm per step: Newton, other algorithm / substeps, or not converged.'],
+    ['win', 'Square wall mesh', 'MVLEM walls split vertically per story (auto: element height ≈ fiber width).'],
+    ['hinge', 'Forces at every step', 'N, V, T, M contours, stresses and force diagrams follow the step bar.'],
+    ['play', 'Moving point on charts', 'Charts stay whole; a red point follows the step / time.']
   ];
   const older = [
+    ['1.3', 'Start screen, run bar with live chart, multi-view post-processing, charts on the left, pop-up editors, unified load assignment, frame force and stress contours, time-history charts, compact toolbar.'],
     ['1.2.3', 'Plastic hinge yield fix (steel yield in the end section).'],
     ['1.2.2', 'Smooth animation export; duration and frame-rate options.'],
     ['1.2.1', 'Windows build fixes; OpenSeesPy 3.8 (Python 3.12) bundled and tested inside the exe.'],
