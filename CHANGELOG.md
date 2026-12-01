@@ -13,6 +13,9 @@
 - Start screen wording updated.
 - Left (Model explorer) and right (Properties / Results) panels can be hidden completely and restored from the View menu (Ctrl+E, Ctrl+Shift+E). The "Display" menu is now "View".
 - Model display options grouped (Shape, Plastic hinges, Damage, Overlays); only the options that apply to the model and case are shown.
+- New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa).
+- Time-history charts added and shown by default: base shear vs time, roof displacement vs time, ground acceleration vs time, roof displacement vs base shear, energy vs time.
+- Compact one-row toolbar with smaller icons.
 - Charts follow the step / time: red marker on pushover, time-history and custom step charts; story profiles draw the profile at the current step over the final / envelope one; the monitor overlay follows playback smoothly.
 - Add Load Pattern: unique names, and a linear static load case with the same name is created (as in ETABS).
 - Remaining Indonesian texts translated; consistent English UI.

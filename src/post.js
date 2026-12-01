@@ -13,12 +13,15 @@
     ['N11', 'Shell — forces', 'N11', 'kN/m', 'shell'], ['N22', 'Shell — forces', 'N22', 'kN/m', 'shell'], ['N12', 'Shell — forces', 'N12', 'kN/m', 'shell'],
     ['M11', 'Shell — forces', 'M11', 'kNm/m', 'shell'], ['M22', 'Shell — forces', 'M22', 'kNm/m', 'shell'], ['M12', 'Shell — forces', 'M12', 'kNm/m', 'shell'],
     ['E1', 'Shell — strain & cracking', 'Max principal ε1', '‰', 'shell'], ['W', 'Shell — strain & cracking', 'Crack width (estimate)', 'mm', 'shell'],
-    ['CrR', 'Damage (ETABS style)', 'Shell: cracking ε1/εcr (25/50/80% · cracked)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
-    ['YR', 'Damage (ETABS style)', 'Shell: rebar tensile yield εs/εy (25/50/80% · yielded)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
-    ['FCrR', 'Damage (ETABS style)', 'Frame: concrete cracking ε/εcr', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
-    ['FYR', 'Damage (ETABS style)', 'Frame: rebar yield εs/εy', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
-    ['FcT', 'Frame — serat', 'Max concrete tensile strain', '‰', 'frame'], ['FcC', 'Frame — serat', 'Min concrete compressive strain', '‰', 'frame'],
-    ['FsT', 'Frame — serat', 'Max rebar/steel strain', '‰', 'frame'], ['FsR', 'Frame — serat', 'Yield ratio εs/εy', '', 'frame'],
+    ['CrR', 'Damage levels', 'Shell: cracking ε1/εcr (25/50/80% · cracked)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
+    ['YR', 'Damage levels', 'Shell: rebar tensile yield εs/εy (25/50/80% · yielded)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
+    ['FCrR', 'Damage levels', 'Frame: concrete cracking ε/εcr', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
+    ['FYR', 'Damage levels', 'Frame: rebar yield εs/εy', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
+    ['FcT', 'Frame — fibers', 'Max concrete tensile strain', '‰', 'frame'], ['FcC', 'Frame — fibers', 'Min concrete compressive strain', '‰', 'frame'],
+    ['FsT', 'Frame — fibers', 'Max rebar/steel strain', '‰', 'frame'], ['FsR', 'Frame — fibers', 'Yield ratio εs/εy', '', 'frame'],
+    ['SgT', 'Frame — stress (elastic estimate)', 'Max tension σ = N/A + |M3|/S3 + |M2|/S2', 'MPa', 'frameF'], ['SgC', 'Frame — stress (elastic estimate)', 'Max compression σ = N/A − |M3|/S3 − |M2|/S2', 'MPa', 'frameF'],
+    ['fN', 'Frame — forces', 'Axial N (+ tension)', 'kN', 'frameF'], ['fV2', 'Frame — forces', 'Shear V2', 'kN', 'frameF'], ['fV3', 'Frame — forces', 'Shear V3', 'kN', 'frameF'],
+    ['fT', 'Frame — forces', 'Torsion T', 'kNm', 'frameF'], ['fM2', 'Frame — forces', 'Moment M2', 'kNm', 'frameF'], ['fM3', 'Frame — forces', 'Moment M3', 'kNm', 'frameF'],
   ].map(([id, g, lbl, unit, on, lv, lvl]) => ({ id, g, lbl, unit, on, lv, lvl }));
   const QM = Object.fromEntries(QS.map(q => [q.id, q]));
   const PAL = {
@@ -153,6 +156,16 @@
         const acc = new Map();
         this.sh.forEach(s => { const v = this.shellVal(q.id, d.shell.get(s.tag), s.tag); if (v == null) return; F.ele.set(s.tag, v); const ps = s.nodes.map(t => C[t]); if (!this.visible(s.kind, ps)) return; upd(v, ps.reduce((a, p) => a.map((x, k) => x + p[k] / ps.length), [0, 0, 0])); s.nodes.forEach(t => { const a = acc.get(t) || [0, 0]; a[0] += v; a[1]++; acc.set(t, a); }); });
         acc.forEach((a, t) => F.node.set(t, a[0] / a[1]));
+      } else if (q.on === 'frameF') { // from the element end/station forces (final state, envelope or linear cases)
+        const n = this.nst, k = { fN: 0, fV2: 1, fV3: 2, fT: 3, fM2: 4, fM3: 5 }[q.id];
+        this.fr.forEach(f => { const Fo = d.forces && d.forces[f.tag], sp = this.sp[f.sec] || {}; if (!Fo) return;
+          const vals = Array.from({ length: n }, (_, i) => {
+            if (k !== undefined) return Fo[k * n + i];
+            const N = Fo[i], M2 = Fo[4 * n + i], M3 = Fo[5 * n + i], a = sp.A ? N / sp.A : 0, by = sp.I3 ? Math.abs(M3) * sp.hy / sp.I3 : 0, bz = sp.I2 ? Math.abs(M2) * sp.bz / sp.I2 : 0;
+            return (q.id === 'SgT' ? a + by + bz : a - by - bz) / 1000; });
+          const ss = vals.map((_, i) => ({ x: i / (n - 1) })); F.frame.set(f.tag, { ss, vals }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return;
+          ss.forEach((s_, i) => upd(vals[i], a.map((x, j) => x + (b[j] - x) * s_.x))); });
+        if (!F.frame.size) this.noForces = true; else this.noForces = false;
       } else {
         this.fr.forEach(f => { const ss = this.frameStations(f, d); if (!ss) return; const vals = ss.map(s => this.frameVal(q.id, s, f)); F.frame.set(f.tag, { ss, vals }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return; ss.forEach((s, k) => upd(vals[k], a.map((x, i) => x + (b[i] - x) * s.x))); });
       }
@@ -655,14 +668,19 @@
         ['Hinges per state vs roof drift (pushover)', { kind: 'xy', cases: (po.length ? po : nl).slice(0, 1), x: 'roofRx', ys: ['h:B', 'h:IO', 'h:LS', 'h:CP', 'h:C', 'h:E'], absX: true, hingeMarks: false }],
         ['Story hysteresis: drift vs shear (story 1)', { kind: 'xy', cases: th.length ? th : nl, x: `st:${s1}:dx`, ys: [`st:${s1}:vx`] }],
         ['Global hysteresis: roof drift vs base shear', { kind: 'xy', cases: th.length ? th : nl, x: 'roofRx', ys: ['VX'] }],
+        ...(th.length ? [['Base shear vs time', { kind: 'xy', cases: th.slice(0, 1), x: 'x', ys: ['VX', 'VY'], title: 'Base shear vs time', hingeMarks: false }],
+          ['Roof displacement vs time', { kind: 'xy', cases: th.slice(0, 1), x: 'x', ys: ['roofUx', 'roofUy'], title: 'Roof displacement vs time', hingeMarks: false }],
+          ['Ground acceleration vs time', { kind: 'xy', cases: th.slice(0, 1), x: 'x', ys: ['ag'], title: 'Ground acceleration vs time', hingeMarks: false }],
+          ['Hysteresis: roof displacement vs base shear', { kind: 'xy', cases: th.slice(0, 1), x: 'roofUx', ys: ['VX'], title: 'Hysteresis: roof displacement vs base shear' }],
+          ['Energy vs time', { kind: 'xy', cases: th.slice(0, 1), x: 'x', ys: ['Eglob'], title: 'Cumulative energy vs time', hingeMarks: false }]] : []),
         ['Roof drift history', { kind: 'xy', cases: th.length ? th : nl, x: 'x', ys: ['roofRx', 'roofRy'] }],
         ['Base shear history', { kind: 'xy', cases: th.length ? th : nl, x: 'x', ys: ['VX', 'VY'] }],
         ['Monitor: displacement vs base shear', { kind: 'xy', cases: nl, x: Object.keys((R.cases[nl[0]] || {}).mon?.series || {}).map(n => 'mon:' + n)[0] || 'roofUx', ys: ['VX'], absX: true, absY: true }],
       ].filter(([, c]) => c.key || (c.cases || []).length);
     },
     autoCharts() {
-      const R = this.R, P_ = this.presets(), want = ['IDA curves (max drift vs IM)', 'Fragility curves (lognormal)', 'Residual story drift (NLTHA)', 'Story shear (profile)', 'Story drift + SNI limit (Cd/Ie)', 'Capacity curve: roof drift vs V/W', 'Story hysteresis: drift vs shear (story 1)', 'Max story drift — NLTHA/pushover (envelope)'];
-      P_.filter(([n]) => want.includes(n)).forEach(([n, c]) => this.charts.push(Object.assign({ id: OS.uid('c'), type: 'custom', title: n }, OS.clone(c))));
+      const R = this.R, P_ = this.presets(), want = ['Base shear vs time', 'Roof displacement vs time', 'IDA curves (max drift vs IM)', 'Fragility curves (lognormal)', 'Residual story drift (NLTHA)', 'Story shear (profile)', 'Story drift + SNI limit (Cd/Ie)', 'Capacity curve: roof drift vs V/W', 'Story hysteresis: drift vs shear (story 1)', 'Max story drift — NLTHA/pushover (envelope)'];
+      P_.filter(([n]) => want.includes(n)).sort((a, b) => want.indexOf(a[0]) - want.indexOf(b[0])).forEach(([n, c]) => this.charts.push(Object.assign({ id: OS.uid('c'), type: 'custom', title: n }, OS.clone(c))));
       const modal = Object.entries(R.cases).find(([, c]) => c.modes); if (modal) this.charts.push({ id: OS.uid('c'), type: 'modal', key: modal[0] });
     },
     addChart(c) { c.id = OS.uid('c'); this.charts.push(c); this.dockTab = 'charts'; this.renderDock(); A().toast('Chart added'); },
