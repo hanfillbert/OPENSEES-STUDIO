@@ -16,6 +16,7 @@
 - New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa).
 - Time-history charts added and shown by default: base shear vs time, roof displacement vs time, ground acceleration vs time, roof displacement vs base shear, energy vs time.
 - Compact one-row toolbar with smaller icons.
+- Step-following charts: the whole curve stays visible (faded), the part already travelled is drawn bold, and a moving point shows the current value (x · y).
 - Charts follow the step / time: red marker on pushover, time-history and custom step charts; story profiles draw the profile at the current step over the final / envelope one; the monitor overlay follows playback smoothly.
 - Add Load Pattern: unique names, and a linear static load case with the same name is created (as in ETABS).
 - Remaining Indonesian texts translated; consistent English UI.

@@ -4743,6 +4743,8 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
       x.strokeStyle = '#8795a8'; x.beginPath(); if (y0 < 0 && y1 > 0) { x.moveTo(L, Y(0)); x.lineTo(W - Rr, Y(0)); } if (x0 < 0 && x1 > 0) { x.moveTo(X(0), T); x.lineTo(X(0), H - B); } x.stroke();
       x.fillStyle = '#3a4757'; x.textAlign = 'center'; x.fillText(d.xl, (L + W - Rr) / 2, H - 6); x.save(); x.translate(11, (T + H - B) / 2); x.rotate(-Math.PI / 2); x.fillText(d.yl, 0, 0); x.restore();
       const pal = ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8', '#c2255c', '#0c8599'];
+      const ckS = c.type === 'custom' ? ((c.cases || []).length === 1 && c.cases[0] === this.st.key && !['profile', 'ida', 'fragility', 'storyval'].includes(c.kind)) : c.key === this.st.key;
+      const fade = this.st.step >= 0 && ckS && ['mon', 'monx', 'pushover', 'th', 'hyst', 'xy', 'custom'].includes(c.type); x.globalAlpha = fade ? 0.35 : 1;
       d.series.forEach((s, k) => {
         const col = s.color || pal[k % pal.length]; x.strokeStyle = col; x.lineWidth = 1.8; x.setLineDash(s.dash || []);
         if (s.pts) { x.fillStyle = col; s.x.forEach((v, i) => { x.beginPath(); x.arc(X(v), Y(s.y[i]), 3, 0, 7); x.fill(); }); x.setLineDash([]); if (d.series.length > 1) { x.fillRect(L + 10, T + 6 + k * 13, 10, 3); x.fillStyle = '#3a4757'; x.textAlign = 'left'; x.fillText(s.name, L + 24, T + 10 + k * 13); } return; }
@@ -4752,6 +4754,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
         x.setLineDash([]);
         if (d.series.length > 1) { x.fillStyle = s.color || pal[k % pal.length]; x.fillRect(L + 10, T + 6 + k * 13, 10, 3); x.fillStyle = '#3a4757'; x.textAlign = 'left'; x.fillText(s.name, L + 24, T + 10 + k * 13); }
       });
+      x.globalAlpha = 1;
       (d.marks || []).forEach((mk, k) => { const px = X(mk.x), py = Y(mk.y); x.fillStyle = OS.Hinge.color[mk.lv] || '#000'; x.strokeStyle = '#111'; x.lineWidth = 1; x.beginPath(); x.arc(px, py, 5.5, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#111'; x.textAlign = 'left'; x.font = 'bold 10px Segoe UI, sans-serif'; x.fillText(mk.lv, px + 7, py - 6 - (k % 2) * 10); });
       (d.refs || []).forEach(rf => { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.setLineDash([6, 4]); x.lineWidth = 1.2; x.beginPath(); if (rf.axis === 'x') { x.moveTo(X(+rf.v), T); x.lineTo(X(+rf.v), H - B); } else { x.moveTo(L, Y(+rf.v)); x.lineTo(W - Rr, Y(+rf.v)); } x.stroke(); x.setLineDash([]); x.textAlign = 'left'; if (rf.label) x.fillText(rf.label, rf.axis === 'x' ? X(+rf.v) + 4 : L + 6, rf.axis === 'x' ? T + 10 : Y(+rf.v) - 4); });
       { // current step (step bar / playback): dashed line + dot on every step-indexed series of this case
@@ -4760,8 +4763,12 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
           const s0 = rr.snaps[st.step], s1 = rr.snaps[st.step + 1], kf = s0.step + (st.tw && s1 ? (s1.step - s0.step) * st.tw : 0);
           d.series.forEach((sr, si) => { const n = sr.x.length; if (n < 3) return; const k = Math.min(n - 1, Math.floor(kf)), t = Math.min(1, kf - k), k2 = Math.min(n - 1, k + 1);
             const xv = sr.x[k] + (sr.x[k2] - sr.x[k]) * t, yv = sr.y[k] + (sr.y[k2] - sr.y[k]) * t; if (!isFinite(xv) || !isFinite(yv)) return;
+            // path already travelled: thick line over the (full, faded) curve
+            x.strokeStyle = sr.color || ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8'][si % 4]; x.lineWidth = 2.6; x.beginPath(); for (let i = 0; i <= k; i++) { const px = X(sr.x[i]), py = Y(sr.y[i]); i ? x.lineTo(px, py) : x.moveTo(px, py); } x.lineTo(X(xv), Y(yv)); x.stroke();
             x.strokeStyle = '#c92a2a'; x.setLineDash([4, 3]); x.lineWidth = 1; if (!si) { x.beginPath(); x.moveTo(X(xv), T); x.lineTo(X(xv), H - B); x.stroke(); } x.setLineDash([]);
-            x.fillStyle = '#c92a2a'; x.beginPath(); x.arc(X(xv), Y(yv), 4.5, 0, 7); x.fill(); });
+            x.fillStyle = '#fff'; x.strokeStyle = '#c92a2a'; x.lineWidth = 2.5; x.beginPath(); x.arc(X(xv), Y(yv), 5.5, 0, 7); x.fill(); x.stroke();
+            const lab = `${OS.fmt(xv)} · ${OS.fmt(yv)}`; x.font = 'bold 10.5px Segoe UI, sans-serif'; const tw = x.measureText(lab).width + 8, lx = Math.min(W - Rr - tw, X(xv) + 8), ly = Math.max(T + 12, Y(yv) - 10 - si * 14);
+            x.fillStyle = 'rgba(255,255,255,0.9)'; x.fillRect(lx, ly - 10, tw, 14); x.fillStyle = '#c92a2a'; x.textAlign = 'left'; x.fillText(lab, lx + 4, ly + 1); });
         }
       }
       if (hit) { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.beginPath(); x.arc(X(hit.x), Y(hit.y), 4, 0, 7); x.fill(); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(X(hit.x), T); x.lineTo(X(hit.x), H - B); x.stroke(); x.setLineDash([]); }
