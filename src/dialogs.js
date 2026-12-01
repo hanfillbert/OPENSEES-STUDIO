@@ -584,7 +584,7 @@
   };
   D.analysisOptions = () => {
     const s = M().settings; A().snapshot();
-    D.open('Opsi Analisis', D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'pushover/NLTHA/statik NL'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), null, '560px');
+    D.open('Analysis Options', D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'snapshots kept for post-processing (pushover/NLTHA/nonlinear static)'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), null, '560px');
   };
   D.runCases = () => {
     const m = M(); A().snapshot();
