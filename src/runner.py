@@ -17,7 +17,7 @@ import json, math, os, sys, time
 try:
     import openseespy.opensees as ops
 except ImportError:  # pragma: no cover
-    sys.exit("OpenSeesPy belum terpasang. Jalankan:  pip install openseespy")
+    sys.exit("OpenSeesPy is not installed. Run:  pip install openseespy")
 
 MODEL = json.loads(r'''__MODEL_JSON__''')
 BASE = os.path.abspath(__file__)
@@ -617,6 +617,7 @@ class Rec:
     """Load-step snapshots (deformed shape, shell & fiber state) and monitor histories, like ATENA steps/monitors."""
     def __init__(self, n, xname):
         self.n, self.every, self.xname = n, max(1, n // SNAPS), xname
+        self.severy = max(1, n // 1500)
         self.snaps = []
         self.mon = {'xname': xname, 'x': [0.0], 'V': [[0.0, 0.0, 0.0]], 'series': {mo['name']: [0.0] for mo in MON}, 'dof': {mo['name']: mo['dof'] for mo in MON},
                     'stories': {s['name']: {k: [0.0] for k in ('ux', 'uy', 'dx', 'dy', 'vx', 'vy')} for s in STORIES}}
@@ -637,10 +638,16 @@ class Rec:
         self.mon['V'].append([rnd(v) for v in V])
         for mo in MON:
             self.mon['series'][mo['name']].append(rnd(ops.nodeDisp(mo['tag'], DIRIDX.get(mo['dof'], 0) + 1)))
+        top = None
         for row in story_table():
             ss = self.mon['stories'][row['name']]
             for key, src in (('ux', 'ux'), ('uy', 'uy'), ('dx', 'driftX'), ('dy', 'driftY'), ('vx', 'vx'), ('vy', 'vy')):
                 ss[key].append(row[src])
+            top = row
+        # live chart in the GUI: control variable, roof displacement and base shear (about 1500 points per case)
+        if (k + 1) % self.severy == 0 or k == self.n - 1:
+            print('@@S ' + json.dumps({'c': PROG['case'], 'k': k + 1, 'x': rnd(x), 'ux': top['ux'] if top else 0.0, 'uy': top['uy'] if top else 0.0,
+                                       'vx': rnd(V[0]), 'vy': rnd(V[1])}), flush=True)
         hp, inf = None, None
         if INFILLS:
             inf = infill_strain()

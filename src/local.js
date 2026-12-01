@@ -6,7 +6,7 @@
   const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
   const L = OS.Local = { ok: false, info: null };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
-  const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' j ' + Math.round(s % 3600 / 60) + ' m';
+  const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
 
   L.detect = async () => {
     if (L._det) return L._det; L._det = (async () => {
@@ -15,7 +15,7 @@
     const tb = $('#titlebar');
     if (L.ok && tb && !$('#localBadge')) {
       const os_ = L.info.opensees || {};
-      tb.insertBefore(h('div', { id: 'localBadge', class: 'small', style: { opacity: 0.9, marginRight: '8px' }, title: 'Folder kerja: ' + L.info.home }, os_.ok ? `● Local OpenSees ${os_.version}` : '● OpenSeesPy not installed'), $('#modeSwitch'));
+      tb.insertBefore(h('div', { id: 'localBadge', class: 'small', style: { opacity: 0.9, marginRight: '8px' }, title: 'Working folder: ' + L.info.home }, os_.ok ? `● Local OpenSees ${os_.version}` : '● OpenSeesPy not installed'), $('#modeSwitch'));
     }
     return L.ok; })(); return L._det;
   };
@@ -36,25 +36,62 @@
     if (specs.length && !rest.length && par.length) specs[0].args = specs[0].args.filter(a => a !== '--no-tests'); // first part also runs the material tests
     let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida ? '_' + sp.label.replace(/\W+/g, '_') : ''), script: res.py, args: sp.args }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
     jobs.forEach((j, i) => Object.assign(j, specs[i], { since: 0, log: [], last: null }));
-    const D = OS.Dlg, hist = [];
-    const head = h('div'), bars = h('div', { style: { maxHeight: '220px', overflow: 'auto' } }), logBox = h('pre', { style: { height: '200px', overflow: 'auto', background: '#0f1722', color: '#cfe1ff', fontSize: '11px', padding: '8px', borderRadius: '4px', margin: '8px 0 0' } });
-    const foot = h('div', { class: 'btns' });
+    const D = OS.Dlg, hist = [], caseOf = {}; res.a.cases.forEach(c => { caseOf[c.name] = c; });
+    // ---- run bar pinned under the toolbar: the progress bar always stays visible, the details fold away ----
+    const rb = $('#runbar'); rb.innerHTML = ''; rb.classList.add('show');
+    const st = { open: L.detailsOpen !== false, live: {}, lim: {} };
+    const title = h('b'), pct = h('span', { class: 'rbpct' }), time = h('span', { class: 'small muted' }), barWrap = h('div', { class: 'rbbar' }), bar = h('div');
+    barWrap.append(bar);
+    const togg = btn('', () => { st.open = !st.open; L.detailsOpen = st.open; details.style.display = st.open ? '' : 'none'; togg.textContent = st.open ? 'Hide details ▴' : 'Show details ▾'; drawLive(); });
+    togg.textContent = st.open ? 'Hide details ▴' : 'Show details ▾';
+    const foot = h('span', { class: 'rbbtns' });
+    const bars = h('div', { style: { maxHeight: '120px', overflow: 'auto' } }), logBox = h('pre', { class: 'rblog' });
+    const liveCv = h('canvas', { class: 'rblive' }), liveSel = h('select', { class: 'small', onchange: () => { st.pick = liveSel.value; drawLive(); } });
+    const details = h('div', { class: 'rbdet', style: { display: st.open ? '' : 'none' } },
+      h('div', { class: 'rbleft' }, bars, logBox, h('div', { class: 'small muted' }, 'Working folder: ' + jobs[0].dir)),
+      h('div', { class: 'rbright' }, h('div', { class: 'small', style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('b', {}, 'Live response'), liveSel), liveCv));
+    rb.append(h('div', { class: 'rbtop' }, title, pct, time, h('span', { style: { flex: 1 } }), togg, foot), barWrap, details);
+    // live chart: axes grow to the largest value reached so far (never shrink); the dashed line marks the current step
+    const drawLive = () => {
+      if (!st.open) return; const keys = Object.keys(st.live); if (!keys.length) return;
+      if (liveSel.options.length !== keys.length) { liveSel.innerHTML = ''; keys.forEach(k => liveSel.append(h('option', { value: k }, k))); }
+      const key = st.pick && st.live[st.pick] ? st.pick : st.cur || keys[keys.length - 1]; liveSel.value = key;
+      const P = st.live[key], c = caseOf[key] || {}, th = /TimeHistory|IDA/.test(c.type || ''), di = (c.dir || 'X') === 'Y' ? 1 : 0;
+      const pts = P.map(p => th ? [p.x, di ? p.uy : p.ux] : [di ? p.uy : p.ux, di ? p.vy : p.vx]);
+      const lim = st.lim[key] = st.lim[key] || { x0: 0, x1: 1e-9, y0: 0, y1: 1e-9 };
+      pts.forEach(([x, y]) => { lim.x0 = Math.min(lim.x0, x); lim.x1 = Math.max(lim.x1, x); lim.y0 = Math.min(lim.y0, y); lim.y1 = Math.max(lim.y1, y); });
+      const dpr = G.devicePixelRatio || 1, W = liveCv.clientWidth || 420, H = liveCv.clientHeight || 170; liveCv.width = W * dpr; liveCv.height = H * dpr;
+      const g = liveCv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+      const L0 = 52, R0 = 10, T0 = 8, B0 = 26, sx = (lim.x1 - lim.x0) || 1, sy = (lim.y1 - lim.y0) || 1;
+      const X = v => L0 + (v - lim.x0) / sx * (W - L0 - R0), Y = v => T0 + (1 - (v - lim.y0) / sy) * (H - T0 - B0);
+      g.strokeStyle = '#e3e8ef'; g.fillStyle = '#5d6b7c'; g.font = '10px Segoe UI, sans-serif';
+      for (let k = 0; k <= 4; k++) { const yv = lim.y0 + sy * k / 4, xv = lim.x0 + sx * k / 4; g.beginPath(); g.moveTo(L0, Y(yv)); g.lineTo(W - R0, Y(yv)); g.moveTo(X(xv), T0); g.lineTo(X(xv), H - B0); g.stroke(); g.textAlign = 'right'; g.fillText(OS.fmt(yv), L0 - 4, Y(yv) + 3); g.textAlign = 'center'; g.fillText(OS.fmt(xv), X(xv), H - B0 + 12); }
+      g.strokeStyle = '#8795a8'; g.beginPath(); g.moveTo(L0, Y(0)); g.lineTo(W - R0, Y(0)); g.moveTo(X(0), T0); g.lineTo(X(0), H - B0); g.stroke();
+      g.fillStyle = '#3a4757'; g.textAlign = 'center'; g.fillText(th ? 'time (s)  →  roof displacement ' + (di ? 'Y' : 'X') + ' (m)' : 'roof displacement (m)  →  base shear (kN)', (L0 + W) / 2, H - 3);
+      g.strokeStyle = '#1663c7'; g.lineWidth = 1.5; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
+      const last = pts[pts.length - 1];
+      if (last) { g.strokeStyle = '#c92a2a'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(last[0]), T0); g.lineTo(X(last[0]), H - B0); g.stroke(); g.setLineDash([]); g.fillStyle = '#c92a2a'; g.beginPath(); g.arc(X(last[0]), Y(last[1]), 3.5, 0, 7); g.fill(); }
+      g.textAlign = 'left'; g.fillStyle = '#3a4757'; g.fillText(`max ${OS.fmt(Math.max(Math.abs(lim.y0), Math.abs(lim.y1)))} ${th ? 'm' : 'kN'} · now ${last ? OS.fmt(last[1]) : '-'}`, L0 + 6, T0 + 11);
+    };
     const draw = () => {
       const S = jobs.map(j => j.last || { state: 'running', progress: {}, elapsed: 0 });
       const tots = S.map(s => s.state === 'done' ? 1 : ((s.progress || {}).total || 0)), tot = tots.reduce((a, b) => a + b, 0) / tots.length, el = Math.max(...S.map(s => s.elapsed || 0));
       const state = S.some(s => s.state === 'running') ? 'running' : S.every(s => s.state === 'done') ? 'done' : S.some(s => s.state === 'cancelled') ? 'cancelled' : 'failed';
       hist.push([el, tot]); if (hist.length > 40) hist.shift();
       const [t0, f0] = hist[0], rate = (tot - f0) / Math.max(1e-6, el - t0), eta = rate > 0 && tot < 1 ? (1 - tot) / rate : null;
-      head.innerHTML = ''; head.append(h('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px' } },
-        h('b', {}, { running: `Running OpenSees… (${jobs.length} processes)`, done: 'Finished ✓', failed: 'Failed ✕', cancelled: 'Cancelled' }[state]),
-        h('span', { class: 'small muted' }, `${fmtT(el)} elapsed${eta != null ? ' · remaining ≈ ' + fmtT(eta) : ''}`)),
-        h('div', { class: 'small' }, `Total ${(tot * 100).toFixed(1)} %`), L.bar(tot, state === 'failed' ? '#c92a2a' : state === 'done' ? '#2b8a3e' : '#1663c7'));
-      bars.innerHTML = '';
-      jobs.forEach((j, i) => { const s = S[i], p = s.progress || {};
-        bars.append(h('div', { class: 'small', style: { marginTop: '7px' } }, `${j.label}: ${p.case || '—'}${p.n ? ` · langkah ${p.step}/${p.n}` : ''}${jobs.length === 1 ? ` · case ${Math.min((p.ci || 0) + 1, p.nc || 1)}/${p.nc || '?'}` : ''} ${s.state !== 'running' ? '· ' + s.state : ''}`),
-          L.bar(jobs.length === 1 ? (p.case_frac || 0) : tots[i], s.state === 'failed' ? '#c92a2a' : '#0c8599')); });
-      const lg = jobs[0].log.slice(-300).concat(jobs.slice(1).map(j => j.log.length ? `[${j.label}] ${j.log[j.log.length - 1]}` : '').filter(Boolean));
-      logBox.textContent = lg.join('\n'); logBox.scrollTop = 1e9;
+      const p0 = S[0].progress || {};
+      title.textContent = { running: `Running OpenSees — ${m.name || 'model'}${p0.case ? ' · ' + p0.case : ''}${p0.n ? ` (step ${p0.step}/${p0.n})` : ''}`, done: `Finished ✓ — ${m.name || 'model'}`, failed: 'Analysis failed ✕ (see the log)', cancelled: 'Cancelled' }[state];
+      pct.textContent = ` ${(tot * 100).toFixed(1)} %`; time.textContent = ` · ${fmtT(el)} elapsed${eta != null ? ' · ≈ ' + fmtT(eta) + ' left' : ''}`;
+      bar.style.width = (Math.max(0, Math.min(1, tot)) * 100).toFixed(1) + '%'; bar.style.background = state === 'failed' ? '#c92a2a' : state === 'done' ? '#2b8a3e' : '#1663c7';
+      if (st.open) {
+        bars.innerHTML = '';
+        jobs.forEach((j, i) => { const s = S[i], p = s.progress || {};
+          bars.append(h('div', { class: 'small', style: { marginTop: '4px' } }, `${j.label}: ${p.case || '—'}${p.n ? ` · step ${p.step}/${p.n}` : ''}${jobs.length === 1 ? ` · case ${Math.min((p.ci || 0) + 1, p.nc || 1)}/${p.nc || '?'}` : ''} ${s.state !== 'running' ? '· ' + s.state : ''}`),
+            L.bar(jobs.length === 1 ? (p.case_frac || 0) : tots[i], s.state === 'failed' ? '#c92a2a' : '#0c8599')); });
+        const lg = jobs[0].log.slice(-300).concat(jobs.slice(1).map(j => j.log.length ? `[${j.label}] ${j.log[j.log.length - 1]}` : '').filter(Boolean));
+        logBox.textContent = lg.join('\n'); logBox.scrollTop = 1e9;
+      }
+      drawLive();
       return state;
     };
     const merge = async () => {
@@ -65,21 +102,23 @@
       if (jobs.length > 1) base.log = jobs.flatMap(j => [`==== ${j.label} ====`].concat(j.log));
       return base;
     };
+    const close = () => { rb.classList.remove('show'); rb.innerHTML = ''; };
     const finish = async (state) => {
       foot.innerHTML = '';
       foot.append(btn('Open results folder', () => api('/api/open-folder', { path: jobs[0].last.dir }).catch(() => {})));
       if (state === 'done' || jobs.some(j => j.last.state === 'done')) {
         try { const r = await merge(); A().loadResults(r); A().setMode('post'); A().toast('Results loaded', 2500); } catch (e) { OS.say('Could not read results: ' + e.message); }
       }
-      foot.append(btn('Close', () => D.close(), 'pri'));
+      foot.append(btn('Close ✕', close));
     };
-    foot.append(btn('Cancel run', async () => { await Promise.all(jobs.map(j => api('/api/cancel?id=' + j.id, {}))); }), btn('Hide (keep running)', () => D.close()));
-    D.open('Analisis OpenSees — ' + (m.name || 'model'), h('div', {}, head, bars, logBox, h('div', { class: 'small muted' }, 'Folder kerja: ' + jobs[0].dir)), [foot], '780px');
+    foot.append(btn('Cancel run', async () => { await Promise.all(jobs.map(j => api('/api/cancel?id=' + j.id, {}))); }, 'dan'));
+    jobs.forEach(j => { j.ssince = 0; });
     const poll = async () => {
-      await Promise.all(jobs.map(async j => { if (j.last && j.last.state !== 'running') return; try { const s = await api(`/api/status?id=${j.id}&since=${j.since}`); j.log.push(...(s.log || [])); j.since = s.nlog; j.last = s; } catch (e) { /* retry */ } }));
+      await Promise.all(jobs.map(async j => { if (j.last && j.last.state !== 'running') return; try { const s = await api(`/api/status?id=${j.id}&since=${j.since}&ssince=${j.ssince}`); j.log.push(...(s.log || [])); j.since = s.nlog; j.last = s;
+        if (s.series) { s.series.forEach(p => { (st.live[p.c] = st.live[p.c] || []).push(p); st.cur = p.c; }); j.ssince = s.nseries; } } catch (e) { /* retry */ } }));
       const state = jobs.every(j => j.last) ? draw() : 'running';
       if (state === 'running') return setTimeout(poll, 450);
-      if (document.body.contains(head)) finish(state); else { try { const r = await merge(); A().loadResults(r); A().toast('Analysis finished — results loaded', 4000); } catch (e) { /* ignore */ } }
+      finish(state);
     };
     poll();
   };
@@ -93,7 +132,7 @@
       res.a.warnings.length ? h('div', { class: 'note' }, res.a.warnings.map(w => h('div', {}, '⚠ ' + w))) : '',
       OS.Dlg.form(o, [['tests', 'Test materials & sections with OpenSees (for the dialog overlays)', 'check']]),
       h('div', { class: 'small muted' }, `OpenSees: ${(L.info.opensees || {}).ok ? L.info.opensees.version : 'not found'} · CPU ${L.info.cpu || '?'} · working folder ${L.info.home}`)),
-      [btn('Choose cases…', () => OS.Dlg.runCases()), btn('Export .py saja', () => OS.Dlg.exportPy()), btn('Run', () => { OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests']); }, 'pri')], '640px');
+      [btn('Choose cases…', () => OS.Dlg.runCases()), btn('Export .py only', () => OS.Dlg.exportPy()), btn('Run', () => { OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests']); }, 'pri')], '640px');
   };
 
   // Run → local execution when available, otherwise the export dialog

@@ -18,7 +18,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = '1.2'
+APP_VERSION = '1.3'
 FROZEN = getattr(sys, 'frozen', False)
 HERE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 HOME = os.path.join(os.path.expanduser('~'), 'OpenSeesStudio')
@@ -51,6 +51,7 @@ class Job:
         cmd = [sys.executable, '--run-script', self.py] if FROZEN else [sys.executable, '-u', self.py]
         cmd += ['--out=' + self.out] + list(args or [])
         self.state, self.prog, self.log, self.t0, self.rc = 'running', {}, [], time.time(), None
+        self.series, self.sbase = [], 0
         env = dict(os.environ, PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
         flags = 0x08000000 if os.name == 'nt' else 0  # CREATE_NO_WINDOW
         self.p = subprocess.Popen(cmd, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
@@ -65,6 +66,14 @@ class Job:
                     self.prog = json.loads(line[4:])
                 except ValueError:
                     pass
+            elif line.startswith('@@S '):  # live chart samples
+                try:
+                    self.series.append(json.loads(line[4:]))
+                except ValueError:
+                    pass
+                if len(self.series) > 60000:
+                    del self.series[:20000]
+                    self.sbase += 20000
             else:
                 self.log.append(line)
                 if len(self.log) > 4000:
@@ -73,9 +82,11 @@ class Job:
         if self.state == 'running':
             self.state = 'done' if self.rc == 0 and os.path.exists(self.out) else 'failed'
 
-    def status(self, since=0):
+    def status(self, since=0, ssince=0):
+        i = max(0, ssince - self.sbase)
         return {'id': self.id, 'state': self.state, 'progress': self.prog, 'elapsed': round(time.time() - self.t0, 1),
-                'log': self.log[since:], 'nlog': len(self.log), 'rc': self.rc, 'dir': self.dir}
+                'log': self.log[since:], 'nlog': len(self.log), 'rc': self.rc, 'dir': self.dir,
+                'series': self.series[i:i + 5000], 'nseries': self.sbase + min(len(self.series), i + 5000)}
 
     def cancel(self):
         if self.p.poll() is None:
@@ -110,11 +121,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {'app': 'opensees-studio', 'version': APP_VERSION, 'opensees': opensees_info(), 'home': HOME, 'cpu': os.cpu_count()})
         if u.path == '/api/status':
             j = JOBS.get(q.get('id'))
-            return self.send(200, j.status(int(q.get('since', 0)))) if j else self.send(404, {'error': 'job tidak ada'})
+            return self.send(200, j.status(int(q.get('since', 0)), int(q.get('ssince', 0)))) if j else self.send(404, {'error': 'no such job'})
         if u.path == '/api/result':
             j = JOBS.get(q.get('id'))
             if not j or not os.path.exists(j.out):
-                return self.send(404, {'error': 'hasil belum ada'})
+                return self.send(404, {'error': 'no results yet'})
             with open(j.out, 'rb') as fh:
                 return self.send(200, fh.read(), 'application/json')
         if u.path == '/api/models':
@@ -124,7 +135,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/model':
             f = os.path.join(MODELS, os.path.basename(q.get('name', '')))
             if not os.path.exists(f):
-                return self.send(404, {'error': 'tidak ada'})
+                return self.send(404, {'error': 'not found'})
             with open(f, 'rb') as fh:
                 return self.send(200, fh.read(), 'application/json')
         self.send(404, {'error': 'not found'})
@@ -135,7 +146,7 @@ class H(BaseHTTPRequestHandler):
         try:
             b = self.body()
         except ValueError:
-            return self.send(400, {'error': 'JSON tidak valid'})
+            return self.send(400, {'error': 'invalid JSON'})
         if u.path == '/api/run':
             j = Job(b.get('name'), b.get('script', ''), b.get('args', []))
             JOBS[j.id] = j
@@ -192,7 +203,7 @@ def main():
     os.makedirs(RUNS, exist_ok=True)
     srv = ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('OSS_PORT', '0'))), H)
     url = 'http://127.0.0.1:%d/' % srv.server_address[1]
-    print('OpenSees Studio', APP_VERSION, '->', url, '| folder kerja:', HOME, flush=True)
+    print('OpenSees Studio', APP_VERSION, '->', url, '| working folder:', HOME, flush=True)
     if '--no-gui' in sys.argv:
         return srv.serve_forever()
     threading.Thread(target=srv.serve_forever, daemon=True).start()

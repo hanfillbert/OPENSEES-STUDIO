@@ -85,7 +85,7 @@
     parts.push(`<h1>Analysis Report — ${esc(Mdl.name || R.meta.name)}</h1><p class="m">Created ${new Date().toLocaleString('en-GB')} · OpenSees ${esc(R.meta.opensees)} · analysis time ${R.meta.runtime} s · W = ${OS.fmt(R.building.W)} kN · H = ${OS.fmt(R.building.H)} m</p>`);
     parts.push('<h2>1. Model</h2>' + tbl(['Story', 'Elevation (m)'], Mdl.stories.slice().sort((a, b) => b.elev - a.elev).map(s => [s.name, s.elev])));
     parts.push('<h3>Material</h3>' + tbl(['Name', 'Type', 'Model', "f'c / fy (MPa)", 'E (MPa)'], Mdl.materials.map(m => [m.name, m.type, m.model, m.fc || m.fy || '-', m.E || '-'])));
-    parts.push('<h3>Frame sections</h3>' + tbl(['Name', 'Shape', 'Material', 'Behavior', 'Dimensi (mm)'], Mdl.frameSections.map(s => [s.name, s.shape, s.mat, s.behavior, [s.b, s.h, s.D, s.d, s.bf].filter(Boolean).join(' × ')])));
+    parts.push('<h3>Frame sections</h3>' + tbl(['Name', 'Shape', 'Material', 'Behavior', 'Dimensions (mm)'], Mdl.frameSections.map(s => [s.name, s.shape, s.mat, s.behavior, [s.b, s.h, s.D, s.d, s.bf].filter(Boolean).join(' × ')])));
     parts.push('<h3>Load case</h3>' + tbl(['Name', 'Type', 'Status', 'Message', 'Time (s)'], Object.entries(R.cases).map(([k, c]) => [k, c.caseType, c.ok === false ? 'FAILED' : 'OK', c.msg || '', c.time || ''])));
     const mc = Object.entries(R.cases).find(([, c]) => c.modes); if (mc) parts.push('<h2>2. Modal</h2>' + tbl(['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'], mc[1].modes.slice(0, 12).map(m => [m.mode, m.T, m.Ux, m.Uy, m.SumUx, m.SumUy])));
     const sc = Object.entries(R.cases).filter(([, c]) => c.stories && c.stories.length > 1);
@@ -96,10 +96,10 @@
     // charts currently in the dock and the 3D view
     const imgs = [...document.querySelectorAll('#dock canvas')].map(cv => { try { return cv.toDataURL('image/png'); } catch (e) { return null; } }).filter(Boolean);
     const vcv = A().viewer && A().viewer.cv; let vimg = null; try { vimg = vcv && vcv.toDataURL('image/png'); } catch (e) { /* tainted */ }
-    parts.push('<h2>6. Gambar</h2>' + (vimg ? `<img src="${vimg}" style="max-width:100%">` : '') + imgs.map(s => `<img src="${s}" style="width:48%;margin:1%">`).join(''));
+    parts.push('<h2>6. Figures</h2>' + (vimg ? `<img src="${vimg}" style="max-width:100%">` : '') + imgs.map(s => `<img src="${s}" style="width:48%;margin:1%">`).join(''));
     parts.push('<p class="m">Note: results computed by OpenSees; default parameters (ASCE 41 criteria, Haselton equations, etc.) must be checked against the applicable standards before design or assessment use.</p>');
-    const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan ${esc(Mdl.name || '')}</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#1d2530}h1{font-size:22px}h2{font-size:17px;border-bottom:2px solid #1663c7;padding-bottom:3px;margin-top:26px}h3{font-size:14px}table{border-collapse:collapse;font-size:11.5px;margin:6px 0}td,th{border:1px solid #c9d0da;padding:3px 7px;text-align:right}th{background:#eef2f7}td:first-child{text-align:left}.m{color:#5d6b7c;font-size:12px}@media print{h2{page-break-after:avoid}img{page-break-inside:avoid}}</style></head><body>${parts.join('\n')}</body></html>`;
-    A().download((Mdl.name || 'laporan').replace(/\W+/g, '_') + '_laporan.html', html, 'text/html');
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Report ${esc(Mdl.name || '')}</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#1d2530}h1{font-size:22px}h2{font-size:17px;border-bottom:2px solid #1663c7;padding-bottom:3px;margin-top:26px}h3{font-size:14px}table{border-collapse:collapse;font-size:11.5px;margin:6px 0}td,th{border:1px solid #c9d0da;padding:3px 7px;text-align:right}th{background:#eef2f7}td:first-child{text-align:left}.m{color:#5d6b7c;font-size:12px}@media print{h2{page-break-after:avoid}img{page-break-inside:avoid}}</style></head><body>${parts.join('\n')}</body></html>`;
+    A().download((Mdl.name || 'report').replace(/\W+/g, '_') + '_report.html', html, 'text/html');
     A().toast('Report downloaded — open it and Print › Save as PDF', 4000);
   };
 

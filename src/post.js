@@ -208,7 +208,7 @@
           if (sel) this.seg(ctx, p.s, 0, 1, 'rgba(255,0,170,0.8)', 1.5);
         } else { ctx.strokeStyle = '#c99a00'; ctx.lineWidth = 2; vw.zigzag(ctx, p.s[0], p.s[1]); }
       }
-      this.prims = prims;
+      if (vw === A().viewer) this.prims = prims;
       if (st.mode === 'diagram') this.drawDiagrams(ctx, vw);
       if (st.mode === 'reac') this.drawReactions(ctx, vw);
       if (st.mode !== 'mode' && st.vectors) this.drawVectors(ctx, vw, d, XY);
@@ -218,6 +218,7 @@
       if (st.mode !== 'mode' && this.inf.length) this.drawInfill(ctx, vw, d, XY); else this.infCount = null;
       if (this.mv.length) this.drawMvlem(ctx, vw, d, XY, contour && q && (q.id === 'CrR' || q.id === 'YR') ? q.id : null);
       if (contour && F && st.minmax) this.drawMinMax(ctx, vw, F);
+      if (vw !== A().viewer) return; // auxiliary views: model only (legend, title and monitor in the main view)
       if (contour && F) this.drawLegend(ctx, vw, F, lo, hi, d);
       else { this.drawTitle(ctx, vw, d); if (this.hgCount || this.infCount) this.drawHingeLegend(ctx, 14, 64, light); }
       if (st.monitor && r.mon) this.drawMonitor(ctx, vw, r);
@@ -369,7 +370,7 @@
       const di = { X: 0, Y: 1, Z: 2 }[r.dir || 'X'] ?? 0;
       let series = Object.entries(m.series || {}).map(([nm, u]) => ({ nm, x: u, y: m.V.map(v => Math.abs(v[di])) }));
       if (!series.length) series = [{ nm: m.xname, x: m.x, y: m.V.map(v => Math.abs(v[di])) }];
-      if (r.caseType === 'TimeHistory') series = [{ nm: 'atap', x: m.x, y: (r.hist ? null : null) || m.V.map(v => v[di]) }];
+      if (r.caseType === 'TimeHistory') series = [{ nm: 'roof', x: m.x, y: (r.hist ? null : null) || m.V.map(v => v[di]) }];
       ctx.fillStyle = light ? 'rgba(255,255,255,0.95)' : 'rgba(15,23,34,0.92)'; ctx.strokeStyle = light ? '#555' : '#567'; ctx.lineWidth = 1; ctx.fillRect(x0, y0, W, H); ctx.strokeRect(x0, y0, W, H);
       const all = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]])); let ax = Math.min(...all.map(p => p[0])), bx = Math.max(...all.map(p => p[0])), ay = Math.min(0, ...all.map(p => p[1])), by = Math.max(...all.map(p => p[1])); if (bx - ax < 1e-12) bx = ax + 1; if (by - ay < 1e-12) by = ay + 1;
       const X = v => x0 + 34 + (v - ax) / (bx - ax) * (W - 44), Y = v => y0 + H - 22 - (v - ay) / (by - ay) * (H - 40);
@@ -411,7 +412,7 @@
       for (let k = (this.prims || []).length - 1; k >= 0; k--) { const p = this.prims[k]; if (p.t === 'shell' && inPoly([x, y], p.s)) return { t: 'rshell', o: p.o }; }
       return null;
     },
-    onPick(p) { this.picked = p && p.o ? Object.assign({ kindPick: p.t }, p.o) : null; A().refreshProps(); A().viewer.dirty = true; },
+    onPick(p) { this.picked = p && p.o ? Object.assign({ kindPick: p.t }, p.o) : null; A().refreshProps(); A().dirtyAll(); },
     hover(hv, cx, cy) {
       const tip = $('#tip'); if (!hv) { tip.style.display = 'none'; return; }
       const d = this.data(), o = hv.o; let t = '';
@@ -421,30 +422,54 @@
     },
     enter() {
       const v = A().viewer; v.overlay = { replace: true, noGrid: true, bg: this.st.bg === 'light' ? '#ffffff' : '#0f1722', draw: (ctx, vw) => this.draw(ctx, vw), pick: (x, y) => this.pick(x, y), animating: false };
-      const dk = $('#dock'); dk.classList.add('show'); if (!dk.style.maxHeight) dk.style.maxHeight = '30vh'; this.renderDock(); this.stepBar(); this.refresh(); $('#legend').style.display = 'none'; $('#vptitle').style.display = 'none';
+      const dk = $('#dock'); dk.classList.add('show'); $('#left').append(dk); $('#main').classList.add('post'); this.layoutBar(); this.renderDock(); this.stepBar(); this.refresh(); $('#legend').style.display = 'none'; $('#vptitle').style.display = 'none';
       setTimeout(() => { v.resize(); v.fit(); }, 120);
     },
-    exit() { const v = A().viewer; v.overlay = null; $('#vptitle').style.display = ''; this.st.play = false; $('#dock').classList.remove('show'); $('#legend').style.display = 'none'; const sb = $('#stepbar'); sb && sb.remove(); v.dirty = true; },
+    exit() { this.setLayout(1); const lb = $('#vlayout'); lb && lb.remove(); $('#main').classList.remove('post'); $('#center').append($('#dock')); const v = A().viewer; v.overlay = null; $('#vptitle').style.display = ''; this.st.play = false; $('#dock').classList.remove('show'); $('#legend').style.display = 'none'; const sb = $('#stepbar'); sb && sb.remove(); v.dirty = true; },
+    // ---------- several views of the model side by side (post-processing) ----------
+    views: [],
+    layoutBar() {
+      let lb = $('#vlayout'); if (lb) lb.remove();
+      lb = h('div', { id: 'vlayout' }, h('span', {}, 'Views'), ...[[1, '1'], [2, '2'], [4, '4']].map(([n, t]) => h('button', { class: (this.nViews || 1) === n ? 'on' : '', onclick: () => { this.setLayout(n); this.layoutBar(); } }, t)));
+      $('#vpwrap').append(lb);
+    },
+    setLayout(n) {
+      const wrap = $('#vpwrap'); this.views.forEach(v => { v.dead = true; v.cv.parentElement.remove(); }); this.views = []; this.nViews = n;
+      wrap.classList.remove('v2', 'v4'); if (n > 1) wrap.classList.add('v' + n);
+      const P = { top: [0, -Math.PI / 2 + 1e-4, 'Top (XY)'], front: [0, 0, 'Front (XZ)'], side: [Math.PI / 2, 0, 'Side (YZ)'] };
+      let after = $('#vcell0');
+      (n === 2 ? ['front'] : n === 4 ? ['top', 'front', 'side'] : []).forEach(k => {
+        const cv = h('canvas', { class: 'vpx' }), cell = h('div', { class: 'vcell' }, cv, h('div', { class: 'vlab' }, P[k][2])); after.after(cell); after = cell;
+        const v = new OS.Viewer(cv, A()); v.cam.yaw = P[k][0]; v.cam.pitch = P[k][1];
+        const ov = A().viewer.overlay; if (ov) v.overlay = Object.assign(Object.create(ov), { pick: () => null });
+        this.views.push(v); setTimeout(() => { v.resize(); v.fit(); v.dirty = true; }, 30);
+      });
+      setTimeout(() => { A().viewer.resize(); A().viewer.fit(); A().dirtyAll(); }, 40);
+    },
+    // red marker on the step-based charts (pushover curve, time histories) at the step shown in the viewport
+    redrawStepCharts() {
+      if (this._rsc) return; this._rsc = setTimeout(() => { this._rsc = null; if (this.dockTab !== 'charts') return; (this.charts || []).forEach(c => { if (c._cv && document.body.contains(c._cv)) this.drawChart(c); }); }, 60);
+    },
     refresh() { const v = A().viewer; if (v.overlay) { v.overlay.animating = this.st.anim && this.st.mode === 'mode'; v.overlay.bg = this.st.bg === 'light' ? '#ffffff' : '#0f1722'; } v.dirty = true; A().refreshProps(); this.syncStepBar(); },
     // ATENA-like load step bar at the bottom of the viewport
     stepBar() {
       let sb = $('#stepbar'); if (sb) sb.remove(); const r = this.cur(); const n = this.stepsOf(r); if (!n) return;
       const st = this.st;
-      const sl = h('input', { type: 'range', min: 0, max: n, step: 1, value: st.step < 0 ? n : st.step, style: { flex: '1' }, oninput: e => { const k = +e.target.value; st.step = k >= n ? -1 : k; st.tw = 0; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); } });
+      const sl = h('input', { type: 'range', min: 0, max: n, step: 1, value: st.step < 0 ? n : st.step, style: { flex: '1' }, oninput: e => { const k = +e.target.value; st.step = k >= n ? -1 : k; st.tw = 0; this.cache = {}; A().dirtyAll(); this.syncStepBar(); } });
       const lab = h('span', { id: 'steplab', style: { minWidth: '210px', fontSize: '12px' } });
-      const go = (k) => { st.step = k >= n || k < 0 ? -1 : k; st.tw = 0; sl.value = st.step < 0 ? n : st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); };
+      const go = (k) => { st.step = k >= n || k < 0 ? -1 : k; st.tw = 0; sl.value = st.step < 0 ? n : st.step; this.cache = {}; A().dirtyAll(); this.syncStepBar(); };
       const play = h('button', { class: 'btn', onclick: () => { st.play = !st.play; play.textContent = st.play ? '❚❚' : '▶'; if (st.play) { // smooth: interpolated frames at the display rate, total duration = st.playSec (s)
           if (st.step < 0) go(0); const p0 = st.step, t0 = performance.now(), dur = 1000 * (st.playSec || 8);
-          const tick = (now) => { if (!st.play) { st.tw = 0; this.cache = {}; A().viewer.dirty = true; return; }
+          const tick = (now) => { if (!st.play) { st.tw = 0; this.cache = {}; A().dirtyAll(); return; }
             const p = p0 + (now - t0) / dur * (n - 1);
             if (p >= n - 1) { st.play = false; play.textContent = '▶'; go(-1); return; }
-            st.step = Math.floor(p); st.tw = p - st.step; sl.value = st.step; this.cache = {}; A().viewer.dirty = true; this.syncStepBar(); requestAnimationFrame(tick); };
+            st.step = Math.floor(p); st.tw = p - st.step; sl.value = st.step; this.cache = {}; A().dirtyAll(); this.syncStepBar(); requestAnimationFrame(tick); };
           requestAnimationFrame(tick); } } }, '▶');
       sb = h('div', { id: 'stepbar', style: { position: 'absolute', left: '10px', right: '10px', bottom: '8px', display: 'flex', gap: '6px', alignItems: 'center', background: 'rgba(255,255,255,0.94)', border: '1px solid #9aa7b8', borderRadius: '6px', padding: '4px 8px', zIndex: 5 } },
         h('b', { style: { fontSize: '12px' } }, 'Step'), h('button', { class: 'btn', onclick: () => go(0) }, '⏮'), h('button', { class: 'btn', onclick: () => go(Math.max(0, (st.step < 0 ? n : st.step) - 1)) }, '◀'), play, h('select', { title: 'Playback duration (smooth, interpolated)', style: { fontSize: '11px' }, onchange: e => { st.playSec = +e.target.value; } }, ...[4, 8, 15, 30].map(v => h('option', { value: v, selected: (st.playSec || 8) === v }, v + ' s'))), h('button', { class: 'btn', onclick: () => go((st.step < 0 ? n : st.step) + 1) }, '▶▏'), sl, lab);
       $('#vpwrap').append(sb); this.syncStepBar();
     },
-    syncStepBar() { const lab = $('#steplab'); if (!lab) return; const r = this.cur(), n = this.stepsOf(r), st = this.st; if (st.step < 0) lab.textContent = `Final (${n} stored steps)`; else { const sn = r.snaps[st.step]; lab.textContent = `${st.step + 1}/${n} · step ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`; } },
+    syncStepBar() { this.redrawStepCharts(); const lab = $('#steplab'); if (!lab) return; const r = this.cur(), n = this.stepsOf(r), st = this.st; if (st.step < 0) lab.textContent = `Final (${n} stored steps)`; else { const sn = r.snaps[st.step]; lab.textContent = `${st.step + 1}/${n} · step ${sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(sn.x)}`; } },
     // ---------- side panel (ATENA-like result tree) ----------
     panel(Pn) {
       Pn.innerHTML = ''; const R = this.R; if (!R) { Pn.append(h('div', { class: 'muted' }, 'No results yet.')); return; }
@@ -464,7 +489,7 @@
         return;
       }
       if (r.curve && r.protocol !== 'cyclic') Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => OS.Dlg.performancePoint() }, 'Performance point (ASCE 41)…')));
-      const modes = []; if (r.modes) modes.push(['mode', 'Mode shape']); if (r.disp || r.snaps) modes.push(['contour', 'Scalar contour'], ['diagram', 'Frame force diagrams'], ['reac', 'Support reactions']);
+      const modes = []; if (r.modes) modes.push(['mode', 'Mode shape']); if (r.disp || r.snaps) modes.push(['deformed', 'Deformed shape + plastic hinges (no contour)'], ['contour', 'Scalar contour'], ['diagram', 'Frame force diagrams'], ['reac', 'Support reactions']);
       if (!modes.find(m => m[0] === st.mode)) st.mode = modes[0] ? modes[0][0] : 'contour';
       Pn.append(A().row('Display', A().sel_(modes.map(m => m[1]), (modes.find(m => m[0] === st.mode) || [0, ''])[1], v => { st.mode = modes.find(m => m[1] === v)[0]; st.auto = true; re(); })));
       if (st.mode === 'mode') { const ms = h('select', { onchange: e => { st.modeNo = +e.target.value; st.auto = true; re(); } }); r.modes.forEach(m => ms.append(h('option', { value: m.mode }, `Mode ${m.mode} — T=${m.T.toFixed(3)} s`))); ms.value = st.modeNo; Pn.append(A().row('Mode', ms), A().row('Animate', h('input', { type: 'checkbox', checked: st.anim, onchange: e => { st.anim = e.target.checked; re(); } }))); }
@@ -474,21 +499,21 @@
         Pn.append(A().row('Scalar', qs));
       }
       if (st.mode === 'diagram' || st.mode === 'reac') Pn.append(A().row('Component', A().sel_(COMP, st.comp, v => { st.comp = v; re(); })));
-      if (st.mode === 'diagram') Pn.append(A().row('Diagram scale', h('input', { type: 'range', min: 0.2, max: 4, step: 0.1, value: st.diagScale, oninput: e => { st.diagScale = +e.target.value; A().viewer.dirty = true; } })));
+      if (st.mode === 'diagram') Pn.append(A().row('Diagram scale', h('input', { type: 'range', min: 0.2, max: 4, step: 0.1, value: st.diagScale, oninput: e => { st.diagScale = +e.target.value; A().dirtyAll(); } })));
       if (r.type === 'env' && r.disp && r.disp.min) { const sides = [['max', 'Max'], ['min', 'Min']]; if (r.forcesEnv) sides.push(['env', 'NLTHA envelope']); Pn.append(A().row('Value', A().sel_(sides.map(s => s[1]), (sides.find(s => s[0] === st.side) || sides[0])[1], v => { st.side = sides.find(s => s[1] === v)[0]; st.step = -1; st.auto = true; re(); }))); }
       sec('Model display');
       const ck = (lbl, key, fn) => h('label', { style: { display: 'inline-flex', gap: '4px', marginRight: '10px', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: !!st[key], onchange: e => { st[key] = e.target.checked; (fn || re)(); } }), lbl);
       Pn.append(h('div', {}, ck('Deformed', 'deformed', () => { st.auto = true; re(); }), ck('Mesh', 'mesh'), ck('Cracks', 'cracks'), ck('Yield/crush', 'yieldMk'), ck('Plastic hinges', 'hinges'), ck('Hinges at A (elastic)', 'hingeAll'), ck('Hinges: max over history', 'hingeEnv', re), ck('Principal vectors', 'vectors'), ck('Min/Max', 'minmax'), ck('Monitor', 'monitor')));
-      this.scaleInput = h('input', { type: 'number', step: 'any', value: +(+st.scale).toPrecision(3), onchange: e => { st.scale = parseFloat(e.target.value) || 1; A().viewer.dirty = true; } });
-      Pn.append(A().row('Deformation scale', h('div', { style: { display: 'flex', gap: '4px' } }, this.scaleInput, h('button', { class: 'btn', onclick: () => { st.auto = true; A().viewer.dirty = true; } }, 'Auto'))));
-      if (st.cracks) Pn.append(A().row('Min. crack (mm)', h('input', { type: 'number', step: 0.01, value: st.crackMin, onchange: e => { st.crackMin = parseFloat(e.target.value) || 0; A().viewer.dirty = true; } })));
+      this.scaleInput = h('input', { type: 'number', step: 'any', value: +(+st.scale).toPrecision(3), onchange: e => { st.scale = parseFloat(e.target.value) || 1; A().dirtyAll(); } });
+      Pn.append(A().row('Deformation scale', h('div', { style: { display: 'flex', gap: '4px' } }, this.scaleInput, h('button', { class: 'btn', onclick: () => { st.auto = true; A().dirtyAll(); } }, 'Auto'))));
+      if (st.cracks) Pn.append(A().row('Min. crack (mm)', h('input', { type: 'number', step: 0.01, value: st.crackMin, onchange: e => { st.crackMin = parseFloat(e.target.value) || 0; A().dirtyAll(); } })));
       if (st.mode === 'contour') {
         sec('Color scale');
-        Pn.append(A().row('Number of bands', h('input', { type: 'number', min: 0, max: 40, value: st.bands, onchange: e => { st.bands = Math.max(0, Math.min(40, parseInt(e.target.value) || 0)); A().viewer.dirty = true; } })),
-          A().row('Palette', A().sel_(['atena', 'diverging', 'grey'], st.pal, v => { st.pal = v; A().viewer.dirty = true; })),
+        Pn.append(A().row('Number of bands', h('input', { type: 'number', min: 0, max: 40, value: st.bands, onchange: e => { st.bands = Math.max(0, Math.min(40, parseInt(e.target.value) || 0)); A().dirtyAll(); } })),
+          A().row('Palette', A().sel_(['atena', 'diverging', 'grey'], st.pal, v => { st.pal = v; A().dirtyAll(); })),
           A().row('Nodal smoothing', h('input', { type: 'checkbox', checked: st.smooth, onchange: e => { st.smooth = e.target.checked; re(); } })),
           A().row('Range', A().sel_(['auto', 'manual'], st.rangeMode, v => { st.rangeMode = v; if (v === 'manual' && this.F) { st.vmin = +this.F.min.toPrecision(3); st.vmax = +this.F.max.toPrecision(3); } re(); })));
-        if (st.rangeMode === 'manual') Pn.append(A().row('Min / Max', h('div', { style: { display: 'flex', gap: '4px' } }, h('input', { type: 'number', step: 'any', value: st.vmin, onchange: e => { st.vmin = parseFloat(e.target.value); A().viewer.dirty = true; } }), h('input', { type: 'number', step: 'any', value: st.vmax, onchange: e => { st.vmax = parseFloat(e.target.value); A().viewer.dirty = true; } }))));
+        if (st.rangeMode === 'manual') Pn.append(A().row('Min / Max', h('div', { style: { display: 'flex', gap: '4px' } }, h('input', { type: 'number', step: 'any', value: st.vmin, onchange: e => { st.vmin = parseFloat(e.target.value); A().dirtyAll(); } }), h('input', { type: 'number', step: 'any', value: st.vmax, onchange: e => { st.vmax = parseFloat(e.target.value); A().dirtyAll(); } }))));
       }
       sec('Visibility');
       Pn.append(h('div', {}, ...['Column', 'Beam', 'Brace', 'Slab', 'Wall'].map(k => h('label', { style: { display: 'inline-flex', gap: '4px', marginRight: '8px', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: st.vis[k] !== false, onchange: e => { st.vis[k] = e.target.checked; re(); } }), { Column: 'Columns', Beam: 'Beams', Brace: 'Braces', Slab: 'Slabs', Wall: 'Walls' }[k]))));
@@ -508,7 +533,7 @@
     pickedInfo() {
       const o = this.picked, d = this.data(), st = this.st, box = h('div');
       if (o.kindPick === 'rframe') {
-        box.append(h('h4', {}, `Element e${o.tag} · ${o.kind} · ${o.sec}`), h('div', { class: 'small muted' }, `Panjang ${o.L} m`));
+        box.append(h('h4', {}, `Element e${o.tag} · ${o.kind} · ${o.sec}`), h('div', { class: 'small muted' }, `Length ${o.L} m`));
         const F = d.forces && d.forces[o.tag];
         if (F) { const n = this.nst, tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'x/L'), ...COMP.map(c => h('th', {}, c)))); for (let k = 0; k < n; k++) tb.append(h('tr', {}, h('td', {}, (k / (n - 1)).toFixed(2)), ...COMP.map((c, ci) => h('td', {}, OS.fmt(F[ci * n + k]))))); box.append(h('div', { style: { overflowX: 'auto', fontSize: '11px' } }, tb)); }
         const hi = this.hgOf.get(o.tag);
@@ -533,7 +558,7 @@
       const tab = (k, t) => h('button', { class: 'tb' + (this.dockTab === k ? ' on' : ''), onclick: () => { this.dockTab = k; this.renderDock(); } }, t);
       d.append(h('div', { class: 'docktabs' }, tab('charts', `Charts (${this.charts.length})`), tab('tables', 'Tables'), h('span', { class: 'sp' }),
         h('button', { class: 'btn', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'tb', title: 'Shrink/enlarge panel', onclick: () => { d.style.maxHeight = d.style.maxHeight === '30vh' ? '55vh' : d.style.maxHeight === '55vh' ? '7vh' : '30vh'; A().viewer.resize(); } }, '⇕')));
-      if (this.dockTab === 'charts') { const g = h('div', { class: 'cards' }); this.charts.forEach(c => g.append(this.card(c))); if (!this.charts.length) g.append(h('div', { class: 'muted' }, 'Belum ada grafik. Klik "+ Add Chart".')); d.append(g); setTimeout(() => this.charts.forEach(c => this.drawChart(c)), 30); }
+      if (this.dockTab === 'charts') { const g = h('div', { class: 'cards' }); this.charts.forEach(c => g.append(this.card(c))); if (!this.charts.length) g.append(h('div', { class: 'muted' }, 'No charts yet. Click "+ Add Chart".')); d.append(g); setTimeout(() => this.charts.forEach(c => this.drawChart(c)), 30); }
       else d.append(this.tables());
       setTimeout(() => A().viewer.resize(), 40);
     },
@@ -551,7 +576,7 @@
         if (ts) out.push(['roofUx', 'Roof displacement Ux (m)', () => ts.ux], ['roofUy', 'Roof displacement Uy (m)', () => ts.uy], ['roofRx', 'Roof drift Ux/H', () => ts.ux.map(v => v / H)], ['roofRy', 'Roof drift Uy/H', () => ts.uy.map(v => v / H)]);
         Object.entries(m.stories || {}).forEach(([nm, sv]) => { if (!sv.vx.some(v => v)) { if (!sv.ux.some(v => v)) return; } [['ux', 'Ux (m)'], ['uy', 'Uy (m)'], ['dx', 'drift X'], ['dy', 'drift Y'], ['vx', 'story shear X (kN)'], ['vy', 'story shear Y (kN)']].forEach(([k, l]) => out.push([`st:${nm}:${k}`, `${nm} — ${l}`, () => sv[k]])); });
         Object.entries(m.series || {}).forEach(([nm, u]) => out.push(['mon:' + nm, `Monitor ${nm} (${(m.dof || {})[nm] || ''}) (m)`, () => u]));
-        { const ge = OS.PostX.globalEnergy(r); if (ge) out.push(['Eglob', 'Energi kumulatif ∫V·du (kNm)', () => ge]); }
+        { const ge = OS.PostX.globalEnergy(r); if (ge) out.push(['Eglob', 'Cumulative energy ∫V·du (kNm)', () => ge]); }
         if (m.hinge) Object.keys(m.hinge).filter(k => k !== 'A').forEach(k => out.push(['h:' + k, `Hinges at state ${k}`, () => m.hinge[k]]));
         if (r.hist && r.caseType === 'TimeHistory') out.push(['ag', 'Ground acceleration (g)', () => m.x.map(t => lerp(r.hist.time, r.hist.ag, t))]);
       }
@@ -630,14 +655,14 @@
       if (c.type === 'monx' && r.mon) { const m = r.mon; return { title: `Monitor vs ${m.xname} — ${c.key}`, xl: m.xname, yl: 'displacement (m)', series: Object.entries(m.series || {}).map(([nm, u]) => ({ name: nm, x: m.x, y: u })) }; }
       if (c.type === 'pushover' && r.curve) return { title: `Pushover curve — ${c.key}`, xl: 'Roof displacement (m)', yl: 'Base shear (kN)', series: [{ name: c.key, x: r.curve.disp, y: r.curve.shear }] };
       if (c.type === 'th' && r.hist) { const lab = { roof: 'Roof displacement (m)', base: 'Base shear (kN)', ag: 'Ground acceleration (g)' }; if (c.y.startsWith('story:')) { const s = c.y.slice(6); return { title: `${s} — ${c.key}`, xl: 'time (s)', yl: 'displacement (m)', series: [{ name: s, x: r.hist.time, y: r.storyHist[s] }] }; } return { title: `${lab[c.y]} — ${c.key}`, xl: 'time (s)', yl: lab[c.y], series: [{ name: c.y, x: r.hist.time, y: r.hist[c.y] }] }; }
-      if (c.type === 'hyst' && r.hist) return { title: `Histeresis global — ${c.key}`, xl: 'Roof displacement (m)', yl: 'Base shear (kN)', series: [{ name: c.key, x: r.hist.roof, y: r.hist.base }] };
+      if (c.type === 'hyst' && r.hist) return { title: `Global hysteresis — ${c.key}`, xl: 'Roof displacement (m)', yl: 'Base shear (kN)', series: [{ name: c.key, x: r.hist.roof, y: r.hist.base }] };
       if (c.type === 'story') {
         const rows = (r.stories || []); if (!rows.length) return null; const z = rows.map(s => s.z);
         if (c.q === 'driftEnv' && r.driftEnv) return { title: `Max story drift — ${c.key}`, xl: 'drift ratio', yl: 'elevation (m)', series: [{ name: 'drift ' + (r.dir || ''), x: rows.map(s => r.driftEnv[s.name] || 0), y: z }], step: true };
         if (c.q === 'drift') return { title: `Story drift — ${c.key}`, xl: 'drift ratio', yl: 'elevation (m)', series: [{ name: 'Drift X', x: rows.map(s => Math.abs(s.driftX)), y: z }, { name: 'Drift Y', x: rows.map(s => Math.abs(s.driftY)), y: z }], step: true };
         return { title: `Story displacement — ${c.key}`, xl: 'displacement (m)', yl: 'elevation (m)', series: [{ name: 'Ux', x: rows.map(s => s.ux), y: z }, { name: 'Uy', x: rows.map(s => s.uy), y: z }] };
       }
-      if (c.type === 'modal' && r.modes) return { title: `Partisipasi massa kumulatif — ${c.key}`, xl: 'Mode', yl: 'Σ mass ratio', series: [{ name: 'ΣUx', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUx) }, { name: 'ΣUy', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUy) }], bars: r.modes.map(m => m.T) };
+      if (c.type === 'modal' && r.modes) return { title: `Cumulative mass participation — ${c.key}`, xl: 'Mode', yl: 'Σ mass ratio', series: [{ name: 'ΣUx', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUx) }, { name: 'ΣUy', x: r.modes.map(m => m.mode), y: r.modes.map(m => m.SumUy) }], bars: r.modes.map(m => m.T) };
       if (c.type === 'diagram') { const F = (r.forces && (r.forces[c.side] || r.forces.max) || {})[c.tag]; if (!F) return null; const f = this.fr.find(x => x.tag === c.tag); const xs = Array.from({ length: this.nst }, (_, k) => +(k * f.L / (this.nst - 1)).toFixed(3)); return { title: `${c.comp} element e${c.tag} (${f.sec}) — ${c.key}`, xl: 'x (m)', yl: COMP_LBL[c.comp], series: [{ name: c.comp, x: xs, y: this.compVals(F, c.comp) }] }; }
       if (c.type === 'xy' && r.hist) { const get = (k) => k === 'time' ? r.hist.time : k.startsWith('story:') ? r.storyHist[k.slice(6)] : r.hist[k]; return { title: `${c.yk} vs ${c.xk} — ${c.key}`, xl: c.xk, yl: c.yk, series: [{ name: c.yk, x: get(c.xk), y: get(c.yk) }] }; }
       if (c.type === 'compare') { const ser = c.keys.map(k => { const rr = R.cases[k]; return rr && rr.curve ? { name: k, x: rr.curve.disp, y: rr.curve.shear } : rr && rr.hist ? { name: k, x: rr.hist.time, y: rr.hist.roof } : null; }).filter(Boolean); return { title: 'Comparison', xl: 'x', yl: 'y', series: ser }; }
@@ -681,6 +706,16 @@
       });
       (d.marks || []).forEach((mk, k) => { const px = X(mk.x), py = Y(mk.y); x.fillStyle = OS.Hinge.color[mk.lv] || '#000'; x.strokeStyle = '#111'; x.lineWidth = 1; x.beginPath(); x.arc(px, py, 5.5, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#111'; x.textAlign = 'left'; x.font = 'bold 10px Segoe UI, sans-serif'; x.fillText(mk.lv, px + 7, py - 6 - (k % 2) * 10); });
       (d.refs || []).forEach(rf => { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.setLineDash([6, 4]); x.lineWidth = 1.2; x.beginPath(); if (rf.axis === 'x') { x.moveTo(X(+rf.v), T); x.lineTo(X(+rf.v), H - B); } else { x.moveTo(L, Y(+rf.v)); x.lineTo(W - Rr, Y(+rf.v)); } x.stroke(); x.setLineDash([]); x.textAlign = 'left'; if (rf.label) x.fillText(rf.label, rf.axis === 'x' ? X(+rf.v) + 4 : L + 6, rf.axis === 'x' ? T + 10 : Y(+rf.v) - 4); });
+      { // current step (step bar / playback): dashed line + dot on every step-indexed series of this case
+        const st = this.st, rr = this.R && (this.R.cases[c.key] || (this.R.combos || {})[c.key]);
+        if (st.step >= 0 && rr && rr.snaps && rr.snaps[st.step] && ['mon', 'monx', 'pushover', 'th', 'hyst', 'xy'].includes(c.type) && c.key === st.key) {
+          const s0 = rr.snaps[st.step], s1 = rr.snaps[st.step + 1], kf = s0.step + (st.tw && s1 ? (s1.step - s0.step) * st.tw : 0);
+          d.series.forEach((sr, si) => { const n = sr.x.length; if (n < 3) return; const k = Math.min(n - 1, Math.floor(kf)), t = Math.min(1, kf - k), k2 = Math.min(n - 1, k + 1);
+            const xv = sr.x[k] + (sr.x[k2] - sr.x[k]) * t, yv = sr.y[k] + (sr.y[k2] - sr.y[k]) * t; if (!isFinite(xv) || !isFinite(yv)) return;
+            x.strokeStyle = '#c92a2a'; x.setLineDash([4, 3]); x.lineWidth = 1; if (!si) { x.beginPath(); x.moveTo(X(xv), T); x.lineTo(X(xv), H - B); x.stroke(); } x.setLineDash([]);
+            x.fillStyle = '#c92a2a'; x.beginPath(); x.arc(X(xv), Y(yv), 4.5, 0, 7); x.fill(); });
+        }
+      }
       if (hit) { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.beginPath(); x.arc(X(hit.x), Y(hit.y), 4, 0, 7); x.fill(); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(X(hit.x), T); x.lineTo(X(hit.x), H - B); x.stroke(); x.setLineDash([]); }
     },
     nearest(c, px, py) {
@@ -711,7 +746,7 @@
         if (c.kind === 'profile') {
           const QL = { ux: 'Displacement X', uy: 'Displacement Y', dx: 'Drift X', dy: 'Drift Y', vx: 'Story shear X', vy: 'Story shear Y' };
           left.append(h('h4', {}, 'Quantity'), h('div', {}, ...Object.entries(QL).map(([k, l]) => h('label', { style: { display: 'inline-block', width: '48%', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: (c.q || []).includes(k), onchange: e => { c.q = (c.q || []).filter(x => x !== k); if (e.target.checked) c.q.push(k); preview(); } }), ' ' + l))));
-          left.append(D.form(c, [['pmode', 'Value', 'select', ['final', 'env']], ['amp', 'Amplifikasi Cd/Ie (analisis elastis)', 'check'], ['Cd', 'Cd', 'num', '', x => x.amp], ['Ie', 'Ie', 'num', '', x => x.amp], ['sx', 'Value scale factor', 'num']], () => preview()));
+          left.append(D.form(c, [['pmode', 'Value', 'select', ['final', 'env']], ['amp', 'Amplify by Cd/Ie (elastic analysis)', 'check'], ['Cd', 'Cd', 'num', '', x => x.amp], ['Ie', 'Ie', 'num', '', x => x.amp], ['sx', 'Value scale factor', 'num']], () => preview()));
         } else {
           const cat = this.seriesCat(R.cases[(c.cases || [])[0]]); const ids = cat.map(q => q[0]), lbl = Object.fromEntries(cat.map(q => [q[0], q[1]]));
           if (!ids.length) left.append(h('div', { class: 'note' }, 'Choose a nonlinear static / pushover / NLTHA case.'));
@@ -723,7 +758,7 @@
         }
         left.append(h('h4', {}, 'Judul & label'), D.form(c, [['title', 'Title', 'text'], ['xl', 'Label X', 'text'], ['yl', 'Label Y', 'text']], () => preview()));
         const refs = h('div'); (c.refs || []).forEach((rf, i) => refs.append(h('div', { style: { display: 'flex', gap: '4px', marginBottom: '3px' } }, A().sel_(['x', 'y'], rf.axis, v => { rf.axis = v; preview(); }), h('input', { type: 'number', step: 'any', value: rf.v, style: { width: '80px' }, onchange: e => { rf.v = parseFloat(e.target.value); preview(); } }), h('input', { value: rf.label || '', placeholder: 'label', style: { flex: 1 }, onchange: e => { rf.label = e.target.value; preview(); } }), h('button', { class: 'btn', onclick: () => { c.refs.splice(i, 1); draw(); } }, '✕'))));
-        left.append(h('h4', {}, 'Reference lines (e.g. drift limit)'), refs, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { c.refs = c.refs || []; c.refs.push({ axis: c.kind === 'profile' ? 'x' : 'y', v: 0.02, label: 'limit' }); draw(); } }, '+ Garis')));
+        left.append(h('h4', {}, 'Reference lines (e.g. drift limit)'), refs, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { c.refs = c.refs || []; c.refs.push({ axis: c.kind === 'profile' ? 'x' : 'y', v: 0.02, label: 'limit' }); draw(); } }, '+ Line')));
         setTimeout(preview, 10);
       };
       body.append(left, h('div', {}, h('div', { class: 'small muted' }, 'Preview (hover to read values)'), prevCv, h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Data come straight from OpenSees (recorded by the runner each step). Reference lines and scale factors are for display only.')));
@@ -733,7 +768,7 @@
     },
     tables() {
       const R = this.R; const wrap = h('div', { style: { padding: '8px' } });
-      const sel = h('select'); [['hinges', 'Plastic hinges: θp, energy, Park-Ang DI'], ['scwb', 'Strong column–weak beam check (SNI 2847)'], ['energy', 'Energi global ∫V·du'], ['modal', 'Modal mass participation'], ['base', 'Reaction resultants per case/combination'], ['story', 'Story displacements & drifts'], ['frames', 'Frame forces (max per element)'], ['joints', 'Joint displacements'], ['reac', 'Support reactions']].forEach(([v, t]) => sel.append(h('option', { value: v }, t)));
+      const sel = h('select'); [['hinges', 'Plastic hinges: θp, energy, Park-Ang DI'], ['scwb', 'Strong column–weak beam check (SNI 2847)'], ['energy', 'Global energy ∫V·du'], ['modal', 'Modal mass participation'], ['base', 'Reaction resultants per case/combination'], ['story', 'Story displacements & drifts'], ['frames', 'Frame forces (max per element)'], ['joints', 'Joint displacements'], ['reac', 'Support reactions']].forEach(([v, t]) => sel.append(h('option', { value: v }, t)));
       sel.value = this._tsel || 'base'; const out = h('div', { style: { overflow: 'auto', maxHeight: '36vh', marginTop: '6px' } });
       let rows = [], head = [];
       const build = () => {

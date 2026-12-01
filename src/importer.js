@@ -125,7 +125,7 @@
     App.pickFile('.e2k,.E2K,.s2k,.S2K,.$2k,.$2K,.txt', (txt, fname) => {
       let res; try { res = /\$|s2k/i.test(fname.split('.').pop()) || /TABLE:\s*"/.test(txt) ? IM.s2k(txt, fname) : IM.e2k(txt, fname); } catch (e) { return OS.say('Could not read the file: ' + e.message); }
       if (!res.M.nodes.length) return OS.say('No geometry could be read from this file.');
-      App.snapshot(); App.M = OS.migrate ? OS.migrate(res.M) : res.M; App.sel.clear(); App.R = null; App.refreshAll(); App.viewer.fit && App.viewer.fit();
+      App.replaceModel(OS.migrate ? OS.migrate(res.M) : res.M);
       OS.say(res.report.join('\n'));
     });
   };

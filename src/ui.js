@@ -28,7 +28,7 @@
     document.body.append(ov); inp && inp.focus();
     if (inp && !opt.multi) inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
   };
-  OS.confirm2 = (text, cb) => OS.ask({ text, input: false, okText: 'Ya' }, () => cb());
+  OS.confirm2 = (text, cb) => OS.ask({ text, input: false, okText: 'Yes' }, () => cb());
   const ICON = {
     select: '<path d="M5 3l12 7-5 1.5L9 17z"/>', col: '<rect x="8" y="2" width="4" height="16"/>', beam: '<rect x="2" y="8" width="16" height="4"/>',
     brace: '<path d="M3 17L17 3M3 3v14h14V3z"/>', slab: '<path d="M2 12l6-5h10l-6 5z"/>', wall: '<rect x="4" y="3" width="12" height="14"/><path d="M4 8h12M4 13h12"/>',
@@ -75,10 +75,11 @@
           h('button', { class: 'tbtn', id: 'themeBtn', onclick: () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); $('#themeBtn').textContent = OS.theme === 'dark' ? 'Light mode' : 'Dark mode'; } }, OS.theme === 'dark' ? 'Light mode' : 'Dark mode'),
           h('div', { class: 'spacer' }), h('div', { class: 'fname', id: 'fname' })),
         h('div', {}, h('div', { id: 'toolbar' })),
+        h('div', { id: 'runbar' }),
         h('div', { id: 'main' },
           h('div', { id: 'left' }, h('div', { class: 'ph' }, 'Model'), h('div', { class: 'tree', id: 'tree' })),
-          h('div', { id: 'center' }, h('div', { id: 'vpwrap' }, h('canvas', { id: 'vp' }), h('div', { id: 'vptitle' }), h('div', { id: 'legend' }),
-            h('div', { id: 'vphelp', html: 'Right-drag: orbit · Middle/Shift+right: pan · Wheel: zoom · Left-drag: box select' })), h('div', { id: 'modal', class: 'docked' }), h('div', { id: 'dock' })),
+          h('div', { id: 'center' }, h('div', { id: 'vpwrap' }, h('div', { class: 'vcell', id: 'vcell0' }, h('canvas', { id: 'vp' })), h('button', { id: 'leftToggle', title: 'Show / hide the explorer panel (Ctrl+E)', onclick: () => this.toggleLeft() }, '‹'), h('div', { id: 'vptitle' }), h('div', { id: 'legend' }),
+            h('div', { id: 'vphelp', html: 'Right-drag: orbit · Middle/Shift+right: pan · Wheel: zoom · Left-drag: box select' })), h('div', { id: 'modal' }), h('div', { id: 'dock' })),
           h('div', { id: 'right' }, h('div', { class: 'ph' }, h('span', { id: 'rtitle' }, 'Properties'), h('span', { class: 'small muted', id: 'rsub' })), h('div', { id: 'props', class: 'pp' }))),
         h('div', { id: 'statusbar' }, h('span', { id: 'stSel' }), h('span', { id: 'stInfo' }), h('span', { class: 'sp' }), h('span', { id: 'stXY' }), h('span', {}, 'Units: kN, m, t, s · MPa, mm')));
       document.body.append(app, h('div', { id: 'toast' }), h('div', { class: 'tip', id: 'tip' }));
@@ -92,10 +93,10 @@
         ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Move…', () => OS.Edit.move(), 'Ctrl+M'], ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
         ['Define', [['#Properties'], ['Rebar / Profile / Grade Database…', () => D.database()], ['Material…', () => D.materials()], ['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab/Wall)…', () => D.shellSections()], ['Link / Spring…', () => D.links()], '-', ['#Loads'], ['Functions (Spectrum & Time History)…', () => D.functions()], ['Load Pattern…', () => D.patterns()], ['Load Case…', () => D.cases()], ['Load Combination…', () => D.combos()], ['Mass Source…', () => D.massSource()], '-', ['Floor Diaphragms…', () => D.diaphragms()], ['Stories & Grids…', () => D.storiesGrids()]]],
         ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
-        ['Assign', [['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
+        ['Assign', [['Loads… (joints / frames / areas)', () => D.assignLoad()], '-', ['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
         ['Analyze', [['Check Model', () => D.checkModel()], ['Analysis Options…', () => D.analysisOptions()], ['Set Load Cases to Run…', () => D.runCases()], '-', ['Run Analysis…', () => D.runDialog(), 'F5'], ['Export Script .py…', () => (D.exportPy || D.runDialog)()], ['Import Results…', () => this.importResults()], '-', ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()], ['Create Report (HTML/PDF)…', () => OS.PostX.report()], ['Export Step Animation (WebM)…', () => OS.PostX.animate()]]],
-        ['Display', [['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
-        ['Help', [['Quick Guide', () => D.help()], ['About', () => D.about()]]],
+        ['Display', [['Show / Hide Explorer', () => this.toggleLeft(), 'Ctrl+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
+        ['Help', [['Start Screen…', () => OS.Splash.show()], ['Quick Guide', () => D.help()], ['About', () => D.about()]]],
       ];
     },
     buildMenus() {
@@ -123,7 +124,7 @@
         h('label', { class: 'vsel' }, 'Section', h('select', { id: 'tbSec', title: 'Section used by the draw tools', onchange: (e) => this.setCurSec(e.target.value) })),
         h('label', { class: 'ck', title: 'Draw on all similar stories at once' }, h('input', { type: 'checkbox', id: 'tbAll', onchange: (e) => { this.allStories = e.target.checked; } }), 'All stories'),
         h('span', { class: 'sep' }),
-        btn('sup', 'Assign supports', () => OS.Dlg.assignRestraint(), null, 'Support'), btn('load', 'Assign loads', () => OS.Dlg.assignFrameLoad(), null, 'Load'), btn('grid', 'Edit grid lines & stories', () => OS.Dlg.storiesGrids(), null, 'Grids'),
+        btn('sup', 'Assign supports', () => OS.Dlg.assignRestraint(), null, 'Support'), btn('load', 'Assign loads to the selected joints / frames / areas', () => OS.Dlg.assignLoad(), null, 'Load'), btn('grid', 'Edit grid lines & stories', () => OS.Dlg.storiesGrids(), null, 'Grids'),
         h('span', { class: 'sep' }),
         btn('d3', '3D view', () => this.viewer.setView('3D'), 'v3d', '3D'),
         vsel('vsPlan', 'Plan @ story', v => this.viewer.setView('Plan', +v)), btn('up', 'Story above', () => this.stepStory(1), null, 'Up'), btn('dn', 'Story below', () => this.stepStory(-1), null, 'Down'),
@@ -286,7 +287,7 @@
         this.row('Section', this.sel_(M.frameSections.map(s => s.name), f.sec, v => { this.snapshot(); f.sec = v; this.changed(); })),
         this.row('Type', this.sel_(['Column', 'Beam', 'Brace'], f.kind, v => { this.snapshot(); f.kind = v; this.changed(); })),
         this.row('Local angle (°)', this.num(f.angle || 0, v => { this.snapshot(); f.angle = v || 0; this.changed(); })),
-        this.row('Panjang', h('span', {}, L.toFixed(3) + ' m')),
+        this.row('Length', h('span', {}, L.toFixed(3) + ' m')),
         this.row('Joint I', h('span', { class: 'small' }, `(${a.x}, ${a.y}, ${a.z})`)), this.row('Joint J', h('span', { class: 'small' }, `(${b.x}, ${b.y}, ${b.z})`)));
       const rel = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Release'), h('th', {}, 'M2'), h('th', {}, 'M3'), h('th', {}, 'T')));
       ['i', 'j'].forEach(end => rel.append(h('tr', {}, h('td', {}, 'End ' + end.toUpperCase()), ...[0, 1, 2].map(k => h('td', { style: { textAlign: 'center' } }, h('input', { type: 'checkbox', checked: !!f.rel[end][k], onchange: (e) => { this.snapshot(); f.rel[end][k] = e.target.checked ? 1 : 0; this.changed(); } }))))));
@@ -361,7 +362,7 @@
         M.linkEls = M.linkEls.filter(l => !delNodes.has(l.i) && !delNodes.has(l.j)); M.loads.nodal = M.loads.nodal.filter(l => !delNodes.has(l.node));
         M.nodes.forEach(n => { if (delNodes.has(n.id)) { n.restraint = [0, 0, 0, 0, 0, 0]; n.spring = null; } });
       }
-      OS.cleanOrphans(M); this.sel.clear(); this.changed(); this.toast('Objek dihapus');
+      OS.cleanOrphans(M); this.sel.clear(); this.changed(); this.toast('Objects deleted');
     },
     // ---------- drawing ----------
     storyIdx(z) { return this.M.stories.findIndex(s => Math.abs(s.elev - z) < 1e-3); },
@@ -462,6 +463,7 @@
       else if (e.ctrlKey && k === 'v') { e.preventDefault(); OS.Edit.paste(); }
       else if (e.ctrlKey && k === 'd') { e.preventDefault(); OS.Edit.replicate(); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); OS.Edit.move(); }
+      else if (e.ctrlKey && k === 'e') { e.preventDefault(); this.toggleLeft(); }
       else if (k === 'f8') { e.preventDefault(); this.viewer.snapOpt.ortho = !this.viewer.snapOpt.ortho; this.updateToolbar(); this.toast('Ortho ' + (this.viewer.snapOpt.ortho ? 'on' : 'off'), 1200); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); OS.Dlg.newModel(); }
       else if (k === 'enter' && this.viewer.poly && this.drawPts.length >= 3) this.finishPoly();
@@ -482,7 +484,7 @@
     pickFile(accept, cb) { const i = h('input', { type: 'file', accept, style: { display: 'none' }, onchange: () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(r.result, f.name); r.readAsText(f); i.remove(); } }); document.body.append(i); i.click(); },
     openFile() {
       this.pickFile('.json', (txt) => {
-        try { const o = JSON.parse(txt); if (o.format === 'opensees-studio-results') return this.loadResults(o); this.snapshot(); this.M = OS.migrate(o); this.sel.clear(); this.R = null; this.refreshAll(); this.viewer.fit(); this.toast('Model opened'); }
+        try { const o = JSON.parse(txt); if (o.format === 'opensees-studio-results') return this.loadResults(o); this.replaceModel(OS.migrate(o)); this.toast('Model opened: ' + (this.M.name || '')); }
         catch (e) { OS.say('Invalid file: ' + e.message); }
       });
     },
@@ -491,12 +493,24 @@
       if (o.format !== 'opensees-studio-results') return OS.say('This is not an OpenSees Studio results file (*_results.json).');
       this.R = o; OS.Post.load(o); this.buildTree(); this.setMode('post'); this.toast('Results loaded: ' + Object.keys(o.cases).length + ' case');
     },
-    loadExample(kind) {
+    // replace the whole model (File › Open, templates, examples, import): leave post-processing, drop old results,
+    // close editors, reset the views — otherwise the old results stay on screen
+    dirtyAll() { this.viewer.dirty = true; ((OS.Post && OS.Post.views) || []).forEach(v => { v.dirty = true; }); },
+    toggleLeft(show) {
+      const mn = $('#main'), on = show === undefined ? mn.classList.contains('noleft') : show;
+      mn.classList.toggle('noleft', !on); $('#leftToggle').textContent = on ? '‹' : '›';
+      setTimeout(() => { this.viewer.resize(); this.dirtyAll(); if (this.mode === 'post' && OS.Post.renderDock) OS.Post.renderDock(); }, 30);
+    },
+    replaceModel(M2) {
       this.snapshot();
-      if (kind === 'core') this.M = OS.templateModel({ nx: 3, ny: 3, ns: 4, walls: 'core', name: 'Example-4-Story-Building' });
-      else if (kind === 'portal') this.M = OS.examplePortal();
-      else this.M = OS.exampleIsolated();
-      this.sel.clear(); this.R = null; if (this.mode === 'post') this.setMode('model'); this.refreshAll(); this.viewer.setView('3D');
+      if (this.mode === 'post') this.setMode('model');
+      if (OS.Dlg && OS.Dlg.close) { $('#modal').classList.remove('show'); $('#modal').innerHTML = ''; }
+      this.M = M2; this.sel.clear(); this.R = null;
+      if (OS.Post) { OS.Post.R = null; OS.Post.cache = {}; OS.Post.charts = []; OS.Post.st && (OS.Post.st.step = -1); }
+      this.refreshAll(); this.viewer.setView('3D'); this.viewer.fit(); this.dirtyAll && this.dirtyAll();
+    },
+    loadExample(kind) {
+      this.replaceModel(kind === 'core' ? OS.templateModel({ nx: 3, ny: 3, ns: 4, walls: 'core', name: 'Example-4-Story-Building' }) : kind === 'portal' ? OS.examplePortal() : OS.exampleIsolated());
     },
   };
 

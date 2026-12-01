@@ -57,7 +57,7 @@
         const T = table(['Name', 'Type', "f'c / fy (MPa)", 'fu (MPa)', 'E (MPa)'], DB.grades.map(g => [g.name, g.type, g.fc || g.fy, g.fu || '-', g.type === 'Concrete' ? Math.round(4700 * Math.sqrt(g.fc)) : 200000]));
         body.append(h('div', { class: 'small muted' }, "Rebar per SNI 2052:2017, structural steel per SNI 1729, concrete with E = 4700√f'c (SNI 2847). Default models Concrete02 / Steel02, editable in Define › Materials."), T.tb,
           h('div', { class: 'btns' }, btn('Create materials from selected grades', () => {
-            const ps = T.picked(); if (!ps.length) return OS.say('Centang mutu dulu.');
+            const ps = T.picked(); if (!ps.length) return OS.say('Tick at least one grade first.');
             ps.forEach(i => { const g = DB.grades[i]; const m = DB.makeMaterial(g); m.name = uniqueName(M().materials, m.name); M().materials.push(m); });
             A().changed(); A().toast(`${ps.length} materials added`);
           }, 'pri')));
@@ -110,7 +110,7 @@
       const q = filt.q.toLowerCase();
       rows.forEach((r, i) => {
         if (q && !t.cols.some(c => String(val(r, c) ?? '').toLowerCase().includes(q))) return;
-        const tr = h('tr', {}, h('td', { class: 'muted', style: { cursor: t.select ? 'pointer' : 'default' }, title: t.select ? 'Select in model' : '', onclick: () => { if (!t.select) return; A().sel.clear(); A().sel.add(r.id); A().refreshSel(); A().toast('Dipilih: ' + r.id); } }, String(i + 1)));
+        const tr = h('tr', {}, h('td', { class: 'muted', style: { cursor: t.select ? 'pointer' : 'default' }, title: t.select ? 'Select in model' : '', onclick: () => { if (!t.select) return; A().sel.clear(); A().sel.add(r.id); A().refreshSel(); A().toast('Selected: ' + r.id); } }, String(i + 1)));
         t.cols.forEach(c => {
           const ro = (t.ro || []).includes(c) || (t.calc && t.calc[c]); const v = val(r, c);
           tr.append(h('td', { contentEditable: ro ? 'false' : 'true', style: { background: ro ? '#f1f3f6' : '', minWidth: '44px' }, onblur: e => { const nv = e.target.textContent; if (String(v ?? '') !== nv) { A().snapshot && A().snapshot(); write(r, c, nv); A().changed(); render(); } }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } }, v == null ? '' : String(v)));

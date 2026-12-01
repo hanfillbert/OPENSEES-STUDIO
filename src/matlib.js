@@ -32,7 +32,7 @@
       ['eNf1', 'eNf1', -100], ['eNd1', 'eNd1', -0.005], ['eNf2', 'eNf2', -150], ['eNd2', 'eNd2', -0.02], ['eNf3', 'eNf3', -160], ['eNd3', 'eNd3', -0.04], ['eNf4', 'eNf4', -30], ['eNd4', 'eNd4', -0.08],
       ['rDispP', 'rDispP', 0.5], ['rForceP', 'rForceP', 0.25], ['uForceP', 'uForceP', 0.05], ['rDispN', 'rDispN', 0.5], ['rForceN', 'rForceN', 0.25], ['uForceN', 'uForceN', 0.05],
       ['gK1', 'gK1', 1], ['gK2', 'gK2', 0.2], ['gK3', 'gK3', 0.3], ['gK4', 'gK4', 0.2], ['gKLim', 'gKLim', 0.9], ['gD1', 'gD1', 0.5], ['gD2', 'gD2', 0.5], ['gD3', 'gD3', 2], ['gD4', 'gD4', 2], ['gDLim', 'gDLim', 0.5],
-      ['gF1', 'gF1', 1], ['gF2', 'gF2', 0], ['gF3', 'gF3', 1], ['gF4', 'gF4', 1], ['gFLim', 'gFLim', 0.9], ['gE', 'gE', 10], ['dmgType', 'tipe damage (cycle/energy)', 'energy']],
+      ['gF1', 'gF1', 1], ['gF2', 'gF2', 0], ['gF3', 'gF3', 1], ['gF4', 'gF4', 1], ['gFLim', 'gFLim', 0.9], ['gE', 'gE', 10], ['dmgType', 'damage type (cycle/energy)', 'energy']],
     BoucWen: [['alpha', 'α (post-yield ratio)', 0.05], ['ko', 'k0', 10000], ['n', 'n', 2], ['gamma', 'γ', 0.5], ['beta', 'β', 0.5], ['Ao', 'A0', 1], ['deltaA', 'δA', 0], ['deltaNu', 'δν', 0], ['deltaEta', 'δη', 0]],
     ViscousDamper: [['K_el', 'K elastis (seri)', 100000], ['Cd', 'Cd', 500], ['alphaV', 'velocity exponent α', 0.35]],
     MultiLinear: [['pts', 'Points (ε1 σ1 ε2 σ2 …), space-separated', '0.002 200 0.01 250 0.05 260']],

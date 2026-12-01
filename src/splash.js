@@ -1,0 +1,60 @@
+/* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
+(function (G) {
+  const OS = G.OS, h = OS.h;
+  OS.APP_VERSION = '1.3';
+  const S = OS.Splash = {};
+  const feat = (t, d) => h('div', { class: 'spf' }, h('b', {}, t), h('div', {}, d));
+  const ico = {
+    views: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg>',
+    curve: '<svg viewBox="0 0 24 24"><path d="M3 21V3M3 21h18M4 19c3-9 7-12 16-13"/></svg>',
+    play: '<svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>',
+    hinge: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M2 12h6M16 12h6"/></svg>',
+    win: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 9h18"/></svg>',
+    text: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>'
+  };
+  const news = [
+    ['views', 'Several views', 'Post-processing shows 1, 2 or 4 views of the model (3D, top, front, side) side by side.'],
+    ['curve', 'Live response while running', 'The run bar on top draws roof displacement / base shear at every step.'],
+    ['play', 'Smooth step playback', 'Interpolated frames for the step bar and the WebM video export.'],
+    ['hinge', 'Plastic hinges fixed', 'Fiber hinges turn "B" only when the steel yields; shown without a contour too.'],
+    ['win', 'Pop-up editors', 'Define and Assign windows float, move and resize; charts sit on the left.'],
+    ['text', 'English everywhere', 'All menus, dialogs and messages in one language.']
+  ];
+  const older = [
+    ['1.2.3', 'Plastic hinge yield fix (steel yield in the end section).'],
+    ['1.2.2', 'Smooth animation export; duration and frame-rate options.'],
+    ['1.2.1', 'Windows build fixes; OpenSeesPy 3.8 (Python 3.12) bundled and tested inside the exe.'],
+    ['1.2', 'Orbit / pan / zoom tools, snapping, copy / paste / move / replicate, quick assign, Windows installer.'],
+    ['1.1', 'English UI, drafting-sheet theme, plan per story and elevation per grid line.'],
+    ['1.0', 'Fiber sections, plastic hinges with ASCE 41 criteria, MVLEM walls, infill struts, isolators, pushover, NLTHA, IDA, interactive database, ETABS / SAP2000 import.']
+  ];
+  S.show = () => {
+    if (document.getElementById('splash')) return;
+    const close = () => { el.remove(); removeEventListener('keydown', key); };
+    const key = (e) => { if (e.key === 'Enter' || e.key === 'Escape') close(); };
+    const all = h('div', { class: 'spall', style: { display: 'none' } }, ...older.map(([v, t]) => h('div', {}, h('b', {}, 'v' + v + ' '), t)));
+    const tog = h('a', { href: '#', onclick: (e) => { e.preventDefault(); const o = all.style.display === 'none'; all.style.display = o ? '' : 'none'; tog.textContent = (o ? '▼' : '▶') + ' All updates'; } }, '▶ All updates');
+    const el = h('div', { id: 'splash' }, h('div', { class: 'spin' },
+      h('div', { class: 'splogo' }, h('div', { class: 'spmark', html: '<svg viewBox="0 0 64 64"><path d="M10 56V14M54 56V14M10 14h44M10 35h44M10 14l44 21M54 14L10 35" fill="none" stroke="#1d2530" stroke-width="5" stroke-linecap="square"/><path d="M4 58h56" stroke="#1d2530" stroke-width="4"/></svg>' }), h('span', {}, 'OpenSees', h('em', {}, ' Studio'))),
+      h('h2', {}, 'Build it like ETABS, analyse it with OpenSees.'),
+      h('p', { class: 'spsub' }, 'Nonlinear structural analysis — pre- and post-processor for OpenSees, with OpenSeesPy built in'),
+      h('div', { class: 'spfs' },
+        feat('Model like SAP2000 / ETABS', 'Grid lines, stories, plan and elevation views, snapping, copy, replicate and quick assign.'),
+        feat('Nonlinear from fiber to wall', 'Fiber sections, plastic hinges with ASCE 41 colours, MVLEM walls, infill struts and isolators.'),
+        feat('Watch it respond', 'Live progress and response curves while it runs; step playback and video afterwards.'),
+        feat('Checked with real OpenSees', 'Every build runs OpenSees inside the program and compares against closed-form and test results.')),
+      h('div', { class: 'spedu' }, 'This program is written for educational purposes only.'),
+      h('button', { class: 'spgo', onclick: close }, 'Continue'),
+      h('div', { class: 'spnew' }, h('div', { class: 'spnh' }, h('b', {}, "What's new"), h('span', { class: 'spver' }, 'Version ' + OS.APP_VERSION)),
+        h('div', { class: 'spcards' }, ...news.map(([i, t, d]) => h('div', { class: 'spc' }, h('div', { class: 'spi', html: ico[i] }), h('div', {}, h('b', {}, t), h('div', {}, d))))),
+        tog, all),
+      h('div', { class: 'spcred' },
+        h('p', {}, 'Developed by Ir. Fillbert Hanselly Njoko, S.T., M.T., Dr. Asdam Tambusay, Prof. Priyo Suprobo from Smart and Resilient Infrastructure Laboratory, Institut Teknologi Sepuluh Nopember © 2026'),
+        h('p', {}, 'Special acknowledgement to Dr. Benny Suryanto from Heriot-Watt University'),
+        h('p', {}, 'This work is supported by the LPDP scholarship from the Indonesia Endowment Fund for Education (LPDP), Ministry of Finance of the Republic of Indonesia.'),
+        h('p', { class: 'spos' }, 'Analysis engine: OpenSees — Open System for Earthquake Engineering Simulation, Pacific Earthquake Engineering Research Center (PEER), University of California, Berkeley.'),
+        OS.LOGOS ? h('img', { class: 'splogos', src: 'data:image/png;base64,' + OS.LOGOS, alt: 'ITS and LPDP' }) : '')));
+    document.body.append(el); addEventListener('keydown', key);
+    setTimeout(() => { const b = el.querySelector('.spgo'); b && b.focus(); }, 50);
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

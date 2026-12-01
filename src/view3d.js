@@ -25,6 +25,7 @@
       this.opts = { labels: false, extrude: false, showLoads: null, colorBy: 'kind', supports: true, grid: true, axes: true };
       this.bind(); this.resize();
       const loop = () => {
+        if (this.dead) return; // auxiliary post-processing views are discarded when the layout changes
         requestAnimationFrame(loop);
         if (this.dirty || (this.overlay && this.overlay.animating)) { this.dirty = false; try { this.draw(); } catch (e) { console.error('draw error: ' + e.message + ' ' + (e.stack || '').split('\n').slice(0, 3).join(' | ')); } }
       };

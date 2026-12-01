@@ -1,5 +1,18 @@
 # Changelog — OpenSees Studio
 
+## 1.3 — 2026-12-01
+- Start screen with features, "educational purposes only", what's new, credits and acknowledgements (Help › Start Screen).
+- File › Open (and templates / examples / import) now fully replaces the model: leaves post-processing and clears old results.
+- Run bar pinned under the toolbar: the progress bar always stays; details (per-process bars, log, live chart) fold away.
+- Live response chart while running (roof displacement vs base shear / time); axes grow to the largest value reached.
+- Post-processing: charts in the left panel (resizable), 1 / 2 / 4 model views (3D, top, front, side), red step marker on step-based charts.
+- New display mode "Deformed shape + plastic hinges (no contour)".
+- Explorer panel can be hidden (‹ tab, Display menu, Ctrl+E).
+- Define / Assign editors are floating pop-up windows (drag the title, resize from the corner).
+- Assign › Loads… / toolbar Load: one entry for joint, frame and area loads, chosen from the selection; assigned loads are shown in the view.
+- Add Load Pattern: unique names, and a linear static load case with the same name is created (as in ETABS).
+- Remaining Indonesian texts translated; consistent English UI.
+
 ## 1.2.3 — 2026-12-01
 - **Bug fix (plastic hinges, fiber elements):** hinges were flagged "B" when OpenSees 'plasticDeformation' exceeded 2e-4 rad. For RC that quantity also contains concrete cracking, so cracked but elastic members (e.g. lightly loaded top-storey columns) showed false hinges. B now requires steel yield (|eps_s| >= fy/Es) in the end integration section; theta_p for IO/LS/CP is counted from that moment. Verified with real OpenSees: shear-wall exercise (drift 0.14%) now shows 0 hinges; portal Exp 1 first yield at 3.5 mm top displacement.
 

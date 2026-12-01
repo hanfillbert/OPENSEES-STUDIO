@@ -60,7 +60,7 @@
       if (rc && o.shape !== 'PolyRC') {
         Object.assign(o, { sTie: +t.sTie, legsX: +t.legsX, legsY: +t.legsY, esu: +t.esu });
         const md = ST.mander(o, Mdl);
-        out.append(h('h4', {}, '1 · Confined concrete (Mander 1988)'), h('table', { class: 't' }, ...[['ke (confinement effectiveness)', md.ke.toFixed(3)], ['ρs = ρx + ρy', md.rhoS.toFixed(4)], ["fl' efektif", md.fl.toFixed(2) + ' MPa'], ["f'cc / f'c = K", `${md.fcc.toFixed(1)} / ${md.fc} = ${md.K.toFixed(3)}`], ['εcc', md.ecc.toFixed(4)], ['εcu (Priestley 1.4ρs fyh εsu/fcc)', md.ecu.toFixed(4)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
+        out.append(h('h4', {}, '1 · Confined concrete (Mander 1988)'), h('table', { class: 't' }, ...[['ke (confinement effectiveness)', md.ke.toFixed(3)], ['ρs = ρx + ρy', md.rhoS.toFixed(4)], ["effective fl'", md.fl.toFixed(2) + ' MPa'], ["f'cc / f'c = K", `${md.fcc.toFixed(1)} / ${md.fc} = ${md.K.toFixed(3)}`], ['εcc', md.ecc.toFixed(4)], ['εcu (Priestley 1.4ρs fyh εsu/fcc)', md.ecu.toFixed(4)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
           btn('Use K = ' + md.K.toFixed(3) + ' for the core', () => { o.confK = +md.K.toFixed(3); A().changed(); run(); A().toast('Confinement factor applied'); }, 'pri'));
       }
       // 2. bilinear M–φ at the chosen axial load
@@ -81,7 +81,7 @@
         const L_ = hz.lam * (bl.My / (6 * EI / +t.L)); // Λ (OpenSees: E_t = Λ·My) = λ·θy
         const prm = { K0, as: asSpr, My: bl.My, thp: hz.thp, thpc: hz.thpc, Lam: L_, thu: +t.thu };
         out.append(h('h4', {}, '3 · Automatic IMK hinge parameters (Haselton & Deierlein 2008)'),
-          h('table', { class: 't' }, ...[['ν = P/(Ag f′c)', (+t.nu).toFixed(3)], ['ρsh (loading direction)', rhoSh.toFixed(4)], ['sn = (s/db)√(fy/100)', hz.sn.toFixed(2)], ['EIy/EIg', hz.EIr.toFixed(3)], ['Mc/My', hz.McMy.toFixed(3)], ['θp (cap, plastis)', hz.thp.toFixed(4) + ' rad'], ['θpc', hz.thpc.toFixed(4) + ' rad'], ['λ (energi ternormalisasi)', hz.lam.toFixed(1)], ['K0 pegas = (n+1)·6EIy/L', K0.toFixed(0) + ' kNm/rad'], ['as pegas (dikoreksi n)', asSpr.toFixed(4)], ['Λ = λ·θy', L_.toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
+          h('table', { class: 't' }, ...[['ν = P/(Ag f′c)', (+t.nu).toFixed(3)], ['ρsh (loading direction)', rhoSh.toFixed(4)], ['sn = (s/db)√(fy/100)', hz.sn.toFixed(2)], ['EIy/EIg', hz.EIr.toFixed(3)], ['Mc/My', hz.McMy.toFixed(3)], ['θp (cap, plastis)', hz.thp.toFixed(4) + ' rad'], ['θpc', hz.thpc.toFixed(4) + ' rad'], ['λ (normalised energy)', hz.lam.toFixed(1)], ['K0 spring = (n+1)·6EIy/L', K0.toFixed(0) + ' kNm/rad'], ['as pegas (dikoreksi n)', asSpr.toFixed(4)], ['Λ = λ·θy', L_.toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
           h('div', { class: 'small muted' }, `Equations: θcap,pl = 0.12(1+0.55asl)(0.16)^ν(0.02+40ρsh)^0.43(0.54)^(0.01f′c)(0.66)^(0.1sn)(2.27)^(10ρ); θpc = 0.76(0.031)^ν(0.02+40ρsh)^1.02 ≤ 0.10; Mc/My = 1.25(0.89)^ν(0.91)^(0.01f′c); λ = 170.7(0.27)^ν(0.10)^(s/d); EIy/EIg = −0.07+0.59ν+0.07Ls/H (0.2–0.6). MPa units, asl = 1, ρ = total longitudinal ratio. My from the bilinear M–φ above. The elastic element uses EI·(n+1)/n so the member stiffness stays EIy. Check against PEER report 2007/08 before assessment use.`),
           btn('Create the IMK material & use lumped hinges on this section', () => {
             const nm = 'IMK_' + o.name; let m_ = Mdl.materials.find(x => x.name === nm); if (!m_) { m_ = { name: nm, type: 'Uniaxial', model: 'ModIMKPeakOriented', E: K0 }; Mdl.materials.push(m_); }
@@ -91,7 +91,7 @@
           }, 'pri'));
       }
     };
-    const frm = D.form(t, [['nu', 'Axial ratio ν = P/(Ag f′c)', 'num'], ['axis', 'Bending axis', 'select', ['z', 'y']], ...(rc ? [['sTie', 'Tie spacing s', 'num', 'mm'], ['legsX', 'Tie legs ⊥ b', 'num'], ['legsY', 'Tie legs ⊥ h', 'num'], ['esu', 'εsu of ties', 'num'], ['L', 'Member length L', 'num', 'm'], ['n', 'n factor (Ibarra-Krawinkler)', 'num'], ['thu', 'θu (rotasi ultimit)', 'num', 'rad']] : [])], () => run());
+    const frm = D.form(t, [['nu', 'Axial ratio ν = P/(Ag f′c)', 'num'], ['axis', 'Bending axis', 'select', ['z', 'y']], ...(rc ? [['sTie', 'Tie spacing s', 'num', 'mm'], ['legsX', 'Tie legs ⊥ b', 'num'], ['legsY', 'Tie legs ⊥ h', 'num'], ['esu', 'εsu of ties', 'num'], ['L', 'Member length L', 'num', 'm'], ['n', 'n factor (Ibarra-Krawinkler)', 'num'], ['thu', 'θu (ultimate rotation)', 'num', 'rad']] : [])], () => run());
     D.open('Section Tools — ' + o.name, h('div', {}, frm, out), [btn('Back to the section', () => D.frameSections(o.name)), btn('Close', () => D.close(), 'pri')], '820px');
     setTimeout(run, 30);
   };

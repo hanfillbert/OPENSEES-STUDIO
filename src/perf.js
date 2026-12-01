@@ -16,7 +16,7 @@
     const base = JSON.parse(JSON.stringify(parts[0])); const ida = base.ida;
     parts.slice(1).forEach(p => Object.entries(p.ida.records).forEach(([k, r]) => { ida.records[k].pts.push(...r.pts); }));
     Object.values(ida.records).forEach(r => r.pts.sort((a, b) => a[0] - b[0]));
-    base.msg = Object.values(ida.records).reduce((a, r) => a + r.pts.length, 0) + ' analisis (' + parts.length + ' processes)'; base.ok = parts.every(p => p.ok);
+    base.msg = Object.values(ida.records).reduce((a, r) => a + r.pts.length, 0) + ' analyses (' + parts.length + ' processes)'; base.ok = parts.every(p => p.ok);
     return base;
   };
 
@@ -110,13 +110,13 @@
       const over = res.dt > D[D.length - 1];
       const iT = D.findIndex(d => d >= res.dt);
       OS.Plot(cv, [{ x: D, y: V, name: 'Pushover curve', color: '#1663c7' }, { x: [0, b.Dy, b.Du], y: [0, b.Vy, b.Vu], name: 'Bilinear ideal (ASCE 41)', color: '#d9480f', dash: [5, 3] }, { x: [res.dt, res.dt], y: [0, Math.max(...V) * 1.05], name: 'Target δt', color: '#c92a2a' }], { xl: 'Roof displacement (m)', yl: 'Base shear (kN)' });
-      const tb = h('table', { class: 't' }); [['Sa(T1) from ' + f.name, res.Sa.toFixed(3) + ' g'], ['Te', res.Te.toFixed(3) + ' s'], ['Vy / W', (b.Vy / W).toFixed(4)], ['Ke', b.Ke.toFixed(0) + ' kN/m'], ['μ_strength', res.mu.toFixed(2)], ['C0 · C1 · C2', `${res.C0.toFixed(2)} · ${res.C1.toFixed(3)} · ${res.C2.toFixed(3)}`], ['δt target', (res.dt * 1000).toFixed(1) + ' mm  (drift atap ' + (res.dt / (R.building.H || 1) * 100).toFixed(2) + '%)']].forEach(([k, v]) => tb.append(h('tr', {}, h('td', {}, k), h('td', {}, v))));
+      const tb = h('table', { class: 't' }); [['Sa(T1) from ' + f.name, res.Sa.toFixed(3) + ' g'], ['Te', res.Te.toFixed(3) + ' s'], ['Vy / W', (b.Vy / W).toFixed(4)], ['Ke', b.Ke.toFixed(0) + ' kN/m'], ['μ_strength', res.mu.toFixed(2)], ['C0 · C1 · C2', `${res.C0.toFixed(2)} · ${res.C1.toFixed(3)} · ${res.C2.toFixed(3)}`], ['δt target', (res.dt * 1000).toFixed(1) + ' mm  (roof drift ' + (res.dt / (R.building.H || 1) * 100).toFixed(2) + '%)']].forEach(([k, v]) => tb.append(h('tr', {}, h('td', {}, k), h('td', {}, v))));
       out.append(tb, over ? h('div', { class: 'note' }, '⚠ The target lies beyond the end of the pushover curve: increase the pushover target displacement.') : '',
         !over && r.snaps ? btn('Show the structure (hinges) at the performance point', () => { const xs = r.snaps.map(s => Math.abs(s.x)); let k = xs.findIndex(x => x >= res.dt); if (k < 0) k = xs.length - 1; OS.Dlg.close(); P.setCase(o.cas); P.st.step = k; P.st.hinges = true; P.refresh(); P.syncStepBar(); }, 'pri') : '',
         h('div', { class: 'small muted' }, 'ASCE 41-17 §7.4.3.3.2 coefficient method: δt = C0·C1·C2·Sa·Te²/(4π²)·g. The curve is idealized bilinear (Ke = secant at 0.6Vy, equal area). C0 from the table (shear building, triangular pattern) when 0; a = 130/60/30 for site classes A–B / C / D–F; Cm from Table 7-4. Te ≈ T1 (initial stiffness taken as effective). Check against the standard before assessment use.'));
       void iT;
     };
-    const frm = OS.Dlg.form(o, [['cas', 'Case pushover', 'select', pus], ['func', 'Spektrum demand (RS)', 'select', rs.map(f => f.name)], ['T1', 'T1 (from Modal)', 'num', 's'], ['a', 'Site class factor a', 'num'], ['Cm', 'Cm', 'num'], ['C0', 'C0 (0 = table)', 'num']], () => run());
+    const frm = OS.Dlg.form(o, [['cas', 'Pushover case', 'select', pus], ['func', 'Demand spectrum (RS)', 'select', rs.map(f => f.name)], ['T1', 'T1 (from Modal)', 'num', 's'], ['a', 'Site class factor a', 'num'], ['Cm', 'Cm', 'num'], ['C0', 'C0 (0 = table)', 'num']], () => run());
     OS.Dlg.open('Performance Point — ASCE 41-17 (coefficient method)', h('div', {}, frm, cv, out), null, '820px');
     setTimeout(run, 30);
   };

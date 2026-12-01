@@ -2,16 +2,17 @@ import json, pathlib
 src = pathlib.Path(__file__).parent / 'src'
 css = (src/'style.css').read_text(encoding='utf-8')
 py = (src/'runner.py').read_text(encoding='utf-8')
-js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','sectools.js','db.js','importer.js','post.js','post2.js','perf.js','local.js'])
-runner = 'window.OS = window.OS || {}; OS.RUNNER_PY = ' + json.dumps(py) + ';\n'
+js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','sectools.js','db.js','importer.js','post.js','post2.js','perf.js','local.js','splash.js'])
+runner = 'window.OS = window.OS || {}; OS.RUNNER_PY = ' + json.dumps(py) + ';\nOS.LOGOS = ' + json.dumps((src/'logos.b64').read_text(encoding='utf-8').strip()) + ';\n'
 html = f'''<!DOCTYPE html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenSees Studio</title>
 <style>{css}</style></head>
-<body><div style="padding:20px;font-family:sans-serif">Memuat OpenSees Studio…</div>
+<body><div style="padding:20px;font-family:sans-serif">Loading OpenSees Studio…</div>
 <script>{runner}</script>
 <script>{js}
 window.addEventListener('DOMContentLoaded', () => OS.App.init());
+window.addEventListener('DOMContentLoaded', () => {{ if (!window.OSS_NOSPLASH) OS.Splash.show(); }});
 </script></body></html>'''
 out = pathlib.Path(__file__).parent / 'dist'; out.mkdir(exist_ok=True)
 (out/'index.html').write_text(html, encoding='utf-8')

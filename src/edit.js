@@ -57,7 +57,7 @@
       row('Section', sel, btn('Apply', () => apply(() => so.frames.forEach(f => { f.sec = sel.value; }), `Section ${sel.value} → ${so.frames.length} frames`)));
       row('Releases', btn('Fixed', () => apply(() => so.frames.forEach(f => { f.rel = { i: [0, 0, 0], j: [0, 0, 0] }; }), 'Ends fixed')), btn('Pinned', () => apply(() => so.frames.forEach(f => { f.rel = { i: [1, 1, 0], j: [1, 1, 0] }; }), 'M2/M3 released at both ends')));
       const pat = h('select'); m.patterns.forEach(p => pat.append(h('option', { value: p.name }, p.name))); const w = h('input', { type: 'number', step: 'any', value: 5, style: { width: '70px' } });
-      row('Load (kN/m)', pat, w, btn('Add', () => apply(() => so.frames.forEach(f => m.loads.frame.push({ frame: f.id, pat: pat.value, dir: 'Gravity', w: +w.value })), `Gravity load added to ${so.frames.length} frames`)));
+      row('Load (kN/m)', pat, w, btn('Add', () => { apply(() => so.frames.forEach(f => m.loads.frame.push({ frame: f.id, pat: pat.value, dir: 'Gravity', w: +w.value })), `Gravity load added to ${so.frames.length} frames`); A().viewer.opts.showLoads = pat.value; A().dirtyAll(); }));
       const kind = h('select'); ['Column', 'Beam', 'Brace'].forEach(k => kind.append(h('option', { value: k }, k)));
       row('Type', kind, btn('Apply', () => apply(() => so.frames.forEach(f => { f.kind = kind.value; }), 'Frame type set')));
     }
@@ -65,7 +65,7 @@
       const sel = h('select'); m.shellSections.forEach(s => sel.append(h('option', { value: s.name }, s.name)));
       row('Shell sec.', sel, btn('Apply', () => apply(() => so.areas.forEach(a => { a.sec = sel.value; }), `Section ${sel.value} → ${so.areas.length} areas`)));
       const pat = h('select'); m.patterns.forEach(p => pat.append(h('option', { value: p.name }, p.name))); const q = h('input', { type: 'number', step: 'any', value: 2.5, style: { width: '70px' } });
-      row('Load (kN/m²)', pat, q, btn('Add', () => apply(() => so.areas.forEach(a => m.loads.area.push({ area: a.id, pat: pat.value, q: +q.value })), `Area load added to ${so.areas.length} areas`)));
+      row('Load (kN/m²)', pat, q, btn('Add', () => { apply(() => so.areas.forEach(a => m.loads.area.push({ area: a.id, pat: pat.value, q: +q.value })), `Area load added to ${so.areas.length} areas`); A().viewer.opts.showLoads = pat.value; A().dirtyAll(); }));
     }
     if (so.nodes.length) row('Support', ...[['Fixed', [1, 1, 1, 1, 1, 1]], ['Pinned', [1, 1, 1, 0, 0, 0]], ['Roller Z', [0, 0, 1, 0, 0, 0]], ['Free', [0, 0, 0, 0, 0, 0]]].map(([l, r]) => btn(l, () => apply(() => so.nodes.forEach(n => { n.restraint = r.slice(); }), `${l} → ${so.nodes.length} joints`))));
     box.append(h('div', { class: 'btns' }, btn('Copy (Ctrl+C)', E.copy), btn('Move…', E.move), btn('Replicate…', E.replicate), btn('Delete', () => A().deleteSel(), 'dan')));
