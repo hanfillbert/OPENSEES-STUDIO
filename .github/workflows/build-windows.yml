@@ -61,3 +61,13 @@ jobs:
           gh release delete latest --yes --cleanup-tag 2>$null; $global:LASTEXITCODE = 0
           $notes = "Automatic build of commit ${{ github.sha }}.`n`n- **OpenSeesStudio-Setup.exe**: installer (Start menu + desktop shortcut).`n- **OpenSeesStudio-portable.zip**: no install; unzip and run OpenSeesStudio.exe.`n`nPython and OpenSees are included. Tested in CI: cantilever tip displacement = PL^3/3EI."
           gh release create latest app\Output\OpenSeesStudio-Setup.exe OpenSeesStudio-portable.zip --title "OpenSees Studio - latest build" --notes "$notes" --target ${{ github.sha }}
+      - name: Publish a numbered release (v<APP_VERSION>) once per version
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Select-String -Path app\studio_app.py -Pattern "APP_VERSION = '([^']+)'").Matches[0].Groups[1].Value
+          gh release view "v$v" 2>$null; if ($LASTEXITCODE -eq 0) { "v$v already published"; $global:LASTEXITCODE = 0; exit 0 }
+          $global:LASTEXITCODE = 0
+          gh release create "v$v" app\Output\OpenSeesStudio-Setup.exe OpenSeesStudio-portable.zip --title "OpenSees Studio $v" --notes "See CHANGELOG.md for the changes in version $v. Python and OpenSees are included." --target ${{ github.sha }}
