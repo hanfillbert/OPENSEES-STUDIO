@@ -3,6 +3,7 @@
 ## 1.2.1 — 2026-12-01
 - Fix: Windows build failed because files were read with the Windows default encoding (cp1252). build.py and the runner now always use UTF-8.
 - Fix: the windowed exe could lose its console output while running an analysis; stdout/stderr are now re-attached to the GUI pipe.
+- Build now uses Python 3.12 with OpenSeesPy ≥ 3.8 (the Windows OpenSeesPy 3.8 wheel supports Python 3.12 only; older ones failed to load their DLL).
 - CI: a second smoke test runs OpenSees *inside the packaged exe* (cantilever, tip displacement vs PL³/3EI).
 
 ## 1.2 — 2026-12-01

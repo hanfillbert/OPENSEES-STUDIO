@@ -1,3 +1,4 @@
-openseespy>=3.5
+openseespy>=3.8.0.0
+openseespywin>=3.8.0.0 ; sys_platform == "win32"
 pywebview>=5.0
 pyinstaller>=6.0

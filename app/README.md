@@ -16,7 +16,7 @@ total, per case, dan per langkah, lengkap dengan log, perkiraan sisa waktu, dan 
 Hasil dimuat otomatis ke tab Hasil.
 
 ## Build .exe
-Klik dua kali `build_exe.bat`. Butuh Python 3.11 atau 3.12 64-bit.
+Klik dua kali `build_exe.bat`. Butuh Python **3.12** 64-bit (OpenSeesPy 3.8 untuk Windows hanya tersedia untuk Python 3.12).
 Hasilnya ada di `dist\OpenSeesStudio\OpenSeesStudio.exe`.
 Untuk dibagikan, salin seluruh folder `dist\OpenSeesStudio` (bisa di-zip).
 
