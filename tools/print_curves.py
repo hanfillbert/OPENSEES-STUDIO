@@ -25,6 +25,12 @@ for name, c in r['cases'].items():
             pts = ['%.2f,%.2f' % (t[i], v[i]) for i in range(0, len(t), step)]
             for i in range(0, len(pts), 40):
                 print('THBASE', name, ' '.join(pts[i:i + 40]))
+    hm = c.get('hingeMax')
+    if hm:
+        mon = c.get('mon') or {}
+        first = {k: v.get('x') for k, v in (mon.get('hingeFirst') or {}).items()}
+        print('HINGES', name, 'n=%d yielded=%d' % (len(hm), sum(1 for v in hm if v > 0)), 'first:', first)
+        hz = (r.get('model') or {}).get('hingeZ')
     cv = c.get('curve')
     if not cv:
         continue

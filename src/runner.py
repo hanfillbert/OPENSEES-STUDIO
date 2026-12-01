@@ -138,6 +138,7 @@ def build_materials():
 def build(zmax=None):
     """Create the OpenSees domain. zmax: only the part of the structure up to that elevation (staged construction)."""
     ELW.clear()
+    HYIELD.clear()
     ops.wipe()
     ops.model('basic', '-ndm', 3, '-ndf', 6)
     keep = None if zmax is None else set(t for t, x, y, z in m['nodes'] if z <= zmax + 1e-6)
@@ -510,6 +511,30 @@ def hinge_state():
     return out
 
 
+HYIELD = {}  # (element, end) -> 'plasticDeformation' value at the first steel yield (the cracking part), cleared in build()
+
+
+def end_yield_ratio(e, end):
+    """max |steel strain| / eps_y in the end section of a fiber element (plane sections: rebar for RC,
+    extreme fibres for steel). None when the section has no yield data."""
+    sp = SECPOST.get(FSEC.get(e), {})
+    fy, Es = sp.get('fy', 0), sp.get('Es', 0)
+    if not fy or not Es:
+        return None
+    ip = 1 if end == 'i' else FIBER.get(e, 5)
+    d = list(ops.eleResponse(e, 'section', str(ip), 'deformation'))
+    if len(d) < 3:
+        return None
+    eps, kz, ky = d[0], d[1], d[2]
+    bars = sp.get('bars') or []
+    if bars:
+        es = max(abs(eps - y * kz + z * ky) for y, z in bars)
+    else:
+        hy, bz = sp.get('hy', 0.2), sp.get('bz', 0.2)
+        es = max(abs(eps + a * hy * kz + b * bz * ky) for a in (-1, 1) for b in (-1, 1))
+    return es / (fy / Es)
+
+
 def hinge_rot():
     """Plastic rotation of every hinge (rad, absolute).
     fiber: forceBeamColumn 'plasticDeformation' (basic plastic deformations; 3D order eps, thz_i, thz_j, thy_i, thy_j, twist).
@@ -527,6 +552,19 @@ def hinge_rot():
                     v = max(abs(pd[1]), abs(pd[3])) if hg['end'] == 'i' else max(abs(pd[2]), abs(pd[4]))
                 elif len(pd) >= 3:
                     v = abs(pd[1] if hg['end'] == 'i' else pd[2])
+                # 'plasticDeformation' = total - initial-elastic deformation, so in RC it also contains CRACKING.
+                # A hinge counts as yielded (B) only once the steel in the end section reaches eps_y; the rotation
+                # accumulated before that (cracking) is subtracted from theta_p used for IO / LS / CP.
+                key = (e, hg['end'])
+                if key not in HYIELD:
+                    r_ = end_yield_ratio(e, hg['end'])
+                    if r_ is not None:
+                        if r_ >= 1.0:
+                            HYIELD[key] = v
+                        else:
+                            v = 0.0
+                if key in HYIELD:
+                    v = max(YIELD_TOL, v - HYIELD[key])
             elif hg.get('zl'):
                 d = list(ops.eleResponse(hg['zl'], 'deformation'))
                 e = hg['ele']
