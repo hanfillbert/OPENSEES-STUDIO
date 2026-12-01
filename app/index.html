@@ -5223,10 +5223,10 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
     const tog = h('a', { href: '#', onclick: (e) => { e.preventDefault(); const o = all.style.display === 'none'; all.style.display = o ? '' : 'none'; tog.textContent = (o ? '▼' : '▶') + ' All updates'; } }, '▶ All updates');
     const el = h('div', { id: 'splash' }, h('div', { class: 'spin' },
       h('div', { class: 'splogo' }, h('div', { class: 'spmark', html: '<svg viewBox="0 0 64 64"><path d="M10 56V14M54 56V14M10 14h44M10 35h44M10 14l44 21M54 14L10 35" fill="none" stroke="#1d2530" stroke-width="5" stroke-linecap="square"/><path d="M4 58h56" stroke="#1d2530" stroke-width="4"/></svg>' }), h('span', {}, 'OpenSees', h('em', {}, ' Studio'))),
-      h('h2', {}, 'Build it like ETABS, analyse it with OpenSees.'),
+      h('h2', {}, 'From grid lines to collapse, one step at a time.'),
       h('p', { class: 'spsub' }, 'Nonlinear structural analysis — pre- and post-processor for OpenSees, with OpenSeesPy built in'),
       h('div', { class: 'spfs' },
-        feat('Model like SAP2000 / ETABS', 'Grid lines, stories, plan and elevation views, snapping, copy, replicate and quick assign.'),
+        feat('Fast 3D modelling', 'Grid lines, stories, plan and elevation views, snapping, copy, replicate and quick assign.'),
         feat('Nonlinear from fiber to wall', 'Fiber sections, plastic hinges with ASCE 41 colours, MVLEM walls, infill struts and isolators.'),
         feat('Watch it respond', 'Live progress and response curves while it runs; step playback and video afterwards.'),
         feat('Checked with real OpenSees', 'Every build runs OpenSees inside the program and compares against closed-form and test results.')),

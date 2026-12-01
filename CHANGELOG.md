@@ -10,6 +10,7 @@
 - Explorer panel can be hidden (‹ tab, Display menu, Ctrl+E).
 - Define / Assign editors are floating pop-up windows (drag the title, resize from the corner).
 - Assign › Loads… / toolbar Load: one entry for joint, frame and area loads, chosen from the selection; assigned loads are shown in the view.
+- Start screen wording updated.
 - Add Load Pattern: unique names, and a linear static load case with the same name is created (as in ETABS).
 - Remaining Indonesian texts translated; consistent English UI.
 
