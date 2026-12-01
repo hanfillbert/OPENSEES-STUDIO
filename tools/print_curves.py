@@ -5,6 +5,26 @@ r = json.load(open(sys.argv[1], encoding='utf-8'))
 for name, c in r['cases'].items():
     if c.get('modes'):
         print('PERIODS', name, ' '.join('%.4f' % m['T'] for m in c['modes'][:3]))
+    if c.get('caseType') == 'TimeHistory':
+        h = c.get('hist', {})
+        print('TH', name, 'ok=%s' % c.get('ok'), c.get('msg'), 'time=%.0fs' % c.get('time', 0))
+        print('TH', name, 'peak drift', ' '.join('%s=%.5f' % kv for kv in c.get('driftEnv', {}).items()))
+        print('TH', name, 'residual drift', ' '.join('%s=%.5f' % kv for kv in c.get('residualDrift', {}).items()))
+        print('TH', name, 'PFA (g)', ' '.join('%s=%.3f' % kv for kv in c.get('pfa', {}).items()))
+        for k in ('roof', 'base'):
+            v = h.get(k)
+            if v and isinstance(v[0], (int, float)):
+                print('TH', name, 'max|%s|=%.4f' % (k, max(abs(x) for x in v)))
+        if h.get('time') and h.get('roof') and isinstance(h['roof'][0], (int, float)):
+            t, u = h['time'], h['roof']; step = max(1, len(t) // 400)
+            pts = ['%.2f,%.5f' % (t[i], u[i]) for i in range(0, len(t), step)]
+            for i in range(0, len(pts), 40):
+                print('THROOF', name, ' '.join(pts[i:i + 40]))
+        if h.get('base') and isinstance(h['base'][0], (int, float)):
+            t, v = h['time'], h['base']; step = max(1, len(t) // 400)
+            pts = ['%.2f,%.2f' % (t[i], v[i]) for i in range(0, len(t), step)]
+            for i in range(0, len(pts), 40):
+                print('THBASE', name, ' '.join(pts[i:i + 40]))
     cv = c.get('curve')
     if not cv:
         continue

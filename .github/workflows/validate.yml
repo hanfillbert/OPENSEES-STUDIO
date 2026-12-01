@@ -3,7 +3,7 @@ name: Validation (real OpenSees)
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'test/val_*.js', 'tools/**', '.github/workflows/validate.yml']
+    paths: ['src/**', 'test/val_*.js', 'test/ex_*.js', 'tools/**', '.github/workflows/validate.yml']
   workflow_dispatch:
 jobs:
   validate:
@@ -18,12 +18,14 @@ jobs:
           node-version: '20'
       - run: pip install "openseespy>=3.8.0.0"
       - name: Generate the models and their OpenSees scripts
-        run: node test/val_noh2017.js
+        run: |
+          node test/val_noh2017.js
+          node test/ex_wall_nltha.js
       - name: Run with OpenSees
         working-directory: test
         shell: pwsh
         run: |
-          foreach ($k in 'exp1','exp2','exp1b','exp2b','exp1c','exp2c') {
+          foreach ($k in 'exp1','exp2','exp1b','exp2b','exp1c','exp2c','exwall') {
             python -u "${k}_val.py" "--out=${k}_res.json" | Select-String -NotMatch '^@@P'
             if (-not (Test-Path "${k}_res.json")) { throw "$k produced no results" }
             python ..\tools\print_curves.py "${k}_res.json" | ForEach-Object { "[$k] $_" }
@@ -33,4 +35,4 @@ jobs:
           name: validation-results
           path: |
             test/*_res.json
-            app/contoh/Noh2017_*.oss.json
+            app/contoh/*.oss.json
