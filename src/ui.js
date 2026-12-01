@@ -78,7 +78,7 @@
         h('div', { id: 'runbar' }),
         h('div', { id: 'main' },
           h('div', { id: 'left' }, h('div', { class: 'ph' }, 'Model'), h('div', { class: 'tree', id: 'tree' })),
-          h('div', { id: 'center' }, h('div', { id: 'vpwrap' }, h('div', { class: 'vcell', id: 'vcell0' }, h('canvas', { id: 'vp' })), h('button', { id: 'leftToggle', title: 'Show / hide the explorer panel (Ctrl+E)', onclick: () => this.toggleLeft() }, '‹'), h('div', { id: 'vptitle' }), h('div', { id: 'legend' }),
+          h('div', { id: 'center' }, h('div', { id: 'vpwrap' }, h('div', { class: 'vcell', id: 'vcell0' }, h('canvas', { id: 'vp' })), h('div', { id: 'vptitle' }), h('div', { id: 'legend' }),
             h('div', { id: 'vphelp', html: 'Right-drag: orbit · Middle/Shift+right: pan · Wheel: zoom · Left-drag: box select' })), h('div', { id: 'modal' }), h('div', { id: 'dock' })),
           h('div', { id: 'right' }, h('div', { class: 'ph' }, h('span', { id: 'rtitle' }, 'Properties'), h('span', { class: 'small muted', id: 'rsub' })), h('div', { id: 'props', class: 'pp' }))),
         h('div', { id: 'statusbar' }, h('span', { id: 'stSel' }), h('span', { id: 'stInfo' }), h('span', { class: 'sp' }), h('span', { id: 'stXY' }), h('span', {}, 'Units: kN, m, t, s · MPa, mm')));
@@ -95,7 +95,7 @@
         ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
         ['Assign', [['Loads… (joints / frames / areas)', () => D.assignLoad()], '-', ['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
         ['Analyze', [['Check Model', () => D.checkModel()], ['Analysis Options…', () => D.analysisOptions()], ['Set Load Cases to Run…', () => D.runCases()], '-', ['Run Analysis…', () => D.runDialog(), 'F5'], ['Export Script .py…', () => (D.exportPy || D.runDialog)()], ['Import Results…', () => this.importResults()], '-', ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()], ['Create Report (HTML/PDF)…', () => OS.PostX.report()], ['Export Step Animation (WebM)…', () => OS.PostX.animate()]]],
-        ['Display', [['Show / Hide Explorer', () => this.toggleLeft(), 'Ctrl+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
+        ['View', [['Model Explorer (left panel) — show / hide', () => this.toggleLeft(), 'Ctrl+E'], ['Properties / Results Panel (right) — show / hide', () => this.toggleRight(), 'Ctrl+Shift+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
         ['Help', [['Start Screen…', () => OS.Splash.show()], ['Quick Guide', () => D.help()], ['About', () => D.about()]]],
       ];
     },
@@ -180,6 +180,7 @@
       if (m === 'post' && !this.R) { this.toast('No results yet. Run the analysis (or import a *_results.json file)', 3500); OS.Dlg.runDialog(); return; }
       this.mode = m; $('#mModel').classList.toggle('on', m === 'model'); $('#mPost').classList.toggle('on', m === 'post');
       if (m === 'post') { this.tool = 'select'; OS.Post.enter(); } else { OS.Post.exit(); }
+      this.layoutPanels();
       this.updateToolbar(); this.refreshProps(); this.viewer.dirty = true;
     },
     stepStory(d) {
@@ -463,7 +464,7 @@
       else if (e.ctrlKey && k === 'v') { e.preventDefault(); OS.Edit.paste(); }
       else if (e.ctrlKey && k === 'd') { e.preventDefault(); OS.Edit.replicate(); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); OS.Edit.move(); }
-      else if (e.ctrlKey && k === 'e') { e.preventDefault(); this.toggleLeft(); }
+      else if (e.ctrlKey && k === 'e') { e.preventDefault(); if (e.shiftKey) this.toggleRight(); else this.toggleLeft(); }
       else if (k === 'f8') { e.preventDefault(); this.viewer.snapOpt.ortho = !this.viewer.snapOpt.ortho; this.updateToolbar(); this.toast('Ortho ' + (this.viewer.snapOpt.ortho ? 'on' : 'off'), 1200); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); OS.Dlg.newModel(); }
       else if (k === 'enter' && this.viewer.poly && this.drawPts.length >= 3) this.finishPoly();
@@ -496,11 +497,15 @@
     // replace the whole model (File › Open, templates, examples, import): leave post-processing, drop old results,
     // close editors, reset the views — otherwise the old results stay on screen
     dirtyAll() { this.viewer.dirty = true; ((OS.Post && OS.Post.views) || []).forEach(v => { v.dirty = true; }); },
-    toggleLeft(show) {
-      const mn = $('#main'), on = show === undefined ? mn.classList.contains('noleft') : show;
-      mn.classList.toggle('noleft', !on); $('#leftToggle').textContent = on ? '‹' : '›';
-      setTimeout(() => { this.viewer.resize(); this.dirtyAll(); if (this.mode === 'post' && OS.Post.renderDock) OS.Post.renderDock(); }, 30);
+    // side panels: hidden = gone completely; View menu (or Ctrl+E / Ctrl+Shift+E) brings them back
+    layoutPanels() {
+      const mn = $('#main'), L = this.showLeft !== false, R = this.showRight !== false;
+      mn.style.gridTemplateColumns = [L ? (this.mode === 'post' ? 'auto' : '250px') : null, 'minmax(0,1fr)', R ? '280px' : null].filter(Boolean).join(' '); // hidden panels leave the grid
+      $('#left').style.display = L ? '' : 'none'; $('#right').style.display = R ? '' : 'none';
+      setTimeout(() => { this.viewer.resize(); ((OS.Post && OS.Post.views) || []).forEach(v => v.resize()); this.dirtyAll(); if (this.mode === 'post' && OS.Post.renderDock) OS.Post.renderDock(); }, 30);
     },
+    toggleLeft(show) { this.showLeft = show === undefined ? this.showLeft === false : show; this.layoutPanels(); this.toast(this.showLeft ? 'Model explorer shown' : 'Model explorer hidden — View › Model Explorer to show it again', 2500); },
+    toggleRight(show) { this.showRight = show === undefined ? this.showRight === false : show; this.layoutPanels(); this.toast(this.showRight ? 'Properties panel shown' : 'Properties panel hidden — View › Properties Panel to show it again', 2500); },
     replaceModel(M2) {
       this.snapshot();
       if (this.mode === 'post') this.setMode('model');

@@ -360,7 +360,7 @@
     },
     drawTitle(ctx, vw, d) {
       const st = this.st, light = st.bg === 'light'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#111' : '#eef'; ctx.textAlign = 'left';
-      ctx.fillText(st.mode === 'diagram' ? `${COMP_LBL[st.comp]} · ${st.key}` : `Support reactions · ${st.key}`, 14, 22);
+      ctx.fillText(st.mode === 'diagram' ? `${COMP_LBL[st.comp]} · ${st.key}` : st.mode === 'reac' ? `Support reactions · ${st.key}` : `Deformed shape · ${st.key}`, 14, 22);
       ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#333' : '#bcd'; ctx.fillText(d.label || '', 14, 38);
       if (st.mode === 'diagram' && this.diagMax) ctx.fillText(`max |${st.comp}| = ${OS.fmt(this.diagMax)}`, 14, 54);
     },
@@ -379,8 +379,10 @@
       const pal = ['#1663c7', '#d9480f', '#2b8a3e', '#7048e8'];
       series.forEach((s, k) => { ctx.strokeStyle = pal[k % 4]; ctx.lineWidth = 1.5; ctx.beginPath(); s.x.forEach((x, i) => i ? ctx.lineTo(X(x), Y(s.y[i])) : ctx.moveTo(X(x), Y(s.y[i]))); ctx.stroke(); });
       if (this.st.step >= 0 && r.snaps && r.snaps[this.st.step]) {
-        const sn = r.snaps[this.st.step], i = Math.min(m.x.length - 1, sn.step); const s0 = series[0];
-        ctx.fillStyle = '#e00'; ctx.beginPath(); ctx.arc(X(s0.x[i]), Y(s0.y[i]), 4, 0, 7); ctx.fill();
+        const sn = r.snaps[this.st.step], s1 = r.snaps[this.st.step + 1], kf = sn.step + (this.st.tw && s1 ? (s1.step - sn.step) * this.st.tw : 0), s0 = series[0], n = s0.x.length, i = Math.min(n - 1, Math.floor(kf)), j = Math.min(n - 1, i + 1), t = kf - Math.floor(kf);
+        const px = X(s0.x[i] + (s0.x[j] - s0.x[i]) * t), py = Y(s0.y[i] + (s0.y[j] - s0.y[i]) * t);
+        ctx.strokeStyle = '#e00'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(px, y0 + 30); ctx.lineTo(px, y0 + H - 22); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#e00'; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill();
       }
     },
     drawDiagrams(ctx, vw) {
@@ -502,11 +504,19 @@
       if (st.mode === 'diagram') Pn.append(A().row('Diagram scale', h('input', { type: 'range', min: 0.2, max: 4, step: 0.1, value: st.diagScale, oninput: e => { st.diagScale = +e.target.value; A().dirtyAll(); } })));
       if (r.type === 'env' && r.disp && r.disp.min) { const sides = [['max', 'Max'], ['min', 'Min']]; if (r.forcesEnv) sides.push(['env', 'NLTHA envelope']); Pn.append(A().row('Value', A().sel_(sides.map(s => s[1]), (sides.find(s => s[0] === st.side) || sides[0])[1], v => { st.side = sides.find(s => s[1] === v)[0]; st.step = -1; st.auto = true; re(); }))); }
       sec('Model display');
-      const ck = (lbl, key, fn) => h('label', { style: { display: 'inline-flex', gap: '4px', marginRight: '10px', fontSize: '12px' } }, h('input', { type: 'checkbox', checked: !!st[key], onchange: e => { st[key] = e.target.checked; (fn || re)(); } }), lbl);
-      Pn.append(h('div', {}, ck('Deformed', 'deformed', () => { st.auto = true; re(); }), ck('Mesh', 'mesh'), ck('Cracks', 'cracks'), ck('Yield/crush', 'yieldMk'), ck('Plastic hinges', 'hinges'), ck('Hinges at A (elastic)', 'hingeAll'), ck('Hinges: max over history', 'hingeEnv', re), ck('Principal vectors', 'vectors'), ck('Min/Max', 'minmax'), ck('Monitor', 'monitor')));
+      // only the options that apply to this model / case, grouped; one per line in two columns
+      const ck = (lbl, key, fn, tip) => h('label', { class: 'ckit', title: tip || '' }, h('input', { type: 'checkbox', checked: !!st[key], onchange: e => { st[key] = e.target.checked; (fn || re)(); if (key === 'hinges' || key === 'cracks') this.panel(Pn); } }), lbl);
+      const grp = (title, items) => { items = items.filter(Boolean); if (items.length) Pn.append(h('div', { class: 'ckgrp' }, h('div', { class: 'ckh' }, title), h('div', { class: 'ckgrid' }, ...items))); };
+      const hasShell = this.sh.length > 0, hasFib = (this.ord.fibers || []).length > 0, hasHinge = this.hg.length > 0, hasDamage = hasShell || hasFib || this.mv.length > 0;
+      grp('Shape', [ck('Deformed shape', 'deformed', () => { st.auto = true; re(); }), hasShell ? ck('Shell mesh lines', 'mesh') : null]);
       this.scaleInput = h('input', { type: 'number', step: 'any', value: +(+st.scale).toPrecision(3), onchange: e => { st.scale = parseFloat(e.target.value) || 1; A().dirtyAll(); } });
-      Pn.append(A().row('Deformation scale', h('div', { style: { display: 'flex', gap: '4px' } }, this.scaleInput, h('button', { class: 'btn', onclick: () => { st.auto = true; A().dirtyAll(); } }, 'Auto'))));
-      if (st.cracks) Pn.append(A().row('Min. crack (mm)', h('input', { type: 'number', step: 0.01, value: st.crackMin, onchange: e => { st.crackMin = parseFloat(e.target.value) || 0; A().dirtyAll(); } })));
+      if (st.deformed || st.mode === 'mode') Pn.append(A().row('Deformation scale', h('div', { style: { display: 'flex', gap: '4px' } }, this.scaleInput, h('button', { class: 'btn', onclick: () => { st.auto = true; A().dirtyAll(); } }, 'Auto'))));
+      if (st.mode !== 'mode') {
+        grp('Plastic hinges', hasHinge ? [ck('Show hinges', 'hinges', null, 'B / IO / LS / CP / C / E markers at the member ends'), st.hinges ? ck('Include elastic (A)', 'hingeAll') : null, st.hinges ? ck('Max over the history', 'hingeEnv', re, 'Worst state reached at any step instead of the current step') : null] : []);
+        grp('Damage', hasDamage ? [ck('Cracks', 'cracks', null, 'Crack pattern from concrete strains'), ck('Yield / crushing', 'yieldMk', null, 'Rebar yield and concrete crushing markers'), hasShell ? ck('Principal vectors', 'vectors') : null] : []);
+        if (st.cracks && hasDamage) Pn.append(A().row('Min. crack (mm)', h('input', { type: 'number', step: 0.01, value: st.crackMin, onchange: e => { st.crackMin = parseFloat(e.target.value) || 0; A().dirtyAll(); } })));
+        grp('Overlays', [st.mode === 'contour' ? ck('Min / Max labels', 'minmax') : null, r.mon ? ck('Monitor chart', 'monitor', null, 'Small base shear chart in the corner of the view') : null]);
+      }
       if (st.mode === 'contour') {
         sec('Color scale');
         Pn.append(A().row('Number of bands', h('input', { type: 'number', min: 0, max: 40, value: st.bands, onchange: e => { st.bands = Math.max(0, Math.min(40, parseInt(e.target.value) || 0)); A().dirtyAll(); } })),
@@ -606,6 +616,16 @@
           else p.st.forEach((s, i) => { x.push(p.vals[i]); y.push(s.z); });
           sers.push({ name: (multi ? k + ': ' : '') + QL[q] + (amp && q !== 'vx' && q !== 'vy' ? ` ×${amp.toFixed(2)}` : ''), x: x.map(v => v * (+c.sx || 1)), y, color: pal[sers.length % pal.length] });
         }));
+        // profile at the step shown in the viewport (step bar / playback), drawn over the final / envelope profile
+        const st = this.st, rk = (c.cases || []).includes(st.key) ? getR(st.key) : null;
+        if (rk && st.step >= 0 && rk.snaps && rk.snaps[st.step] && rk.mon && rk.mon.stories) {
+          const s0 = rk.snaps[st.step], s1 = rk.snaps[st.step + 1], kf = s0.step + (st.tw && s1 ? (s1.step - s0.step) * st.tw : 0), k0 = Math.floor(kf), t = kf - k0;
+          const rows = (rk.stories || []).slice().sort((a, b) => a.z - b.z);
+          (c.q || []).forEach(q => { const x = [], y = [], at = (nm) => { const a = (rk.mon.stories[nm] || {})[q]; if (!a || !a.length) return 0; const i = Math.min(a.length - 1, k0), j = Math.min(a.length - 1, k0 + 1); return (a[i] + (a[j] - a[i]) * t) * (amp && q !== 'vx' && q !== 'vy' ? amp : 1); };
+            const v = rows.map(r_ => at(r_.name)), stepQ = q === 'dx' || q === 'dy' || q === 'vx' || q === 'vy';
+            if (stepQ) { for (let i = 1; i < rows.length; i++) { x.push(v[i], v[i]); y.push(rows[i - 1].z, rows[i].z); } } else rows.forEach((r_, i) => { x.push(v[i]); y.push(r_.z); });
+            sers.push({ name: `${QL[q]} — step ${Math.round(kf)}`, x: x.map(w => w * (+c.sx || 1)), y, color: '#c92a2a', dash: [6, 3] }); });
+        }
         return { title: c.title || `Story profile — ${(c.cases || []).join(', ')}`, xl: c.xl || (c.q || []).map(q => QL[q]).join(' / '), yl: c.yl || 'Elevation (m)', series: sers, profile: true, refs: c.refs || [] };
       }
       (c.cases || []).forEach(k => {
@@ -707,8 +727,8 @@
       (d.marks || []).forEach((mk, k) => { const px = X(mk.x), py = Y(mk.y); x.fillStyle = OS.Hinge.color[mk.lv] || '#000'; x.strokeStyle = '#111'; x.lineWidth = 1; x.beginPath(); x.arc(px, py, 5.5, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#111'; x.textAlign = 'left'; x.font = 'bold 10px Segoe UI, sans-serif'; x.fillText(mk.lv, px + 7, py - 6 - (k % 2) * 10); });
       (d.refs || []).forEach(rf => { x.strokeStyle = '#c92a2a'; x.fillStyle = '#c92a2a'; x.setLineDash([6, 4]); x.lineWidth = 1.2; x.beginPath(); if (rf.axis === 'x') { x.moveTo(X(+rf.v), T); x.lineTo(X(+rf.v), H - B); } else { x.moveTo(L, Y(+rf.v)); x.lineTo(W - Rr, Y(+rf.v)); } x.stroke(); x.setLineDash([]); x.textAlign = 'left'; if (rf.label) x.fillText(rf.label, rf.axis === 'x' ? X(+rf.v) + 4 : L + 6, rf.axis === 'x' ? T + 10 : Y(+rf.v) - 4); });
       { // current step (step bar / playback): dashed line + dot on every step-indexed series of this case
-        const st = this.st, rr = this.R && (this.R.cases[c.key] || (this.R.combos || {})[c.key]);
-        if (st.step >= 0 && rr && rr.snaps && rr.snaps[st.step] && ['mon', 'monx', 'pushover', 'th', 'hyst', 'xy'].includes(c.type) && c.key === st.key) {
+        const st = this.st, ck_ = c.type === 'custom' ? ((c.cases || []).length === 1 && c.cases[0] === st.key && !['profile', 'ida', 'fragility', 'storyval'].includes(c.kind) ? st.key : null) : c.key, rr = ck_ && this.R && (this.R.cases[ck_] || (this.R.combos || {})[ck_]);
+        if (st.step >= 0 && rr && rr.snaps && rr.snaps[st.step] && ['mon', 'monx', 'pushover', 'th', 'hyst', 'xy', 'custom'].includes(c.type)) {
           const s0 = rr.snaps[st.step], s1 = rr.snaps[st.step + 1], kf = s0.step + (st.tw && s1 ? (s1.step - s0.step) * st.tw : 0);
           d.series.forEach((sr, si) => { const n = sr.x.length; if (n < 3) return; const k = Math.min(n - 1, Math.floor(kf)), t = Math.min(1, kf - k), k2 = Math.min(n - 1, k + 1);
             const xv = sr.x[k] + (sr.x[k2] - sr.x[k]) * t, yv = sr.y[k] + (sr.y[k2] - sr.y[k]) * t; if (!isFinite(xv) || !isFinite(yv)) return;
