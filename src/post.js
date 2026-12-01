@@ -232,10 +232,10 @@
       if (st.mode !== 'mode' && this.inf.length) this.drawInfill(ctx, vw, d, XY); else this.infCount = null;
       if (this.mv.length) this.drawMvlem(ctx, vw, d, XY, contour && q && (q.id === 'CrR' || q.id === 'YR') ? q.id : null);
       if (contour && F && st.minmax) this.drawMinMax(ctx, vw, F);
-      if (vw !== A().viewer) return; // auxiliary views: model only (legend, title and monitor in the main view)
+      if (vw !== A().viewer && !vw.dash) return; // auxiliary views: model only (legend, title and monitor in the main view and the dashboard)
       if (contour && F) this.drawLegend(ctx, vw, F, lo, hi, d);
       else { this.drawTitle(ctx, vw, d); if (this.hgCount || this.infCount) this.drawHingeLegend(ctx, 14, 64, light); }
-      if (st.monitor && r.mon) this.drawMonitor(ctx, vw, r);
+      if (st.monitor && r.mon && !vw.dash) this.drawMonitor(ctx, vw, r);
     },
     seg(ctx, s, t0, t1, col, lw) { const a = s[0], b = s[1]; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0); ctx.lineTo(a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1); ctx.stroke(); },
     fillInterp(ctx, s, vals, lo, hi) { // banded fill of a quad/triangle by subdividing with interpolated values
@@ -549,6 +549,7 @@
       Pn.append(info);
       if (r.modes && st.mode === 'mode') { const tb = h('table', { class: 't', style: { marginTop: '6px', fontSize: '11px' } }, h('tr', {}, ...['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'].map(t => h('th', {}, t)))); r.modes.slice(0, 15).forEach(m => tb.append(h('tr', { style: { cursor: 'pointer' }, onclick: () => { st.modeNo = m.mode; st.auto = true; re(); } }, h('td', {}, String(m.mode)), h('td', {}, m.T.toFixed(4)), h('td', {}, (m.Ux * 100).toFixed(1) + '%'), h('td', {}, (m.Uy * 100).toFixed(1) + '%'), h('td', {}, (m.SumUx * 100).toFixed(1) + '%'), h('td', {}, (m.SumUy * 100).toFixed(1) + '%')))); Pn.append(tb); }
       if (this.picked) Pn.append(this.pickedInfo());
+      if (r.snaps && r.snaps.length > 1) Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => OS.Dash.open() }, '▶ Response dashboard'), h('button', { class: 'btn', onclick: () => OS.PostX.animate() }, 'Video of the view')));
       sec('Charts & tables');
       Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'btn', onclick: () => { this.dockTab = 'tables'; this.renderDock(); } }, 'Tables')),
         h('div', { class: 'small muted' }, `Run ${R.meta.date} · OpenSees ${R.meta.opensees} · ${R.meta.runtime} s`));

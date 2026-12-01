@@ -15,6 +15,7 @@
 - Model display options grouped (Shape, Plastic hinges, Damage, Overlays); only the options that apply to the model and case are shown.
 - New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa). Internal forces are stored with every step snapshot, so these contours and the force diagrams follow the step bar and playback.
 - Time-history charts added and shown by default: base shear vs time, roof displacement vs time, ground acceleration vs time, roof displacement vs base shear, energy vs time.
+- Response dashboard (Analyze menu or "▶ Response dashboard" in the results panel): 3D view with the current contour / damage levels, four story profiles (displacement, inter-story drift, story shear, overturning moment — minimum, maximum, current step) and the ground-acceleration (or capacity) history with a moving point. Play, PNG, and one-click video recording of the whole dashboard.
 - Compact one-row toolbar with smaller icons.
 - Step-following charts: the whole curve stays as it is and only a red point moves with the step / time (charts panel and the monitor in the view).
 - Charts follow the step / time: red marker on pushover, time-history and custom step charts; story profiles draw the profile at the current step over the final / envelope one; the monitor overlay follows playback smoothly.

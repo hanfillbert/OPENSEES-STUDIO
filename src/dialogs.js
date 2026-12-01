@@ -8,6 +8,7 @@
   const OPTL = { ya: 'yes', tidak: 'no', 'rata-rata': 'mean', 'tidak di bawah': 'not below', 'Frame type': 'Frame type', Tumpuan: 'Support', material: 'material' }; // stored values kept for model compatibility
   const D = OS.Dlg = {};
   D.open = (title, body, buttons, wide) => {
+    if (D._onClose) { const f = D._onClose; D._onClose = null; f(); }
     const m = $('#modal'); m.innerHTML = '';
     const dlg = h('div', { class: 'dlg', style: wide ? { width: typeof wide === 'string' ? wide : 'min(1100px,97vw)' } : {} },
       h('div', { class: 'hd' }, h('span', {}, title), h('button', { onclick: () => D.close(), title: 'Close' }, '×')), h('div', { class: 'bd' }, body),
@@ -31,7 +32,7 @@
     }
     return dlg;
   };
-  D.close = () => { $('#modal').classList.remove('show'); $('#modal').innerHTML = ''; A().changed(); };
+  D.close = () => { if (D._onClose) { const f = D._onClose; D._onClose = null; f(); } $('#modal').classList.remove('show'); $('#modal').innerHTML = ''; A().changed(); };
   const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
 
   // ---------- generic form ----------
