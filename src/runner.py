@@ -231,19 +231,39 @@ def static_setup(dlam):
     ops.analysis('Static')
 
 
+CONV = []  # per analysis step: [iterations, last residual norm, how it converged (0 Newton, 1..k other algorithm, 9 substeps, -1 failed)]
+
+
+def conv_info():
+    it, nr = 0, 0.0
+    try:
+        it = int(ops.testIter())
+    except Exception:
+        pass
+    try:
+        ns = list(ops.testNorm())
+        nr = float(ns[-1]) if ns else 0.0
+    except Exception:
+        pass
+    return it, nr
+
+
 def try_step(dt=None, substep_fn=None):
     ok = ops.analyze(1) if dt is None else ops.analyze(1, dt)
     if ok == 0:
+        CONV.append(list(conv_info()) + [0])
         return 0
-    for a in ALGOS[1:]:
+    for k, a in enumerate(ALGOS[1:], 1):
         ops.algorithm(*a)
         ok = ops.analyze(1) if dt is None else ops.analyze(1, dt)
         if ok == 0:
+            CONV.append(list(conv_info()) + [k])
             ops.algorithm('Newton')
             return 0
     ops.algorithm('Newton')
     if substep_fn:
         ok = substep_fn()
+    CONV.append(list(conv_info()) + [9 if ok == 0 else -1])
     return ok
 
 
@@ -618,6 +638,7 @@ class Rec:
     def __init__(self, n, xname):
         self.n, self.every, self.xname = n, max(1, n // SNAPS), xname
         self.severy = max(1, n // 1500)
+        self.c0 = len(CONV)
         self.snaps = []
         self.mon = {'xname': xname, 'x': [0.0], 'V': [[0.0, 0.0, 0.0]], 'series': {mo['name']: [0.0] for mo in MON}, 'dof': {mo['name']: mo['dof'] for mo in MON},
                     'stories': {s['name']: {k: [0.0] for k in ('ux', 'uy', 'dx', 'dy', 'vx', 'vy')} for s in STORIES}}
@@ -647,7 +668,7 @@ class Rec:
         # live chart in the GUI: control variable, roof displacement and base shear (about 1500 points per case)
         if (k + 1) % self.severy == 0 or k == self.n - 1:
             print('@@S ' + json.dumps({'c': PROG['case'], 'k': k + 1, 'x': rnd(x), 'ux': top['ux'] if top else 0.0, 'uy': top['uy'] if top else 0.0,
-                                       'vx': rnd(V[0]), 'vy': rnd(V[1])}), flush=True)
+                                       'vx': rnd(V[0]), 'vy': rnd(V[1]), 'it': CONV[-1][0] if CONV else 0, 'hw': CONV[-1][2] if CONV else 0}), flush=True)
         hp, inf = None, None
         if INFILLS:
             inf = infill_strain()
@@ -688,6 +709,9 @@ class Rec:
 
     def out(self):
         o = {'snaps': self.snaps, 'mon': self.mon}
+        cv = CONV[self.c0:]
+        o['conv'] = {'it': [c[0] for c in cv], 'norm': [float('%.3e' % c[1]) for c in cv], 'how': [c[2] for c in cv],
+                     'algos': [' '.join(str(x) for x in a) for a in ALGOS]}
         if HINGES:
             o['hingeMax'] = [rnd(v, 4) for v in self.hmax]
         if INFILLS:

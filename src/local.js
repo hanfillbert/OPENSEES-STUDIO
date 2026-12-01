@@ -47,9 +47,10 @@
     const foot = h('span', { class: 'rbbtns' });
     const bars = h('div', { style: { maxHeight: '120px', overflow: 'auto' } }), logBox = h('pre', { class: 'rblog' });
     const liveCv = h('canvas', { class: 'rblive' }), liveSel = h('select', { class: 'small', onchange: () => { st.pick = liveSel.value; drawLive(); } });
+    const liveWhat = h('select', { class: 'small', onchange: () => { st.what = liveWhat.value; drawLive(); } }, h('option', { value: 'resp' }, 'Response'), h('option', { value: 'conv' }, 'Convergence (iterations per step)'));
     const details = h('div', { class: 'rbdet', style: { display: st.open ? '' : 'none' } },
       h('div', { class: 'rbleft' }, bars, logBox, h('div', { class: 'small muted' }, 'Working folder: ' + jobs[0].dir)),
-      h('div', { class: 'rbright' }, h('div', { class: 'small', style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('b', {}, 'Live response'), liveSel), liveCv));
+      h('div', { class: 'rbright' }, h('div', { class: 'small', style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('b', {}, 'Live'), liveSel, liveWhat), liveCv));
     rb.append(h('div', { class: 'rbtop' }, title, pct, time, h('span', { style: { flex: 1 } }), togg, foot), barWrap, details);
     // live chart: axes grow to the largest value reached so far (never shrink); the dashed line marks the current step
     const drawLive = () => {
@@ -57,6 +58,17 @@
       if (liveSel.options.length !== keys.length) { liveSel.innerHTML = ''; keys.forEach(k => liveSel.append(h('option', { value: k }, k))); }
       const key = st.pick && st.live[st.pick] ? st.pick : st.cur || keys[keys.length - 1]; liveSel.value = key;
       const P = st.live[key], c = caseOf[key] || {}, th = /TimeHistory|IDA/.test(c.type || ''), di = (c.dir || 'X') === 'Y' ? 1 : 0;
+      if (st.what === 'conv') { // iterations per step: green = Newton, orange = other algorithm / substeps, red = not converged
+        const dpr = G.devicePixelRatio || 1, W = liveCv.clientWidth || 420, H = liveCv.clientHeight || 170; liveCv.width = W * dpr; liveCv.height = H * dpr;
+        const g = liveCv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+        const its = P.map(p => p.it || 0), mx = Math.max(5, ...its), L0 = 34, B0 = H - 22, T0 = 14, n = P.length, kmax = Math.max(n, P.length ? P[P.length - 1].k : 1);
+        g.strokeStyle = '#e3e8ef'; g.fillStyle = '#5d6b7c'; g.font = '10px Segoe UI, sans-serif'; g.textAlign = 'right';
+        for (let k = 0; k <= 4; k++) { const v = mx * k / 4, y = B0 - (B0 - T0) * k / 4; g.beginPath(); g.moveTo(L0, y); g.lineTo(W - 6, y); g.stroke(); g.fillText(v.toFixed(0), L0 - 4, y + 3); }
+        P.forEach(p => { const x = L0 + (p.k / kmax) * (W - L0 - 8), y = B0 - (p.it || 0) / mx * (B0 - T0); g.fillStyle = p.hw < 0 ? '#c92a2a' : p.hw > 0 ? '#e67700' : '#2b8a3e'; g.fillRect(x - 1, y - 1, 3, 3); });
+        const nO = P.filter(p => !p.hw).length, nA = P.filter(p => p.hw > 0).length, nB = P.filter(p => p.hw < 0).length;
+        g.textAlign = 'left'; g.fillStyle = '#3a4757'; g.fillText(`iterations per step · ● Newton ${nO}  ● other / substeps ${nA}  ● not converged ${nB}`, L0 + 4, 11);
+        g.textAlign = 'center'; g.fillText('analysis step', (L0 + W) / 2, H - 4); return;
+      }
       const pts = P.map(p => th ? [p.x, di ? p.uy : p.ux] : [di ? p.uy : p.ux, di ? p.vy : p.vx]);
       const lim = st.lim[key] = st.lim[key] || { x0: 0, x1: 1e-9, y0: 0, y1: 1e-9 };
       pts.forEach(([x, y]) => { lim.x0 = Math.min(lim.x0, x); lim.x1 = Math.max(lim.x1, x); lim.y0 = Math.min(lim.y0, y); lim.y1 = Math.max(lim.y1, y); });

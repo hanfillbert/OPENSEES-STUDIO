@@ -444,10 +444,18 @@
         const si = info.si, n = si.m, w = info.Lw / n, nb = Math.max(1, Math.round(si.bFrac * n));
         const rho = Array.from({ length: n }, (_, k) => (k < nb || k >= n - nb) ? si.rhoB : si.rhoW);
         const matC = rho.map((_, k) => (k < nb || k >= n - nb) ? si.mCb : si.mC), matS = rho.map(() => si.mS);
-        const tag = ++eTag, sh = umat('Elastic', [si.G * si.t * info.Lw]); // shear spring G·Aw (as in the MVLEM examples)
-        A.elements.push({ tag, type: 'MVLEM_3D', nodes: info.order, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), rho, matC, matS, matSh: sh, c: 0.4 });
-        A.mvlem.push({ tag, aid: ar.id, nodes: info.order, m: n, L: +info.Lw.toFixed(4), h: +info.hw.toFixed(4), t: si.t, ecr: si.ft / si.E, ey: si.fy / si.Es });
-        const qsw = si.gamma * si.t; if (qsw > 0) info.order.forEach(t => weightAt(t, qsw * info.Lw * info.hw / 4, true));
+        const sh = umat('Elastic', [si.G * si.t * info.Lw]); // shear spring G·Aw (as in the MVLEM examples)
+        // vertical subdivision of the story panel: nv stacked MVLEM_3D elements (0 = auto: element height ≈ macro-fiber width → square mesh)
+        const nv = Math.max(1, Math.min(20, +si.s.nv > 0 ? Math.round(+si.s.nv) : Math.round(info.hw / w) || 1));
+        const [bl, br, tr, tl] = info.order, lerp = (a, b, t) => coord[a].map((x, i) => x + (coord[b][i] - x) * t);
+        const Ls = [bl], Rs = [br]; for (let j = 1; j < nv; j++) { Ls.push(node(...lerp(bl, tl, j / nv))); Rs.push(node(...lerp(br, tr, j / nv))); } Ls.push(tl); Rs.push(tr);
+        const qsw = si.gamma * si.t;
+        for (let j = 0; j < nv; j++) {
+          const tag = ++eTag, nodes = [Ls[j], Rs[j], Rs[j + 1], Ls[j + 1]], hj = info.hw / nv;
+          A.elements.push({ tag, type: 'MVLEM_3D', nodes, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), rho, matC, matS, matSh: sh, c: 0.4 });
+          A.mvlem.push({ tag, aid: ar.id, nodes, m: n, L: +info.Lw.toFixed(4), h: +hj.toFixed(4), t: si.t, ecr: si.ft / si.E, ey: si.fy / si.Es });
+          if (qsw > 0) nodes.forEach(t => weightAt(t, qsw * info.Lw * hj / 4, true));
+        }
         return;
       }
       if (info.si.infill) {

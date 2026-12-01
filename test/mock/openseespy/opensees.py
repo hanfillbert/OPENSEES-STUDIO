@@ -102,3 +102,5 @@ def nodeAccel(t,d=None):
 
 def frictionModel(tp,t,*a): assert tp=='Coulomb' and len(a)==1; S.setdefault('frn',set()).add(t)
 def getNodeTags(): return sorted(S['nodes'])
+def testIter(): import math; return 2+int(3*abs(math.sin(S['t']*7)))
+def testNorm(): import math; return [1e-3, 1e-7*(1+abs(math.sin(S['t'])))]

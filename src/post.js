@@ -546,6 +546,10 @@
       Pn.append(A().row('Z cut from/to', h('div', { style: { display: 'flex', gap: '4px' } }, zsel(Math.max(st.zlo, this.zmin), v => { st.zlo = v; re(); }), zsel(Math.min(st.zhi, this.zmax), v => { st.zhi = v; re(); }))));
       Pn.append(A().row('Background', A().sel_(['light', 'dark'], st.bg, v => { st.bg = v; this.refresh(); })));
       const info = h('div', { class: r.ok === false ? 'note' : 'okbox' }, (r.ok === false ? '⚠ ' : '✓ ') + (r.msg || '') + (r.time != null ? ` · ${r.time} s` : ''));
+      if (r.conv && r.conv.how.length) { const hw = r.conv.how, nOk = hw.filter(x => x === 0).length, nAlt = hw.filter(x => x > 0).length, nBad = hw.filter(x => x < 0).length;
+        Pn.append(h('div', { class: nBad ? 'note' : 'okbox', style: { marginTop: '4px' } }, `Convergence: ${hw.length} steps · ${nOk} Newton · ${nAlt} other algorithm / substeps · ${nBad} not converged`,
+          h('div', { class: 'btns', style: { marginTop: '4px' } }, h('button', { class: 'btn', onclick: () => this.addChart({ type: 'custom', kind: 'conv', cases: [st.key], q: 'it', title: 'Convergence: iterations per step — ' + st.key }) }, '+ Iterations chart'),
+            h('button', { class: 'btn', onclick: () => this.addChart({ type: 'custom', kind: 'conv', cases: [st.key], q: 'norm', title: 'Convergence: residual norm — ' + st.key }) }, '+ Norm chart')))); }
       Pn.append(info);
       if (r.modes && st.mode === 'mode') { const tb = h('table', { class: 't', style: { marginTop: '6px', fontSize: '11px' } }, h('tr', {}, ...['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'].map(t => h('th', {}, t)))); r.modes.slice(0, 15).forEach(m => tb.append(h('tr', { style: { cursor: 'pointer' }, onclick: () => { st.modeNo = m.mode; st.auto = true; re(); } }, h('td', {}, String(m.mode)), h('td', {}, m.T.toFixed(4)), h('td', {}, (m.Ux * 100).toFixed(1) + '%'), h('td', {}, (m.Uy * 100).toFixed(1) + '%'), h('td', {}, (m.SumUx * 100).toFixed(1) + '%'), h('td', {}, (m.SumUy * 100).toFixed(1) + '%')))); Pn.append(tb); }
       if (this.picked) Pn.append(this.pickedInfo());
@@ -622,6 +626,17 @@
       const getR = (k) => R.cases[k] || (R.combos || {})[k];
       const QL = { ux: 'Displacement X (m)', uy: 'Displacement Y (m)', dx: 'Story drift X', dy: 'Story drift Y', vx: 'Story shear X (kN)', vy: 'Story shear Y (kN)' };
       const multi = (c.cases || []).length > 1;
+      if (c.kind === 'conv') { // convergence per analysis step: iterations or residual norm; colour = how the step converged
+        const r = getR((c.cases || [])[0]), cv = r && r.conv; if (!cv || !cv.it.length) return null;
+        const idx = cv.it.map((_, i) => i + 1), val = c.q === 'norm' ? cv.norm.map(v => v > 0 ? Math.log10(v) : null) : cv.it;
+        const cat = (f) => { const x = [], y = []; cv.how.forEach((hw, i) => { if (f(hw) && val[i] != null) { x.push(idx[i]); y.push(val[i]); } }); return { x, y }; };
+        const ok = cat(hw => hw === 0), alt = cat(hw => hw > 0), bad = cat(hw => hw < 0), na = cv.how.length;
+        const ser = [{ name: c.q === 'norm' ? 'log10 residual norm' : 'Iterations', x: idx, y: val.map(v => v == null ? 0 : v), color: '#9aa7b8' }];
+        if (ok.x.length) ser.push(Object.assign({ name: `Converged — Newton (${ok.x.length})`, color: '#2b8a3e', pts: true }, ok));
+        if (alt.x.length) ser.push(Object.assign({ name: `Converged — other algorithm / substeps (${alt.x.length})`, color: '#e67700', pts: true }, alt));
+        if (bad.x.length) ser.push(Object.assign({ name: `NOT converged (${bad.x.length})`, color: '#c92a2a', pts: true }, bad));
+        return { title: c.title || `Convergence — ${c.cases[0]} (${na} steps)`, xl: 'Analysis step', yl: c.q === 'norm' ? 'log10 (last residual norm)' : 'Iterations per step', series: ser, refs: c.refs || [] };
+      }
       if (c.kind === 'profile') {
         const amp = c.amp ? (+c.Cd || 1) / (+c.Ie || 1) : 0;
         (c.cases || []).forEach(k => (c.q || []).forEach(q => {
@@ -667,6 +682,8 @@
         ...(() => { const ida = Object.keys(R.cases).filter(k => R.cases[k].ida), th = Object.keys(R.cases).filter(k => R.cases[k].residualDrift); return [
           ...(ida.length ? [['IDA curves (max drift vs IM)', { kind: 'ida', key: ida[0] }], ['Fragility curves (lognormal)', { kind: 'fragility', key: ida[0] }]] : []),
           ...(th.length ? [['Residual story drift (NLTHA)', { kind: 'storyval', cases: th, q: 'residualDrift', refs: [{ axis: 'x', v: 0.005, label: '0.5% (common repairability limit)' }] }], ['Peak floor acceleration (PFA)', { kind: 'storyval', cases: th, q: 'pfa' }], ['Max story drift (NLTHA)', { kind: 'storyval', cases: th, q: 'driftEnv' }]] : [])]; })(),
+        ['Convergence: iterations per step', { kind: 'conv', cases: has(c => c.conv).slice(0, 1), q: 'it' }],
+        ['Convergence: residual norm per step', { kind: 'conv', cases: has(c => c.conv).slice(0, 1), q: 'norm' }],
         ['Hinges per state vs roof drift (pushover)', { kind: 'xy', cases: (po.length ? po : nl).slice(0, 1), x: 'roofRx', ys: ['h:B', 'h:IO', 'h:LS', 'h:CP', 'h:C', 'h:E'], absX: true, hingeMarks: false }],
         ['Story hysteresis: drift vs shear (story 1)', { kind: 'xy', cases: th.length ? th : nl, x: `st:${s1}:dx`, ys: [`st:${s1}:vx`] }],
         ['Global hysteresis: roof drift vs base shear', { kind: 'xy', cases: th.length ? th : nl, x: 'roofRx', ys: ['VX'] }],
@@ -681,7 +698,7 @@
       ].filter(([, c]) => c.key || (c.cases || []).length);
     },
     autoCharts() {
-      const R = this.R, P_ = this.presets(), want = ['Base shear vs time', 'Roof displacement vs time', 'IDA curves (max drift vs IM)', 'Fragility curves (lognormal)', 'Residual story drift (NLTHA)', 'Story shear (profile)', 'Story drift + SNI limit (Cd/Ie)', 'Capacity curve: roof drift vs V/W', 'Story hysteresis: drift vs shear (story 1)', 'Max story drift — NLTHA/pushover (envelope)'];
+      const R = this.R, P_ = this.presets(), want = ['Base shear vs time', 'Roof displacement vs time', 'Convergence: iterations per step', 'IDA curves (max drift vs IM)', 'Fragility curves (lognormal)', 'Residual story drift (NLTHA)', 'Story shear (profile)', 'Story drift + SNI limit (Cd/Ie)', 'Capacity curve: roof drift vs V/W', 'Story hysteresis: drift vs shear (story 1)', 'Max story drift — NLTHA/pushover (envelope)'];
       P_.filter(([n]) => want.includes(n)).sort((a, b) => want.indexOf(a[0]) - want.indexOf(b[0])).forEach(([n, c]) => this.charts.push(Object.assign({ id: OS.uid('c'), type: 'custom', title: n }, OS.clone(c))));
       const modal = Object.entries(R.cases).find(([, c]) => c.modes); if (modal) this.charts.push({ id: OS.uid('c'), type: 'modal', key: modal[0] });
     },
@@ -753,7 +770,7 @@
         const st = this.st, ck_ = c.type === 'custom' ? ((c.cases || []).length === 1 && c.cases[0] === st.key && !['profile', 'ida', 'fragility', 'storyval'].includes(c.kind) ? st.key : null) : c.key, rr = ck_ && this.R && (this.R.cases[ck_] || (this.R.combos || {})[ck_]);
         if (st.step >= 0 && rr && rr.snaps && rr.snaps[st.step] && ['mon', 'monx', 'pushover', 'th', 'hyst', 'xy', 'custom'].includes(c.type)) {
           const s0 = rr.snaps[st.step], s1 = rr.snaps[st.step + 1], kf = s0.step + (st.tw && s1 ? (s1.step - s0.step) * st.tw : 0);
-          d.series.forEach((sr, si) => { const n = sr.x.length; if (n < 3) return; const k = Math.min(n - 1, Math.floor(kf)), t = Math.min(1, kf - k), k2 = Math.min(n - 1, k + 1);
+          d.series.forEach((sr, si) => { const n = sr.x.length; if (n < 3 || sr.pts) return; const k = Math.min(n - 1, Math.floor(kf)), t = Math.min(1, kf - k), k2 = Math.min(n - 1, k + 1);
             const xv = sr.x[k] + (sr.x[k2] - sr.x[k]) * t, yv = sr.y[k] + (sr.y[k2] - sr.y[k]) * t; if (!isFinite(xv) || !isFinite(yv)) return;
             // the full curve stays as it is; only the red point moves with the step / time
             x.fillStyle = '#e00'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(X(xv), Y(yv), 5.5, 0, 7); x.fill(); x.stroke(); });
