@@ -80,20 +80,18 @@ function make(k) {
   M.combos = [];
   M.diaphragms = {};
   M.monitors = [];
-  M.settings = Object.assign({}, M.settings, { meshSize: 10, intPts: 5, pdelta: true });
+  M.settings = Object.assign({}, M.settings, { meshSize: 10, intPts: 5, pdelta: false }); // paper: geometric transformation not stated -> Linear
   M.notes = `Validation of ${S.title} after Mohammad Noh et al. (2017) Eng. Struct. 150:599-621, Section 4 / Model 1. ` +
     `Units kN-m (sections mm, materials MPa). Assumed (not in the paper): clear cover ${S.cover} mm, cycle amplitudes ${S.ampsMM.join(', ')} mm (1 cycle each).`;
   return { M, S };
 }
 
-// Diagnostic variant (CI only): beam kept elastic -> plastic hinges forced into the columns.
+// Variants run in CI (sensitivity study): A = as delivered (fiber beam, no P-Delta)
+//   B = fiber beam + P-Delta, C = elastic beam (hinges forced into the columns), no P-Delta
 for (const k of Object.keys(SPEC)) {
-  const { M } = make(k);
-  M.frameSections[1].behavior = 'Elastic';
-  const a = OS.buildAnalysis(M);
-  fs.writeFileSync(`${__dirname}/${k.toLowerCase()}b_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
-  M.settings.pdelta = false; // ... and without P-Delta
-  fs.writeFileSync(`${__dirname}/${k.toLowerCase()}c_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(OS.buildAnalysis(M))));
+  const kk = k.toLowerCase(), out = (tag, M) => fs.writeFileSync(`${__dirname}/${kk}${tag}_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(OS.buildAnalysis(M))));
+  let { M } = make(k); M.settings.pdelta = true; out('b', M);
+  ({ M } = make(k)); M.frameSections[1].behavior = 'Elastic'; out('c', M);
 }
 for (const k of Object.keys(SPEC)) {
   const { M, S } = make(k);

@@ -327,7 +327,7 @@
  "diaphragms": {},
  "settings": {
   "meshSize": 10,
-  "pdelta": true,
+  "pdelta": false,
   "g": 9.81,
   "intPts": 5,
   "rigidK": 1000000000,
