@@ -683,7 +683,8 @@ class Rec:
                                'fib': [rnd(v, 4) for t in FIBER_TAGS for v in fr[t]],
                                'hp': [rnd(v, 4) for v in (hp or [])],
                                'inf': [rnd(v, 4) for v in (inf or [])],
-                               'mv': mvlem_results() if MVLEM else []})
+                               'mv': mvlem_results() if MVLEM else [],
+                               'frc': [round(v, 2) for e in FRAME_TAGS for v in frame_forces(e)]})  # N V2 V3 T M2 M3 at NST stations, per frame
 
     def out(self):
         o = {'snaps': self.snaps, 'mon': self.mon}
@@ -1439,7 +1440,7 @@ def main():
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
                      'infills': INFILLS, 'mvlem': MVLEM,
                      'fiberNp': FIBER, 'monitors': MON,
-                     'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS}},
+                     'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
            'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
     with open(OUT, 'w', encoding='utf-8') as fh:

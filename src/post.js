@@ -42,7 +42,7 @@
       this.fr = R.model.frames; this.sh = R.model.shells.filter(s => s.tag); this.shM = R.model.shells.filter(s => !s.tag); this.lk = R.model.links || [];
       this.sp = R.model.secPost || {}; this.shInfo = R.model.shellInfo || {}; this.fnp = R.model.fiberNp || {};
       this.mv = R.model.mvlem || []; this.inf = R.model.infills || []; this.hg = R.model.hinges || []; this.frTag = new Map(this.fr.map(f => [f.tag, f])); this.hgOf = new Map(); this.hg.forEach((g, i) => { const a = this.hgOf.get(g.ele) || []; a.push(i); this.hgOf.set(g.ele, a); });
-      const ord = R.model.order || {}; this.ord = { nodes: ord.nodes || [], shells: ord.shells || [], fibers: ord.fibers || [] };
+      const ord = R.model.order || {}; this.ord = { nodes: ord.nodes || [], shells: ord.shells || [], fibers: ord.fibers || [], frames: ord.frames || [] };
       this.ordIdx = {}; ['nodes', 'shells', 'fibers'].forEach(k => { const m = new Map(); this.ord[k].forEach((t, i) => m.set(t, i)); this.ordIdx[k] = m; });
       this.fibOff = new Map(); let off = 0; this.ord.fibers.forEach(t => { this.fibOff.set(t, off); off += 6 * (this.fnp[t] || 5); });
       this.shAxes = {}; this.sh.forEach(s => { this.shAxes[s.tag] = this.axesOf(s.nodes.map(t => this.coord[t])); });
@@ -75,6 +75,7 @@
         const sw = O.shells.length ? Math.round(sn.shell.length / O.shells.length) : 10;
         O.shells.forEach((t, i) => { const a = sn.shell.slice(sw * i, sw * i + sw); d.shell.set(t, { N: a.slice(0, 3), M: a.slice(3, 6), ep: [a[6], a[7]], th: [a[8], a[9]], es: sw > 10 ? a[10] : null }); });
         d.hp = sn.hp || null; d.inf = sn.inf || null; d.mv = sn.mv || null;
+        if (sn.frc && sn.frc.length && O.frames.length) { const nn = 6 * this.nst; d.forces = {}; O.frames.forEach((t, i) => { d.forces[t] = sn.frc.slice(nn * i, nn * i + nn); }); } // internal forces at this step
         O.fibers.forEach(t => { const o = this.fibOff.get(t), n = 6 * (this.fnp[t] || 5); d.fib.set(t, sn.fib.slice(o, o + n)); });
         d.label = `Step ${tw ? Math.round(lerp(s0.step, s1.step)) : sn.step} · ${r.mon ? r.mon.xname : 'x'} = ${OS.fmt(tw ? lerp(s0.x, s1.x) : sn.x)}`;
       } else {
