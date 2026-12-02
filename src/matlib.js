@@ -492,7 +492,7 @@
   // o: { fc, EcRule, ftRule, ec0Rule, ecuRule, wc } (concrete) or { grade, fy, fu, Es } (rebar / steel). Returns { set: {...}, notes: [...] }.
   Mat.EcRules = ['SNI 2847 / ACI 318: 4700√f′c', 'ACI 318 with unit weight: 0.043·wc^1.5·√f′c', 'fib MC2010: 21500·((f′c+8)/10)^(1/3)'];
   Mat.ftRules = ['Direct tension 0.33√f′c', 'Modulus of rupture 0.62√f′c (SNI 2847)', 'fib MC2010: 0.30·f′c^(2/3)'];
-  Mat.ec0Rules = ['0.002', 'Chang & Mander: f′c^¼ / 1153', 'fib MC2010 εc1'];
+  Mat.ec0Rules = ['0.002', 'Chang & Mander: f′c^¼ / 1153', 'Eurocode 2: εc1 = 0.7·(f′c+8)^0.31 ‰ ≤ 2.8 ‰'];
   Mat.rebarGrades = { 'BJTS 280': [280, 350], 'BJTS 420A': [420, 525], 'BJTS 420B': [420, 525], 'BJTS 520': [520, 650], 'ASTM A615 Gr60': [414, 621], 'ASTM A706 Gr60': [414, 552], 'BJ 41 (structural steel)': [250, 410], 'Custom': null };
   Mat.calc = (m, o) => {
     const notes = [], set = {};
