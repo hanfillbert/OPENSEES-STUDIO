@@ -331,7 +331,11 @@ def main():
         except Exception:
             pass
         webview.create_window('OpenSees Studio', url, width=1500, height=920, maximized=True)
-        webview.start()
+        ico = os.path.join(HERE, 'icon.ico')
+        try:
+            webview.start(icon=ico if os.path.exists(ico) else None)
+        except TypeError:   # older pywebview without the icon argument
+            webview.start()
     except Exception:
         webbrowser.open(url)
         try:

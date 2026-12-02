@@ -6,7 +6,7 @@ call .venv\Scripts\activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 REM --onedir starts faster than --onefile (each analysis re-uses the same executable)
-pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --icon icon.ico ^
+pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --icon icon.ico --add-data "icon.ico;." ^
   --add-data "index.html;." --add-data "contoh;contoh" ^
   --collect-all openseespy --collect-all openseespywin ^
   --hidden-import webview ^

@@ -1,6 +1,7 @@
 # Changelog — OpenSees Studio
 
 ## 1.6 — 2026-12-02
+- **Desktop / exe icon redrawn from the logo:** full-bleed icon (no transparent margin) rendered from the logo SVG at every Windows size (16–256 px); the small sizes (16–32 px) use thicker lines and larger hinge dots so the sway frame stays recognizable. Installer shortcuts point to the icon explicitly and refresh the Windows icon cache; the window icon uses it too.
 - **Run window:** the load cases to run are chosen directly in the Run window (tick boxes with All / None / Only nonlinear, number selected, parallel setting) — "Choose cases…" no longer closes the Run window. After the run the GUI names every selected case that has no results. In the earlier report only PUSH-COLLAPSE-X was ticked to run (the log shows one process with only that case), which is why NLTHA was missing.
 - **Fix: finished cases treated as failed.** A process now counts as finished when its results file exists (an OpenSees crash while the process shuts down could give a non-zero exit code after the results were saved, and the GUI dropped those cases); the runner leaves with exit code 0 right after saving.
 - **File › Open Run Results:** lists every run in the working folder with all its processes (state, exit code, result files and sizes, end of the log) and loads the merged results of all processes — the way to recover NLTHA results of a parallel run, and to see why a process stopped. Each run folder now has a status.json.
