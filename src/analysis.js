@@ -69,6 +69,8 @@
       return (matCache[key] = umat(d.type, d.args));
     };
     const steelMat = (mat) => concreteMat(mat, 1);
+    M.materials.filter(x => x.model === 'Concrete04' && +(x.ftRatio ?? 0.1) > 0 && +(x.et ?? 0.001) < 4 * (x.ftRatio ?? 0.1) * x.fc / x.E)
+      .forEach(x => warnings.push(`Material ${x.name} (Concrete04): εt = ${x.et} is very close to the cracking strain ft/Ec — the steep tension drop can stop the analysis. Use εt ≥ ${(8 * (x.ftRatio ?? 0.1) * x.fc / x.E).toFixed(5)} (Parameter calculator) or ft = 0.`));
     // a material definition {type, args, pre?} (from OS.Mat.sectionConcrete) → tag, cached by content
     const defMat = (d) => { const key = 'D|' + JSON.stringify(d); if (matCache[key]) return matCache[key];
       return (matCache[key] = d.pre ? umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args)) : umat(d.type, d.args)); };

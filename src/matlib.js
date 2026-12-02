@@ -39,7 +39,7 @@
     FRPConfinedConcrete02: [['fc', "f'c0 unconfined (positive)", 30, 1], ['E', 'Ec', 25743, 1], ['ec0', 'εc0 (≈ 0.002)', 0.002], ['frpMode', 'Input: JacketC (circular FRP jacket) | Ultimate (fcu, εcu) | None', 'JacketC'],
       ['tfrp', 'FRP thickness t (mm)', 1.0], ['Efrp', 'FRP modulus Efrp (MPa)', 230000], ['erup', 'hoop rupture strain εh,rup', 0.009], ['Rcol', 'column radius R (mm)', 250],
       ['fcu', "fcu ultimate (MPa, positive; Ultimate mode)", 50], ['ecu', 'εcu ultimate (Ultimate mode)', 0.015], ['ftRatio', "ft / f'c", 0.1], ['EtsRatio', 'Ets / Ec (tension softening)', 0.05]],
-    Concrete04: [['fc', "f'c (positif)", 30, 1], ['ec0', 'εc at peak', 0.002], ['ecu', 'εcu', 0.004], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt ultimate tension', 0.0002], ['beta', 'beta (residual tension)', 0.1]],
+    Concrete04: [['fc', "f'c (positif)", 30, 1], ['ec0', 'εc at peak', 0.002], ['ecu', 'εcu', 0.004], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt end of tension softening (≥ ~8 ft/Ec; 0.0002 caused non-convergence)', 0.001], ['beta', 'beta (residual tension)', 0.1]],
     ReinforcingSteel: [['fy', 'fy', 420, 1], ['fu', 'fu', 525, 1], ['E', 'Es', 200000, 1], ['Esh', 'Esh', 4000, 1], ['eps_sh', 'εsh (onset of hardening)', 0.01], ['eps_ult', 'εult', 0.1]],
     SteelMPF: [['fy', 'fy+', 420, 1], ['fyn', 'fy− (positif)', 420, 1], ['E', 'E0', 200000, 1], ['b', 'b+', 0.01], ['bn', 'b−', 0.01], ['R0', 'R0', 20], ['cR1', 'cR1', 0.925], ['cR2', 'cR2', 0.15]],
     // OpenSees ≥ 3.6: uniaxialMaterial IMKPeakOriented $tag $Ke $dp+ $dpc+ $du+ $Fy+ $FmaxFy+ $FresFy+ $dp− $dpc− $du− $Fy− $FmaxFy− $FresFy− $ΛS $ΛC $ΛA $ΛK $cS $cC $cA $cK $D+ $D− (all positive)
@@ -133,7 +133,7 @@
       case 'Concrete04': { // confined core (K > 1): fcc = K f'c, εcc = εc0 [1 + 5 (K − 1)] (Mander), εcu ≥ 0.012 like Concrete01/02
         const fc = m.fc * f, ecu = m.ecu || 0.004;
         const a4 = [-K * fc, -(m.ec0 || 0.002) * (1 + 5 * (K - 1)), -EU(ecu, K), m.E * f];
-        return { type: 'Concrete04', args: +(m.ftRatio ?? 0.1) > 0 ? a4.concat([(m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.0002), +(m.beta ?? 0.1)]) : a4 }; }   // ft = 0 → no-tension form
+        return { type: 'Concrete04', args: +(m.ftRatio ?? 0.1) > 0 ? a4.concat([(m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.001), +(m.beta ?? 0.1)]) : a4 }; }   // ft = 0 → no-tension form
       case 'ReinforcingSteel': return { type: 'ReinforcingSteel', args: [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)] };
       case 'SteelMPF': return { type: 'SteelMPF', args: [m.fy * f, (m.fyn || m.fy) * f, m.E * f, m.b ?? 0.01, m.bn ?? m.b ?? 0.01, m.R0 ?? 20, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };
       case 'IMKPeakOriented': return { type: 'IMKPeakOriented', args: Mat.schema.IMKPeakOriented.map(([k, , d]) => Math.abs(+(m[k] ?? d))) };
@@ -507,7 +507,7 @@
       switch (m.model) {
         case 'Concrete01': case 'Concrete02': case 'Concrete02IS': case 'Concrete01WithSITC':
           Object.assign(set, { fcuRatio: 0.2, lambda: 0.1, EtsRatio: 0.05 }); notes.push('fcu = 0.2 f′c at εcu; λ = 0.1; Ets = 0.05 E0 (Concrete02IS) — usual values (Yassin 1994)'); break;
-        case 'Concrete04': Object.assign(set, { et: +(2 * ft / Ec).toFixed(6), beta: 0.1 }); notes.push('εt = 2 ft/Ec, β = 0.1 (residual tension)'); break;
+        case 'Concrete04': { const et = Math.max(0.001, 8 * ft / Ec); Object.assign(set, { et: +et.toFixed(5), beta: 0.1 }); notes.push(`εt = max(0.001, 8 ft/Ec) = ${et.toFixed(5)}, β = 0.1 — a short tension branch (εt ≈ 2 ft/Ec) made a confined fiber column diverge at 0.3 % drift in the CI test`); break; }
         case 'Concrete06': { const n = 0.8 + fc / 17, k = fc > 20 ? 0.67 + fc / 62 : 1; Object.assign(set, { n6: +n.toFixed(3), k6: +k.toFixed(3), alpha1: 0.32, ecr: +(ft / Ec).toFixed(6), b6: 4, alpha2: 0.08 });
           notes.push(`n = 0.8 + f′c/17 = ${n.toFixed(2)}, k = 0.67 + f′c/62 = ${k.toFixed(2)} (Collins & Mitchell); α1 = 0.32, b = 4, α2 = 0.08 (OpenSees example)`); break; }
         case 'Concrete07': Object.assign(set, { et: +(2 * ft / Ec).toFixed(6), xp: 2, xn: 2.3, r7: +r.toFixed(3) }); notes.push(`r = f′c/5.2 − 1.9 = ${r.toFixed(2)} (Chang & Mander); xn = 2.3, xp = 2`); break;

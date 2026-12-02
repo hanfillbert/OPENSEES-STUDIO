@@ -129,7 +129,7 @@
    "ftRatio": 0.1,
    "lambda": 0.1,
    "fcuRatio": 0.2,
-   "et": 0.0002,
+   "et": 0.001,
    "beta": 0.1
   },
   {
@@ -567,7 +567,7 @@
  ],
  "nodes": [
   {
-   "id": "n10nw",
+   "id": "n15sl",
    "x": 0,
    "y": 0,
    "z": 0,
@@ -581,7 +581,7 @@
    ]
   },
   {
-   "id": "n20nw",
+   "id": "n25sl",
    "x": 0,
    "y": 0,
    "z": 4,
@@ -595,7 +595,7 @@
    ]
   },
   {
-   "id": "n40nw",
+   "id": "n45sl",
    "x": 0,
    "y": 6,
    "z": 0,
@@ -609,7 +609,7 @@
    ]
   },
   {
-   "id": "n50nw",
+   "id": "n55sl",
    "x": 0,
    "y": 6,
    "z": 4,
@@ -623,7 +623,7 @@
    ]
   },
   {
-   "id": "n70nw",
+   "id": "n75sl",
    "x": 6,
    "y": 0,
    "z": 0,
@@ -637,7 +637,7 @@
    ]
   },
   {
-   "id": "n80nw",
+   "id": "n85sl",
    "x": 6,
    "y": 0,
    "z": 4,
@@ -651,7 +651,7 @@
    ]
   },
   {
-   "id": "na0nw",
+   "id": "na5sl",
    "x": 6,
    "y": 6,
    "z": 0,
@@ -665,7 +665,7 @@
    ]
   },
   {
-   "id": "nb0nw",
+   "id": "nb5sl",
    "x": 6,
    "y": 6,
    "z": 4,
@@ -681,9 +681,9 @@
  ],
  "frames": [
   {
-   "id": "f30nw",
-   "i": "n10nw",
-   "j": "n20nw",
+   "id": "f35sl",
+   "i": "n15sl",
+   "j": "n25sl",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -701,9 +701,9 @@
    }
   },
   {
-   "id": "f60nw",
-   "i": "n40nw",
-   "j": "n50nw",
+   "id": "f65sl",
+   "i": "n45sl",
+   "j": "n55sl",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -721,9 +721,9 @@
    }
   },
   {
-   "id": "f90nw",
-   "i": "n70nw",
-   "j": "n80nw",
+   "id": "f95sl",
+   "i": "n75sl",
+   "j": "n85sl",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -741,9 +741,9 @@
    }
   },
   {
-   "id": "fc0nw",
-   "i": "na0nw",
-   "j": "nb0nw",
+   "id": "fc5sl",
+   "i": "na5sl",
+   "j": "nb5sl",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -761,9 +761,9 @@
    }
   },
   {
-   "id": "fd0nw",
-   "i": "n20nw",
-   "j": "n80nw",
+   "id": "fd5sl",
+   "i": "n25sl",
+   "j": "n85sl",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -781,9 +781,9 @@
    }
   },
   {
-   "id": "fe0nw",
-   "i": "n50nw",
-   "j": "nb0nw",
+   "id": "fe5sl",
+   "i": "n55sl",
+   "j": "nb5sl",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -801,9 +801,9 @@
    }
   },
   {
-   "id": "ff0nw",
-   "i": "n20nw",
-   "j": "n50nw",
+   "id": "ff5sl",
+   "i": "n25sl",
+   "j": "n55sl",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -821,9 +821,9 @@
    }
   },
   {
-   "id": "fg0nw",
-   "i": "n80nw",
-   "j": "nb0nw",
+   "id": "fg5sl",
+   "i": "n85sl",
+   "j": "nb5sl",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -843,12 +843,12 @@
  ],
  "areas": [
   {
-   "id": "ah0nw",
+   "id": "ah5sl",
    "nodes": [
-    "n20nw",
-    "n80nw",
-    "nb0nw",
-    "n50nw"
+    "n25sl",
+    "n85sl",
+    "nb5sl",
+    "n55sl"
    ],
    "sec": "SlabMembrane",
    "kind": "Slab"
@@ -886,25 +886,25 @@
   "nodal": [],
   "frame": [
    {
-    "frame": "fd0nw",
+    "frame": "fd5sl",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "fe0nw",
+    "frame": "fe5sl",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "ff0nw",
+    "frame": "ff5sl",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "fg0nw",
+    "frame": "fg5sl",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
@@ -912,12 +912,12 @@
   ],
   "area": [
    {
-    "area": "ah0nw",
+    "area": "ah5sl",
     "pat": "SIDL",
     "q": 1.5
    },
    {
-    "area": "ah0nw",
+    "area": "ah5sl",
     "pat": "Live",
     "q": 2.5
    }
