@@ -10,6 +10,19 @@
   OS.autoParallel = () => { const cpu = +(L.info && L.info.cpu) || 4, ram = +(L.info && L.info.ram) || 0; return Math.max(1, Math.min(Math.ceil(cpu / 2), ram ? Math.floor(ram / 2) : 99)); };
   // results JSON: tolerant of NaN / Infinity written by older runners (→ null), with a clear message when a file cannot be read
   OS.parseResults = (txt) => { try { return JSON.parse(txt); } catch (e) { try { return JSON.parse(txt.replace(/\bNaN\b|-?\bInfinity\b/g, 'null')); } catch (e2) { throw new Error(`results file (${(txt.length / 1e6).toFixed(1)} MB) is not readable: ${e2.message}`); } } };
+  // File › Open Run Results: every run (all its parallel processes) found in the working folder, merged on load
+  L.openRuns = async () => {
+    let lst; try { lst = await api('/api/runs'); } catch (e) { return OS.say('Only available in the desktop app (local OpenSees server).'); }
+    const D = OS.Dlg, tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...['Run', 'Model', 'Processes', 'Cases / files', ''].map(x => h('th', {}, x))));
+    (lst.runs || []).forEach(rn => {
+      const det = h('details', {}, h('summary', { class: 'small' }, rn.jobs.map(j => `${j.state}${j.rc ? ' (rc ' + j.rc + ')' : ''}`).join(' · ')),
+        ...rn.jobs.map(j => h('div', { class: 'small' }, h('b', {}, j.dir), ' — ', j.files.map(f => `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`).join(', ') || 'no results file', j.log_tail && j.log_tail.length ? h('pre', { class: 'rblog', style: { maxHeight: '120px' } }, j.log_tail.join('\n')) : null)));
+      tb.append(h('tr', {}, h('td', {}, new Date(rn.time * 1000).toLocaleString()), h('td', {}, rn.name), h('td', {}, det), h('td', {}, String(rn.jobs.reduce((a, j) => a + j.files.length, 0)) + ' file(s)'),
+        h('td', {}, h('button', { class: 'btn pri', onclick: async () => { try { const t = await (await fetch('/api/run-results?group=' + encodeURIComponent(rn.group))).text(); const r = OS.parseResults(t); D.close(); A().loadResults(r); } catch (e) { OS.say('Could not load: ' + e.message); } } }, 'Load'))));
+    });
+    D._commitOnX = true;
+    D.open('Open Run Results — working folder', h('div', {}, h('div', { class: 'small muted' }, 'All processes of one run are merged (main analysis + parallel nonlinear cases). Expand a row to see the state, the result files and the end of the log of each process.'), h('div', { style: { maxHeight: '60vh', overflow: 'auto' } }, tb)), null, 'min(1100px,97vw)');
+  };
   OS.pcSettings = (set) => { const k = 'oss-pc-settings'; try { if (set) localStorage.setItem(k, JSON.stringify(set)); return Object.assign({ parallel: 'Auto', threads: 'Auto' }, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return set || { parallel: 'Auto', threads: 'Auto' }; } };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
   const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
@@ -52,7 +65,8 @@
     } else if (rest.length || !par.length) specs.push({ label: 'Main analysis', args: par.length ? args.concat(['--cases=' + rest.map(c => c.name).join(',')]) : args });
     par.forEach(c => { const N = Math.max(1, Math.min(32, +c.parallel)); for (let k = 0; k < N; k++) specs.push({ label: `${c.name} · part ${k + 1}/${N}`, ida: c.name, args: ['--cases=' + c.name, `--part=${k}/${N}`, '--no-tests'] }); });
     if (specs.length && !rest.length && par.length) specs[0].args = specs[0].args.filter(a => a !== '--no-tests'); // first part also runs the material tests
-    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida || sp.cases ? '_' + sp.label.replace(/\W+/g, '_').slice(0, 40) : ''), script: res.py, args: sp.args, threads }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
+    const group = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '_' + Math.random().toString(36).slice(2, 6);
+    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida || sp.cases ? '_' + sp.label.replace(/\W+/g, '_').slice(0, 40) : ''), script: res.py, args: sp.args, threads, group }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
     jobs.forEach((j, i) => Object.assign(j, specs[i], { since: 0, log: [], last: null }));
     const D = OS.Dlg, hist = [], caseOf = {}; res.a.cases.forEach(c => { caseOf[c.name] = c; });
     // ---- run bar pinned under the toolbar: the progress bar always stays visible, the details fold away ----

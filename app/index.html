@@ -2635,7 +2635,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
       const D = OS.Dlg;
       return [
         ['File', [['New Model (Template)…', () => D.newModel(), 'Ctrl+N'], ['Open Model (.json)…', () => this.openFile()], ['Save Model (.json)', () => this.saveFile(), 'Ctrl+S'], '-',
-          ['Import ETABS (.e2k) / SAP2000 (.s2k)…', () => OS.Import.dialog()], ['Export Script OpenSeesPy (.py)…', () => (D.exportPy || D.runDialog)()], ['Import Analysis Results (.json)…', () => this.importResults()], '-', ['Example: Building + core wall', () => this.loadExample('core')], ['Example: 3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Example: Base isolation', () => this.loadExample('iso')]]],
+          ['Import ETABS (.e2k) / SAP2000 (.s2k)…', () => OS.Import.dialog()], ['Export Script OpenSeesPy (.py)…', () => (D.exportPy || D.runDialog)()], ['Open Run Results (all cases of a run)…', () => OS.Local.openRuns()], ['Import Analysis Results (.json)…', () => this.importResults()], '-', ['Example: Building + core wall', () => this.loadExample('core')], ['Example: 3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Example: Base isolation', () => this.loadExample('iso')]]],
         ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Move…', () => OS.Edit.move(), 'Ctrl+M'], ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
         ['Define', [['#Properties'], ['Rebar / Profile / Grade Database…', () => D.database()], ['Material…', () => D.materials()], ['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab/Wall)…', () => D.shellSections()], ['Link / Spring…', () => D.links()], '-', ['#Loads'], ['Functions (Spectrum & Time History)…', () => D.functions()], ['Load Pattern…', () => D.patterns()], ['Load Case…', () => D.cases()], ['Load Combination…', () => D.combos()], ['Mass Source…', () => D.massSource()], '-', ['Floor Diaphragms…', () => D.diaphragms()], ['Stories & Grids…', () => D.storiesGrids()]]],
         ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
@@ -5284,13 +5284,13 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
       const m = this.R.cases[t.key].modes, W = (this.R.building || {}).W;
       const n90 = (k) => { const i = m.findIndex(q => q[k] >= 0.9); return i >= 0 ? `mode ${m[i].mode}` : `not reached with ${m.length} modes`; };
       const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...t.head.map(x => h('th', {}, x))));
-      t.rows.forEach(r => tb.append(h('tr', {}, ...r.map((v, i) => h('td', { style: i === 15 ? {} : { textAlign: 'right' } }, typeof v === 'number' ? (i >= 9 && i <= 14 ? (v * 100).toFixed(2) + ' %' : OS.fmt(v)) : String(v))))));
+      t.rows.forEach(r => tb.append(h('tr', { style: { cursor: 'pointer' }, title: 'Show this mode shape in the 3D view', onclick: () => { OS.Dlg.close(); this.setCase(t.key); this.st.mode = 'mode'; this.st.modeNo = r[0]; this.st.auto = true; this.cache = {}; this.refresh(); A().refreshProps && A().refreshProps(); } }, ...r.map((v, i) => h('td', { style: i === 15 ? {} : { textAlign: 'right' } }, typeof v === 'number' ? (i === 0 ? String(v) : i >= 9 && i <= 14 ? (v * 100).toFixed(2) + ' %' : OS.fmt(v)) : String(v))))));
       const cv = h('canvas', { style: { width: '100%', height: '240px' } });
       setTimeout(() => OS.Plot(cv, [{ name: 'ΣUx', x: m.map(q => q.mode), y: m.map(q => q.SumUx * 100), color: '#1f77b4' }, { name: 'ΣUy', x: m.map(q => q.mode), y: m.map(q => q.SumUy * 100), color: '#ff7f0e' }, { name: '90 %', x: [1, m.length], y: [90, 90], color: '#c92a2a', dash: [6, 4] }], { xl: 'mode', yl: 'cumulative mass participation (%)' }), 30);
-      const sum = h('div', { class: 'okbox' }, `Case ${t.key}: T1 = ${OS.fmt(m[0].T)} s (f1 = ${OS.fmt(m[0].f)} Hz). 90 % mass participation — X: ${n90('SumUx')}, Y: ${n90('SumUy')} (SNI 1726 / ASCE 7 require ≥ 90 % in each direction for response-spectrum analysis).` + (W ? ` Total weight W = ${OS.fmt(W)} kN.` : ''));
+      const sum = h('div', { class: 'okbox' }, `Case ${t.key}: T1 = ${OS.fmt(m[0].T)} s (f1 = ${OS.fmt(m[0].f)} Hz). 90 % mass participation — X: ${n90('SumUx')}, Y: ${n90('SumUy')} (SNI 1726 / ASCE 7 require ≥ 90 % in each direction for response-spectrum analysis).` + (W ? ` Total weight W = ${Math.round(W)} kN.` : ''));
       OS.Dlg._commitOnX = true;
       OS.Dlg.open('Modal Analysis Results — ' + t.key, h('div', {}, sum, h('div', { style: { overflow: 'auto', maxHeight: '46vh', margin: '6px 0' } }, tb), cv,
-        h('div', { class: 'small muted' }, 'Γ = modal participation factor (Ln/Mn); Meff = Ln²/Mn (t, mass units of the model); U = Meff / total mass in that direction; Σ = cumulative. Mode shapes: Post-processing › display "Mode shape". Units: t, s, Hz, rad/s.')),
+        h('div', { class: 'small muted' }, 'Γ = modal participation factor (Ln/Mn); Meff = Ln²/Mn (t, mass units of the model); U = Meff / total mass in that direction; Σ = cumulative. Click a row to show that mode shape (animated) in the 3D view. Units: t, s, Hz, rad/s.')),
         [h('button', { class: 'btn', onclick: () => OS.XLSX.save(((A().M && A().M.name) || 'model') + '_modal_' + t.key, [{ name: 'Modal', rows: [t.head].concat(t.rows) }]) }, 'Excel'), h('button', { class: 'btn pri', onclick: () => OS.Dlg.close() }, 'Close')], 'min(1200px,97vw)');
     },
     // every step-indexed series, the capacity curve, histories, story envelopes and modes of the current case → one workbook
@@ -5711,6 +5711,19 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
   OS.autoParallel = () => { const cpu = +(L.info && L.info.cpu) || 4, ram = +(L.info && L.info.ram) || 0; return Math.max(1, Math.min(Math.ceil(cpu / 2), ram ? Math.floor(ram / 2) : 99)); };
   // results JSON: tolerant of NaN / Infinity written by older runners (→ null), with a clear message when a file cannot be read
   OS.parseResults = (txt) => { try { return JSON.parse(txt); } catch (e) { try { return JSON.parse(txt.replace(/\bNaN\b|-?\bInfinity\b/g, 'null')); } catch (e2) { throw new Error(`results file (${(txt.length / 1e6).toFixed(1)} MB) is not readable: ${e2.message}`); } } };
+  // File › Open Run Results: every run (all its parallel processes) found in the working folder, merged on load
+  L.openRuns = async () => {
+    let lst; try { lst = await api('/api/runs'); } catch (e) { return OS.say('Only available in the desktop app (local OpenSees server).'); }
+    const D = OS.Dlg, tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...['Run', 'Model', 'Processes', 'Cases / files', ''].map(x => h('th', {}, x))));
+    (lst.runs || []).forEach(rn => {
+      const det = h('details', {}, h('summary', { class: 'small' }, rn.jobs.map(j => `${j.state}${j.rc ? ' (rc ' + j.rc + ')' : ''}`).join(' · ')),
+        ...rn.jobs.map(j => h('div', { class: 'small' }, h('b', {}, j.dir), ' — ', j.files.map(f => `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`).join(', ') || 'no results file', j.log_tail && j.log_tail.length ? h('pre', { class: 'rblog', style: { maxHeight: '120px' } }, j.log_tail.join('\n')) : null)));
+      tb.append(h('tr', {}, h('td', {}, new Date(rn.time * 1000).toLocaleString()), h('td', {}, rn.name), h('td', {}, det), h('td', {}, String(rn.jobs.reduce((a, j) => a + j.files.length, 0)) + ' file(s)'),
+        h('td', {}, h('button', { class: 'btn pri', onclick: async () => { try { const t = await (await fetch('/api/run-results?group=' + encodeURIComponent(rn.group))).text(); const r = OS.parseResults(t); D.close(); A().loadResults(r); } catch (e) { OS.say('Could not load: ' + e.message); } } }, 'Load'))));
+    });
+    D._commitOnX = true;
+    D.open('Open Run Results — working folder', h('div', {}, h('div', { class: 'small muted' }, 'All processes of one run are merged (main analysis + parallel nonlinear cases). Expand a row to see the state, the result files and the end of the log of each process.'), h('div', { style: { maxHeight: '60vh', overflow: 'auto' } }, tb)), null, 'min(1100px,97vw)');
+  };
   OS.pcSettings = (set) => { const k = 'oss-pc-settings'; try { if (set) localStorage.setItem(k, JSON.stringify(set)); return Object.assign({ parallel: 'Auto', threads: 'Auto' }, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return set || { parallel: 'Auto', threads: 'Auto' }; } };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
   const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
@@ -5753,7 +5766,8 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
     } else if (rest.length || !par.length) specs.push({ label: 'Main analysis', args: par.length ? args.concat(['--cases=' + rest.map(c => c.name).join(',')]) : args });
     par.forEach(c => { const N = Math.max(1, Math.min(32, +c.parallel)); for (let k = 0; k < N; k++) specs.push({ label: `${c.name} · part ${k + 1}/${N}`, ida: c.name, args: ['--cases=' + c.name, `--part=${k}/${N}`, '--no-tests'] }); });
     if (specs.length && !rest.length && par.length) specs[0].args = specs[0].args.filter(a => a !== '--no-tests'); // first part also runs the material tests
-    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida || sp.cases ? '_' + sp.label.replace(/\W+/g, '_').slice(0, 40) : ''), script: res.py, args: sp.args, threads }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
+    const group = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '_' + Math.random().toString(36).slice(2, 6);
+    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida || sp.cases ? '_' + sp.label.replace(/\W+/g, '_').slice(0, 40) : ''), script: res.py, args: sp.args, threads, group }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
     jobs.forEach((j, i) => Object.assign(j, specs[i], { since: 0, log: [], last: null }));
     const D = OS.Dlg, hist = [], caseOf = {}; res.a.cases.forEach(c => { caseOf[c.name] = c; });
     // ---- run bar pinned under the toolbar: the progress bar always stays visible, the details fold away ----
@@ -5883,7 +5897,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.5';
+  OS.APP_VERSION = '1.6';
   // the start screen shows the OpenSees version actually found by the local server (ops.version())
   const fillEngine = (n) => { const e = document.getElementById('spEngine'), i = OS.Local && OS.Local.info && OS.Local.info.opensees;
     if (e && i && i.ok) e.textContent = 'OpenSees ' + i.version + ' (OpenSeesPy)'; else if (n > 0) setTimeout(() => fillEngine(n - 1), 500); };
@@ -5899,16 +5913,15 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
     text: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>'
   };
   const news = [
-    ['views', 'Instagram & TikTok formats', 'Dashboard videos in 9:16 (Story / Reels / TikTok), 4:5 feed, 1:1 or 16:9 — saved as MP4.'],
-    ['curve', 'Real earthquakes', 'El Centro 1940 and Chi-Chi 1999 records included, ready to use.'],
-    ['hinge', 'Test to failure', '10-storey examples with pushover to collapse and IDA (lumped hinges or fiber).'],
-    ['win', 'Calmer panels', 'Explorer | Charts tabs, no automatic switching, a clear "no results yet" screen.'],
-    ['text', 'Customizable dashboard', 'Panels, layout, colours and texts saved with the model.'],
-    ['play', 'Convergence everywhere', 'Iterations and residuals per step — live, in charts and in the dashboard.'],
-    ['hinge', 'Concrete & confinement', 'Concrete06/07/CM/D, ASDConcrete1D …; Mander, ConfinedConcrete01 and FRP-jacket confinement.'],
-    ['play', 'Solver settings', 'Choose constraints, system, test, algorithm and the time-history integrator.']
+    ['curve', 'NLTHA results fixed', 'Time-history results always load after a run; × / Cancel discards edits; About shows the OpenSees version.'],
+    ['views', 'Modal results', 'Periods, frequencies, participation factors, effective masses and cumulative mass participation.'],
+    ['hinge', 'Concrete & confinement', 'Concrete06/07/CM/D, ASDConcrete1D, FRP; Mander, ConfinedConcrete01 and FRP-jacket confinement.'],
+    ['text', 'Parameter calculator', 'Generate every material argument from a few inputs, with overrides.'],
+    ['play', 'Excel & backbone', 'Every chart, table and dashboard exports to .xlsx; backbone curves.'],
+    ['win', 'Parallel on this PC', 'Run nonlinear cases at the same time; processes and threads per computer.']
   ];
   const older = [
+    ['1.5', 'Concrete library, solver settings, layered shell walls, clean dashboard style, per-panel customization and templates.'],
     ['1.4', 'Response dashboard, convergence charts, square wall mesh, forces at every step, application logo.'],
     ['1.3', 'Start screen, run bar with live chart, multi-view post-processing, charts on the left, pop-up editors, unified load assignment, frame force and stress contours, time-history charts, compact toolbar.'],
     ['1.2.3', 'Plastic hinge yield fix (steel yield in the end section).'],

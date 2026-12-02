@@ -21,6 +21,7 @@ jobs:
           - { model: a, case: NLTHA-ElCentro-X }
           - { model: a, case: NLTHA-ChiChi-X }
           - { model: a, case: PUSH-COLLAPSE-X }
+          - { model: b, case: NLTHA-ElCentro-X }
           - { model: b, case: NLTHA-ChiChi-X }
           - { model: b, case: PUSH-COLLAPSE-X }
           - { model: c, case: PUSH-COLLAPSE-X }
@@ -46,3 +47,4 @@ jobs:
           python -u "b10${k}_val.py" "--out=b10${k}_res.json" "--cases=MODAL,${{ matrix.case }}" | Select-String -NotMatch '^@@[PS]'
           if (-not (Test-Path "b10${k}_res.json")) { throw "no results" }
           python ..\tools\print_curves.py "b10${k}_res.json" | ForEach-Object { "[b10$k] $_" }
+          node -e "const t=require('fs').readFileSync('b10${k}_res.json','utf8'); const r=JSON.parse(t); console.log('[b10${k}] GUI-READABLE JSON', (t.length/1e6).toFixed(1)+' MB', Object.keys(r.cases).map(k=>k+(r.cases[k].hist?'(hist)':'')+(r.cases[k].curve?'(curve)':'')+(r.cases[k].snaps?'('+r.cases[k].snaps.length+' snaps)':'')+(r.cases[k].ok===false?'(not ok: '+r.cases[k].msg+')':'')).join(', '))"

@@ -26,6 +26,65 @@ RUNS, MODELS = os.path.join(HOME, 'runs'), os.path.join(HOME, 'models')
 JOBS = {}
 
 
+def list_runs(limit=40):
+    groups = {}
+    if not os.path.isdir(RUNS):
+        return []
+    for d in sorted(os.listdir(RUNS), reverse=True)[:400]:
+        p = os.path.join(RUNS, d)
+        if not os.path.isdir(p):
+            continue
+        st = {}
+        try:
+            with open(os.path.join(p, 'status.json'), encoding='utf-8') as fh:
+                st = json.load(fh)
+        except Exception:
+            pass
+        res = [f for f in os.listdir(p) if f.endswith('_results.json') or f == 'merged_results.json']
+        g = st.get('group') or d[:15]
+        e = groups.setdefault(g, {'group': g, 'name': st.get('name') or d[16:], 'time': st.get('time') or os.path.getmtime(p), 'jobs': []})
+        e['jobs'].append({'dir': d, 'state': st.get('state', 'done' if res else 'unknown'), 'rc': st.get('rc'),
+                          'files': [{'name': f, 'size': os.path.getsize(os.path.join(p, f))} for f in res], 'log_tail': st.get('log_tail', [])[-20:]})
+    return sorted(groups.values(), key=lambda e: -e['time'])[:limit]
+
+
+def _finite(o):
+    if isinstance(o, float):
+        return o if o == o and abs(o) != float('inf') else None
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_finite(v) for v in o]
+    return o
+
+
+def merged_results(group):
+    """all *_results.json of the processes of one run, merged into one results object (cases of every process)"""
+    runs = [r for r in list_runs(400) if r['group'] == group]
+    if not runs:
+        raise RuntimeError('run not found')
+    base, notes = None, []
+    for jb in runs[0]['jobs']:
+        for f in jb['files']:
+            if f['name'] == 'merged_results.json':
+                continue
+            with open(os.path.join(RUNS, jb['dir'], f['name']), encoding='utf-8') as fh:
+                txt = fh.read()
+            r = json.loads(txt)  # Python also reads NaN / Infinity; finite() below turns them into null
+            if base is None or (len(r.get('cases', {})) > 0 and 'tests' in r and r.get('tests') and not base.get('tests')):
+                if base is not None:
+                    r['cases'] = dict(base['cases'], **r['cases'])
+                base = r
+            else:
+                for k, v in r.get('cases', {}).items():
+                    base['cases'].setdefault(k, v)
+            notes.append('%s: %s' % (jb['dir'], ', '.join(r.get('cases', {}).keys())))
+    if base is None:
+        raise RuntimeError('no results files in this run')
+    base['log'] = (base.get('log') or []) + ['==== merged from ====', *notes]
+    return json.dumps(_finite(base), allow_nan=False, separators=(',', ':')).encode('utf-8')
+
+
 def ram_gb():
     """Total physical memory in GB (Windows: GlobalMemoryStatusEx; Linux/macOS: sysconf) — used by the 'Auto' parallel setting."""
     try:
@@ -57,8 +116,10 @@ def opensees_info():
 
 
 class Job:
-    def __init__(self, name, script, args, threads=None):
+    def __init__(self, name, script, args, threads=None, group=None):
         self.threads = threads
+        self.group = group or time.strftime('%Y%m%d-%H%M%S')
+        self.name = name or 'model'
         self.id = uuid.uuid4().hex[:10]
         safe = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in (name or 'model'))[:60]
         self.dir = os.path.join(RUNS, time.strftime('%Y%m%d-%H%M%S') + '_' + safe)
@@ -103,6 +164,16 @@ class Job:
         self.rc = self.p.wait()
         if self.state == 'running':
             self.state = 'done' if self.rc == 0 and os.path.exists(self.out) else 'failed'
+        self.write_status()
+
+    def write_status(self):
+        """status.json in the run folder: lets 'Open Run Results' find and merge the processes of one run later"""
+        try:
+            with open(os.path.join(self.dir, 'status.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'group': self.group, 'name': self.name, 'state': self.state, 'rc': self.rc, 'out': os.path.basename(self.out),
+                           'size': os.path.getsize(self.out) if os.path.exists(self.out) else 0, 'time': time.time(), 'log_tail': self.log[-60:]}, fh)
+        except Exception:
+            pass
 
     def status(self, since=0, ssince=0):
         i = max(0, ssince - self.sbase)
@@ -150,6 +221,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {'error': 'no results yet'})
             with open(j.out, 'rb') as fh:
                 return self.send(200, fh.read(), 'application/json')
+        if u.path == '/api/runs':  # recent runs, grouped (all processes of one run), newest first
+            return self.send(200, {'runs': list_runs()})
+        if u.path == '/api/run-results':  # merged results of one run group (all its processes)
+            try:
+                data = merged_results(q.get('group', ''))
+            except Exception as e:
+                return self.send(404, {'error': str(e)})
+            return self.send(200, data, 'application/json')
         if u.path == '/api/models':
             os.makedirs(MODELS, exist_ok=True)
             fs = sorted((f for f in os.listdir(MODELS) if f.endswith('.json')), key=lambda f: -os.path.getmtime(os.path.join(MODELS, f)))
@@ -170,7 +249,8 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self.send(400, {'error': 'invalid JSON'})
         if u.path == '/api/run':
-            j = Job(b.get('name'), b.get('script', ''), b.get('args', []), b.get('threads'))
+            j = Job(b.get('name'), b.get('script', ''), b.get('args', []), b.get('threads'), b.get('group'))
+            j.write_status()
             JOBS[j.id] = j
             return self.send(200, {'id': j.id, 'dir': j.dir})
         if u.path == '/api/cancel':
