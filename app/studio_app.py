@@ -43,6 +43,9 @@ def list_runs(limit=40):
         res = [f for f in os.listdir(p) if f.endswith('_results.json') or f == 'merged_results.json']
         g = st.get('group') or d[:15]
         e = groups.setdefault(g, {'group': g, 'name': st.get('name') or d[16:], 'time': st.get('time') or os.path.getmtime(p), 'jobs': []})
+        nm = st.get('name') or d[16:]
+        if len(nm) < len(e['name']):
+            e['name'] = nm
         e['jobs'].append({'dir': d, 'state': st.get('state', 'done' if res else 'unknown'), 'rc': st.get('rc'),
                           'files': [{'name': f, 'size': os.path.getsize(os.path.join(p, f))} for f in res], 'log_tail': st.get('log_tail', [])[-20:]})
     return sorted(groups.values(), key=lambda e: -e['time'])[:limit]
