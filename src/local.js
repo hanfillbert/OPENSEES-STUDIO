@@ -6,6 +6,8 @@
   const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
   const L = OS.Local = { ok: false, info: null };
   // per-computer settings (parallel processes, math threads) — localStorage, not the model
+  // Auto: 75 % of the logical processors, at most one process per 2 GB of RAM (a 10-storey nonlinear model needs ~1–2 GB per process)
+  OS.autoParallel = () => { const cpu = +(L.info && L.info.cpu) || 4, ram = +(L.info && L.info.ram) || 0; return Math.max(1, Math.min(Math.floor(cpu * 0.75), ram ? Math.floor(ram / 2) : 99)); };
   OS.pcSettings = (set) => { const k = 'oss-pc-settings'; try { if (set) localStorage.setItem(k, JSON.stringify(set)); return Object.assign({ parallel: 'Auto', threads: 'Auto' }, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return set || { parallel: 'Auto', threads: 'Auto' }; } };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
   const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
@@ -36,7 +38,7 @@
     // parallel processes (Analysis Options): heavy nonlinear cases (pushover, time history, IDA) run in their own processes
     // at the same time; each one recomputes its preceding case (e.g. gravity). Linear / modal / RS cases + combinations
     // stay in the main process. Auto = 75 % of the logical processors.
-    const S_ = OS.pcSettings(), cpu = +L.info.cpu || 4, nPar = S_.parallel && S_.parallel !== 'Auto' ? Math.max(1, +S_.parallel) : Math.max(1, Math.floor(cpu * 0.75));
+    const S_ = OS.pcSettings(), cpu = +L.info.cpu || 4, nPar = S_.parallel && S_.parallel !== 'Auto' ? Math.max(1, +S_.parallel) : OS.autoParallel();
     const threads = S_.threads && S_.threads !== 'Auto' ? Math.max(1, +S_.threads) : null;
     const heavy = rest.filter(c => ['TimeHistory', 'Pushover', 'IDA'].includes(c.type)), light = rest.filter(c => !heavy.includes(c));
     if (nPar > 1 && heavy.length > 1 || (nPar > 1 && heavy.length === 1 && light.length)) {
