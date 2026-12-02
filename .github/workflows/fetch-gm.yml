@@ -1,4 +1,4 @@
-# Downloads public ground-motion records (El Centro 1940, USGS — public domain) and prints them to the log.
+# Downloads public ground-motion records and prints them to the log (so they can be checked and added to app/contoh).
 name: Fetch ground motion
 on:
   workflow_dispatch:
@@ -9,10 +9,12 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - name: Download El Centro 1940
+      - name: List Chi-Chi records in Reny-Hann/Earthquake-Selection
         run: |
-          for u in https://www.vibrationdata.com/elcentro_NS.dat https://vibrationdata.com/elcentro_NS.dat http://www.vibrationdata.com/elcentro_NS.dat; do
-            echo "== $u"; if curl -fsSL --max-time 60 "$u" -o elcentro_NS.dat; then break; fi
+          curl -fsSL "https://api.github.com/repos/Reny-Hann/Earthquake-Selection/git/trees/main?recursive=1" | grep -o '"path": *"[^"]*CHICHI[^"]*"' || true
+      - name: Download one Chi-Chi record
+        run: |
+          for f in RSN1505_CHICHI_TCU068-N.AT2 RSN1505_CHICHI_TCU068-E.AT2 RSN1181_CHICHI_CHY004-W.AT2; do
+            if curl -fsSL "https://raw.githubusercontent.com/Reny-Hann/Earthquake-Selection/main/$f" -o rec.AT2; then echo "@@FILE $f"; break; fi
           done
-          wc -l elcentro_NS.dat || true
-          echo "@@GM-BEGIN"; tr -s ' \t' ' ' < elcentro_NS.dat | sed 's/^ //'; echo "@@GM-END"
+          wc -l rec.AT2; echo "@@GM-BEGIN"; cat rec.AT2; echo "@@GM-END"
