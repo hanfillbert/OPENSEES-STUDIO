@@ -190,18 +190,36 @@
         // ---- parameter calculator: a few inputs → every argument of the chosen model (with the formulas used)
         let calcBox = null;
         if (isC(o) || isS(o)) {
-          const ci = o._calc = o._calc || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }
+          // saved with the material: inputs, overrides (key → value the user wants instead of the generated one), auto flag
+          const cs = o.calc = o.calc || {};
+          const ci = cs.in = cs.in || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }
             : { grade: 'BJTS 420B', fy: o.fy || 420, fu: o.fu || 525, Es: 200000 });
-          const out = h('div', { class: 'small', style: { marginTop: '4px' } });
-          const showNotes = (r) => { out.innerHTML = ''; r.notes.forEach(t => out.append(h('div', {}, '• ' + t))); };
-          const gen = () => { A().snapshot(); const r = OS.Mat.calc(o, ci); Object.assign(o, r.set); redraw(); setTimeout(() => A().toast('Parameters generated for ' + o.model), 50); };
+          const ovr = cs.ovr = cs.ovr || {}; if (cs.auto === undefined) cs.auto = false;
+          const labelOf = k => { const sc = (OS.Mat.schema[o.model] || []).find(x => x[0] === k); return sc ? sc[1] : ({ fc: "f'c", E: 'Modulus E', ec0: "εc0 at f'c", ecu: 'εcu (crushing)', ftRatio: "ft / f'c", fcuRatio: "fcu / f'c", lambda: 'λ (unloading)', nu: 'Poisson ν', gamma: 'Unit weight', fy: 'fy', fu: 'fu', b: 'b = Esh/E', R0: 'R0', cR1: 'cR1', cR2: 'cR2' }[k] || k); };
+          const relevant = k => k in o || (OS.Mat.schema[o.model] || []).some(x => x[0] === k) || ['fc', 'E', 'ec0', 'ecu', 'ftRatio', 'nu', 'gamma', 'fy', 'fu', 'b'].includes(k);
+          const apply = (silent) => { const r = OS.Mat.calc(o, ci); const set = {}; Object.entries(r.set).forEach(([k, v]) => { if (relevant(k)) set[k] = k in ovr ? ovr[k] : v; }); if (!silent) A().snapshot(); Object.assign(o, set); return r; };
+          const out = h('div', { class: 'small', style: { marginTop: '4px' } }), tbl = h('table', { class: 't', style: { marginTop: '6px', width: '100%' } });
+          const draw = () => {
+            const r = OS.Mat.calc(o, ci); out.innerHTML = ''; r.notes.forEach(t => out.append(h('div', {}, '• ' + t)));
+            tbl.innerHTML = ''; tbl.append(h('tr', {}, h('th', {}, 'Parameter'), h('th', {}, 'Generated'), h('th', {}, 'Override'), h('th', {}, 'Value used')));
+            Object.entries(r.set).filter(([k]) => relevant(k)).forEach(([k, v]) => {
+              const on = k in ovr, fmt_ = x => typeof x === 'number' ? +x.toPrecision(5) : x;
+              const inp = h('input', { type: 'number', step: 'any', value: on ? ovr[k] : fmt_(v), disabled: !on, style: { width: '110px' }, onchange: e => { ovr[k] = parseFloat(e.target.value); if (cs.auto) { apply(); redraw(); } } });
+              const cb = h('input', { type: 'checkbox', checked: on, title: 'Keep my own value for this parameter', onchange: e => { if (e.target.checked) ovr[k] = +(o[k] ?? v); else delete ovr[k]; if (cs.auto) { apply(); redraw(); } else draw(); } });
+              tbl.append(h('tr', {}, h('td', {}, labelOf(k)), h('td', {}, String(fmt_(v))), h('td', { style: { textAlign: 'center' } }, cb), h('td', {}, inp)));
+            });
+          };
           const fields = isC(o) ? [['fc', "f'c (cylinder)", 'num', 'MPa'], ['EcRule', 'Ec', 'select', OS.Mat.EcRules], ['wc', 'Unit weight wc', 'num', 'kg/m³', x => x.EcRule === OS.Mat.EcRules[1]],
             ['ftRule', 'Tensile strength ft', 'select', OS.Mat.ftRules], ['ec0Rule', "Strain at f'c (εc0)", 'select', OS.Mat.ec0Rules], ['ecu', 'Crushing strain εcu', 'num', '0.003 SNI · 0.0035 EC2']]
             : [['grade', 'Grade', 'select', Object.keys(OS.Mat.rebarGrades)], ['fy', 'fy', 'num', 'MPa', x => x.grade === 'Custom'], ['fu', 'fu', 'num', 'MPa', x => x.grade === 'Custom'], ['Es', 'Es', 'num', 'MPa']];
+          const autoCb = h('label', { class: 'small', style: { marginLeft: '10px' } }, h('input', { type: 'checkbox', checked: !!cs.auto, onchange: e => { cs.auto = e.target.checked; if (cs.auto) { apply(); redraw(); } } }), ' Auto-generate when an input changes (overrides are kept)');
           calcBox = h('details', { open: true, style: { margin: '4px 0 8px', border: '1px solid var(--line, #ddd)', borderRadius: '6px', padding: '4px 8px' } },
             h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Parameter calculator — generate all ' + o.model + ' arguments'),
-            D.form(ci, fields, () => showNotes(OS.Mat.calc(o, ci))), h('div', { class: 'btns' }, btn('Generate parameters', gen, 'pri')), out);
-          showNotes(OS.Mat.calc(o, ci));
+            D.form(ci, fields, () => { if (cs.auto) { apply(); redraw(); } else draw(); }),
+            h('div', { class: 'btns' }, btn('Generate parameters', () => { apply(); redraw(); setTimeout(() => A().toast('Parameters generated for ' + o.model + (Object.keys(ovr).length ? ` (${Object.keys(ovr).length} override${Object.keys(ovr).length > 1 ? 's' : ''} kept)` : '')), 50); }, 'pri'),
+              btn('Clear overrides', () => { Object.keys(ovr).forEach(k => delete ovr[k]); draw(); }), autoCb),
+            tbl, out);
+          draw();
         }
         const box = h('div'); const cv = h('canvas', { class: 'prev', style: { height: '280px' } }); const rd = h('div', { class: 'small muted', style: { minHeight: '16px' } });
         const R = A().R, osc = R && R.tests && R.tests.materials && R.tests.materials[o.name];
