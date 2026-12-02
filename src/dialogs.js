@@ -189,18 +189,21 @@
         const p = o.proto = o.proto || OS.Mat.defaultProto(o);
         // ---- parameter calculator: a few inputs → every argument of the chosen model (with the formulas used)
         let calcBox = null;
-        if (isC(o) || isS(o)) {
+        if (isC(o) || isS(o) || isU(o)) {
           // saved with the material: inputs, overrides (key → value the user wants instead of the generated one), auto flag
           const cs = o.calc = o.calc || {};
           const ci = cs.in = cs.in || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }
-            : { grade: 'BJTS 420B', fy: o.fy || 420, fu: o.fu || 525, Es: 200000 });
+            : isS(o) ? { grade: 'BJTS 420B', fy: o.fy || 420, fu: o.fu || 525, Es: 200000 }
+            : { src: M().frameSections.filter(x => ['RectRC', 'CircRC'].includes(x.shape)).map(x => x.name).length ? 'RC frame section (Haselton & Deierlein)' : 'Direct input', sec: (M().frameSections.filter(x => ['RectRC', 'CircRC'].includes(x.shape)).map(x => x.name))[0] || '', nu: 0.1, sTie: 100, legsX: 2, L: 3.5, n: 10, thu: 0.2, axis: 'z',
+                Fy: 300, dy: 0.005, McMy: 1.15, thp: 0.03, thpc: 0.1, res: 0.2, lam: 1, Fd: 500, vref: 0.5, alphaV: 0.35, Kel: 100000, gap: 0.01, conf: 1 });
+          const CI = () => Object.assign({ _Mdl: M() }, ci);
           const ovr = cs.ovr = cs.ovr || {}; if (cs.auto === undefined) cs.auto = false;
           const labelOf = k => { const sc = (OS.Mat.schema[o.model] || []).find(x => x[0] === k); return sc ? sc[1] : ({ fc: "f'c", E: 'Modulus E', ec0: "εc0 at f'c", ecu: 'εcu (crushing)', ftRatio: "ft / f'c", fcuRatio: "fcu / f'c", lambda: 'λ (unloading)', nu: 'Poisson ν', gamma: 'Unit weight', fy: 'fy', fu: 'fu', b: 'b = Esh/E', R0: 'R0', cR1: 'cR1', cR2: 'cR2' }[k] || k); };
           const relevant = k => k in o || (OS.Mat.schema[o.model] || []).some(x => x[0] === k) || ['fc', 'E', 'ec0', 'ecu', 'ftRatio', 'nu', 'gamma', 'fy', 'fu', 'b'].includes(k);
-          const apply = (silent) => { const r = OS.Mat.calc(o, ci); const set = {}; Object.entries(r.set).forEach(([k, v]) => { if (relevant(k)) set[k] = k in ovr ? ovr[k] : v; }); if (!silent) A().snapshot(); Object.assign(o, set); return r; };
+          const apply = (silent) => { const r = OS.Mat.calc(o, CI()); const set = {}; Object.entries(r.set).forEach(([k, v]) => { if (relevant(k)) set[k] = k in ovr ? ovr[k] : v; }); if (!silent) A().snapshot(); Object.assign(o, set); return r; };
           const out = h('div', { class: 'small', style: { marginTop: '4px' } }), tbl = h('table', { class: 't', style: { marginTop: '6px', width: '100%' } });
           const draw = () => {
-            const r = OS.Mat.calc(o, ci); out.innerHTML = ''; r.notes.forEach(t => out.append(h('div', {}, '• ' + t)));
+            const r = OS.Mat.calc(o, CI()); out.innerHTML = ''; r.notes.forEach(t => out.append(h('div', {}, '• ' + t)));
             tbl.innerHTML = ''; tbl.append(h('tr', {}, h('th', {}, 'Parameter'), h('th', {}, 'Generated'), h('th', {}, 'Override'), h('th', {}, 'Value used')));
             Object.entries(r.set).filter(([k]) => relevant(k)).forEach(([k, v]) => {
               const on = k in ovr, fmt_ = x => typeof x === 'number' ? +x.toPrecision(5) : x;
@@ -211,7 +214,15 @@
           };
           const fields = isC(o) ? [['fc', "f'c (cylinder)", 'num', 'MPa'], ['EcRule', 'Ec', 'select', OS.Mat.EcRules], ['wc', 'Unit weight wc', 'num', 'kg/m³', x => x.EcRule === OS.Mat.EcRules[1]],
             ['ftRule', 'Tensile strength ft', 'select', OS.Mat.ftRules], ['ec0Rule', "Strain at f'c (εc0)", 'select', OS.Mat.ec0Rules], ['ecu', 'Crushing strain εcu', 'num', '0.003 SNI · 0.0035 EC2']]
-            : [['grade', 'Grade', 'select', Object.keys(OS.Mat.rebarGrades)], ['fy', 'fy', 'num', 'MPa', x => x.grade === 'Custom'], ['fu', 'fu', 'num', 'MPa', x => x.grade === 'Custom'], ['Es', 'Es', 'num', 'MPa']];
+            : isS(o) ? [['grade', 'Grade', 'select', Object.keys(OS.Mat.rebarGrades)], ['fy', 'fy', 'num', 'MPa', x => x.grade === 'Custom'], ['fu', 'fu', 'num', 'MPa', x => x.grade === 'Custom'], ['Es', 'Es', 'num', 'MPa']]
+            : o.model === 'ViscousDamper' ? [['Fd', 'Damper force Fd at the reference velocity', 'num', 'kN'], ['vref', 'Reference velocity v', 'num', 'm/s'], ['alphaV', 'Velocity exponent α', 'num', '0.3–1'], ['Kel', 'Axial stiffness of damper + brace', 'num', 'kN/m']]
+            : o.model === 'MinMax' ? [['conf', 'Wrapped concrete is confined (1 = no, >1 = yes)', 'num']]
+            : (() => { const rcS = x => x.src === 'RC frame section (Haselton & Deierlein)', dir = x => !rcS(x);
+                return [['src', 'Backbone from', 'select', ['RC frame section (Haselton & Deierlein)', 'Direct input']], ['sec', 'RC frame section', 'select', () => M().frameSections.filter(x => ['RectRC', 'CircRC'].includes(x.shape)).map(x => x.name), rcS],
+                  ['nu', 'Axial load ratio ν = P/(Ag f′c)', 'num', '', rcS], ['axis', 'Bending axis', 'select', ['z', 'y'], rcS], ['sTie', 'Tie spacing s', 'num', 'mm', rcS], ['legsX', 'Tie legs (shear direction)', 'num', '', rcS],
+                  ['L', 'Member length L (shear span L/2)', 'num', 'm', rcS], ['n', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', rcS],
+                  ['Fy', 'Yield force / moment Fy', 'num', 'kN or kNm', dir], ['dy', 'Yield deformation dy', 'num', 'm or rad', dir], ['McMy', 'Capping / yield Fc/Fy', 'num', '', dir], ['thp', 'Pre-capping plastic deformation θp', 'num', '', dir], ['thpc', 'Post-capping deformation θpc', 'num', '', dir], ['lam', 'Cyclic deterioration Λ', 'num', '', dir],
+                  ['thu', 'Ultimate deformation θu', 'num', ''], ['res', 'Residual / yield', 'num', ''], ['gap', 'Gap', 'num', 'm', () => o.model === 'ElasticPPGap']]; })();
           const autoCb = h('label', { class: 'small', style: { marginLeft: '10px' } }, h('input', { type: 'checkbox', checked: !!cs.auto, onchange: e => { cs.auto = e.target.checked; if (cs.auto) { apply(); redraw(); } } }), ' Auto-generate when an input changes (overrides are kept)');
           calcBox = h('details', { open: true, style: { margin: '4px 0 8px', border: '1px solid var(--line, #ddd)', borderRadius: '6px', padding: '4px 8px' } },
             h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Parameter calculator — generate all ' + o.model + ' arguments'),

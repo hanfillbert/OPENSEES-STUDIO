@@ -524,6 +524,44 @@
       const b = +((fu - fy) / ((eult - fy / Es) * Es)).toFixed(4);
       Object.assign(set, { fy, fu, E: Es, b, R0: 20, cR1: 0.925, cR2: 0.15, Esh: Math.round(Esh), eps_sh: esh, eps_ult: eult, fyn: fy, bn: b, gamma: 78.5, nu: 0.3 });
       notes.push(`${o.grade || 'Custom'}: fy = ${fy}, fu = ${fu} MPa; Es = ${Es} MPa`, `b = (fu − fy)/((εu − εy)·Es) = ${b} (strain hardening ratio, Steel01/02/MPF)`, 'R0 = 20, cR1 = 0.925, cR2 = 0.15 (Menegotto–Pinto, Filippou et al. 1983)', `ReinforcingSteel: εsh = ${esh}, εult = ${eult}, Esh = ${Math.round(Esh)} MPa`);
+    } else if (m.type === 'Uniaxial') {
+      // backbone: from an RC frame section (moment–curvature + Haselton & Deierlein 2008) or entered directly
+      let My, ty, McMy, thp, thpc, thu, res = +(o.res ?? 0.2), lam = 1, src;
+      const Mdl = o._Mdl, secObj = Mdl && (Mdl.frameSections || []).find(x => x.name === o.sec);
+      if (o.src === 'RC frame section (Haselton & Deierlein)' && secObj && OS.SecTools && OS.SecTools.imk) {
+        const r = OS.SecTools.imk(Mdl, secObj, { nu: +o.nu, sTie: +o.sTie, legsX: +o.legsX, L: +o.L, n: +o.n, thu: +o.thu, axis: o.axis || 'z' });
+        if (r.error) return { set: {}, notes: ['Section analysis failed: ' + r.error] };
+        My = r.mat.Fy_pos; ty = My / r.mat.Ke; McMy = r.mat.FmaxFy_pos; thp = r.mat.dp_pos; thpc = r.mat.dpc_pos; thu = r.mat.du_pos; lam = r.mat.Lamda_S;
+        src = `${o.sec}: M–φ bilinear My = ${My.toFixed(1)} kNm; Haselton & Deierlein (2008): θp = ${thp.toFixed(4)}, θpc = ${thpc.toFixed(4)}, Mc/My = ${McMy.toFixed(3)}, EIeff/EIg = ${r.hz.EIr.toFixed(3)}; spring Ke = (n+1)·6EI/L = ${r.mat.Ke.toFixed(0)} kNm/rad (n = ${o.n}, Ibarra & Krawinkler 2005)`;
+      } else {
+        My = +o.Fy || 300; ty = +o.dy || 0.005; McMy = +o.McMy || 1.15; thp = +o.thp || 0.03; thpc = +o.thpc || 0.1; thu = +o.thu || 0.2; lam = +o.lam || 1;
+        src = `Direct input: Fy = ${My}, dy = ${ty}, Fc/Fy = ${McMy}, θp = ${thp}, θpc = ${thpc}, θu = ${thu}, residual = ${res}·Fy`;
+      }
+      const K = My / ty, Mc = McMy * My, d2 = ty + thp, d3 = d2 + thpc; notes.push(src);
+      switch (m.model) {
+        case 'IMKPeakOriented': ['pos', 'neg'].forEach(sd => Object.assign(set, { ['dp_' + sd]: thp, ['dpc_' + sd]: thpc, ['du_' + sd]: thu, ['Fy_' + sd]: My, ['FmaxFy_' + sd]: McMy, ['FresFy_' + sd]: res, ['D_' + sd]: 1 }));
+          Object.assign(set, { Ke: K, E: K, Lamda_S: lam, Lamda_C: lam, Lamda_A: lam, Lamda_K: lam, c_S: 1, c_C: 1, c_A: 1, c_K: 1 }); notes.push('IMKPeakOriented: all values positive; Λ = λ·θy (cyclic deterioration, Haselton λ), c = 1, D = 1'); break;
+        case 'ModIMKPeakOriented': { const as = (Mc - My) / (thp * K); Object.assign(set, { K0: K, E: K, as_Plus: as, as_Neg: as, My_Plus: My, My_Neg: -My, Lamda_S: lam, Lamda_C: lam, Lamda_A: lam, Lamda_K: lam, c_S: 1, c_C: 1, c_A: 1, c_K: 1,
+          theta_p_Plus: thp, theta_p_Neg: thp, theta_pc_Plus: thpc, theta_pc_Neg: thpc, Res_Pos: res, Res_Neg: res, theta_u_Plus: thu, theta_u_Neg: thu, D_Plus: 1, D_Neg: 1 });
+          notes.push(`ModIMKPeakOriented (old format): as = (Mc − My)/(θp·K0) = ${as.toFixed(4)}; prefer IMKPeakOriented in OpenSees ≥ 3.6`); break; }
+        case 'Hysteretic': Object.assign(set, { s1p: My, e1p: ty, s2p: Mc, e2p: d2, s3p: res * My, e3p: d3, s1n: -My, e1n: -ty, s2n: -Mc, e2n: -d2, s3n: -res * My, e3n: -d3, pinchX: 0.8, pinchY: 0.2, damage1: 0, damage2: 0, beta: 0 });
+          notes.push('Hysteretic trilinear: (θy, My) → (θy+θp, Mc) → (θy+θp+θpc, residual); pinchX 0.8, pinchY 0.2 (flexure-dominated RC), no damage, β = 0'); break;
+        case 'Pinching4': { const p = [[ty, My], [d2, Mc], [d2 + 0.5 * thpc, (Mc + res * My) / 2], [d3, res * My]];
+          p.forEach(([d, f], i) => Object.assign(set, { ['ePd' + (i + 1)]: d, ['ePf' + (i + 1)]: f, ['eNd' + (i + 1)]: -d, ['eNf' + (i + 1)]: -f }));
+          Object.assign(set, { rDispP: 0.5, rForceP: 0.25, uForceP: 0.05, rDispN: 0.5, rForceN: 0.25, uForceN: 0.05, gK1: 0, gK2: 0, gK3: 0, gK4: 0, gKLim: 0, gD1: 0, gD2: 0, gD3: 0, gD4: 0, gDLim: 0, gF1: 0, gF2: 0, gF3: 0, gF4: 0, gFLim: 0, gE: 10, dmgType: 'energy' });
+          notes.push('Pinching4: 4-point envelope from the same backbone; rDisp 0.5, rForce 0.25, uForce 0.05 (typical RC values, Lowes & Altoontash 2003); damage switched off — calibrate gK/gD/gF to tests'); break; }
+        case 'BoucWen': { const alpha = Math.max(0, (Mc - My) / thp / K), nn = 2; Object.assign(set, { alpha: +alpha.toFixed(4), ko: K, n: nn, gamma: 0.5, beta: 0.5, Ao: Math.pow(ty, nn), deltaA: 0, deltaNu: 0, deltaEta: 0 });
+          notes.push(`BoucWen: k0 = Fy/dy, α = post-yield / initial stiffness = ${alpha.toFixed(4)}, n = 2, γ = β = 0.5, A0 = dy^n so that the hysteretic force saturates at ≈ Fy`); break; }
+        case 'MultiLinear': set.pts = [ty, My, d2, Mc, d3, res * My, Math.max(thu, d3 * 1.01), res * My].map(v => +v.toPrecision(5)).join(' '); notes.push('MultiLinear (symmetric) through the same backbone points'); break;
+        case 'ElasticPP': Object.assign(set, { E: K, epsyP: ty, epsyN: -ty }); notes.push('ElasticPP: k = Fy/dy, yield at ±dy'); break;
+        case 'ElasticPPGap': Object.assign(set, { E: K, Fy: My, gap: +(o.gap ?? 0.01) }); notes.push('ElasticPPGap: k = Fy/dy; sign of Fy and gap = direction'); break;
+        case 'Elastic': case 'ENT': Object.assign(set, { E: K }); notes.push('Stiffness k = Fy/dy'); break;
+        case 'ViscousDamper': { const v = +o.vref || 0.5, Fd = +o.Fd || 500, a_ = +o.alphaV || 0.35; Object.assign(set, { Cd: +(Fd / Math.pow(v, a_)).toFixed(3), alphaV: a_, K_el: +o.Kel || 100000 });
+          notes.push(`ViscousDamper: Cd = Fd / v^α = ${(Fd / Math.pow(v, a_)).toFixed(2)} (Fd = ${Fd} kN at v = ${v} m/s); K = axial stiffness of the brace/damper`); break; }
+        case 'MinMax': { const im = Mdl && (Mdl.materials || []).find(x => x.name === m.inner); const cc = im && im.type === 'Concrete';
+          Object.assign(set, cc ? { minStrain: -(+im.ecu || 0.0035) * (+o.conf > 1 ? 3 : 1), maxStrain: 1.0 } : { minStrain: -(+(im && im.eps_ult) || 0.09), maxStrain: +(im && im.eps_ult) || 0.09 });
+          notes.push(cc ? 'MinMax on concrete: fails at −εcu (×3 if confined), no tension limit' : 'MinMax on steel: fails at ±εu (fracture / buckling limit)'); break; }
+      }
     }
     return { set, notes };
   };
