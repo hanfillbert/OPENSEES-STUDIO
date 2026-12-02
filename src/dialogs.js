@@ -9,10 +9,12 @@
   const D = OS.Dlg = {};
   D.open = (title, body, buttons, wide) => {
     if (D._onClose) { const f = D._onClose; D._onClose = null; f(); }
+    // transaction: changes made in a window are kept only with OK / Apply / Save; × or Cancel restores the model as it was
+    try { D._tx = JSON.stringify(M()); } catch (e) { D._tx = null; } D._txCommitOnX = !!D._commitOnX; D._commitOnX = false;
     const m = $('#modal'); m.innerHTML = '';
     const dlg = h('div', { class: 'dlg', style: wide ? { width: typeof wide === 'string' ? wide : 'min(1100px,97vw)' } : {} },
-      h('div', { class: 'hd' }, h('span', {}, title), h('button', { onclick: () => D.close(), title: 'Close' }, '×')), h('div', { class: 'bd' }, body),
-      h('div', { class: 'ft' }, ...(buttons || [h('button', { class: 'btn pri', onclick: () => D.close() }, 'OK')])));
+      h('div', { class: 'hd' }, h('span', {}, title), h('button', { onclick: () => D.cancel(), title: 'Close without saving the changes' }, '×')), h('div', { class: 'bd' }, body),
+      h('div', { class: 'ft' }, ...(buttons || [h('button', { class: 'btn', onclick: () => D.cancel() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => D.close() }, 'OK')])));
     m.append(dlg); m.classList.add('show');
     { // pop-up window: drag by the title bar (double-click the title to re-center); resize from the lower-right corner
       const hd = dlg.querySelector('.hd');
@@ -33,6 +35,14 @@
     return dlg;
   };
   D.close = () => { if (D._onClose) { const f = D._onClose; D._onClose = null; f(); } $('#modal').classList.remove('show'); $('#modal').innerHTML = ''; A().changed(); };
+  D.cancel = () => {
+    if (D._txCommitOnX || !D._tx) return D.close();
+    let changed = false; try { changed = JSON.stringify(M()) !== D._tx; } catch (e) { /* keep */ }
+    const tx = D._tx; D._tx = null;
+    if (D._onClose) { const f = D._onClose; D._onClose = null; f(); }
+    $('#modal').classList.remove('show'); $('#modal').innerHTML = '';
+    if (changed) { A().M = JSON.parse(tx); if (A().sel) A().sel.clear(); A().refreshAll(); A().toast('Changes discarded (closed without OK)'); } else A().changed();
+  };
   const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
 
   // ---------- generic form ----------
@@ -83,7 +93,7 @@
         btn('Delete', () => { if (!cur) return; const used = D.usage(kind, cur.name); const go = () => { A().snapshot(); list.splice(list.indexOf(cur), 1); cur = list[0]; draw(); }; if (used) OS.confirm2(`"${cur.name}" is used by ${used}. Delete anyway?`, go); else go(); }, 'dan'))),
         h('div', {}, frm, ex)));
     A().snapshot(); draw();
-    D.open(title, body, [btn('OK', () => D.close(), 'pri')], true);
+    D.open(title, body, [btn('Cancel', () => D.cancel()), btn('OK', () => D.close(), 'pri')], true);
   };
 
   D.usage = (kind, n) => {
@@ -914,5 +924,18 @@
     <h4>Mouse</h4><p>Right-drag = orbit (3D) · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right: inside, right→left: crossing) · double-click = edit.</p>
     <h4>Conventions</h4><p>Units kN–m–t–s; materials in MPa, section dimensions in mm. Frame local axes follow OpenSees: beams have local 2 up, columns local 3 along global X (change with Local Axis Angle).</p>
     <p class="small muted">Defaults taken from codes and papers (ASCE 41, Haselton, Mander, Krawinkler…) are starting values — check them against the source before design or assessment.</p>` }), null, '720px');
-  D.about = () => D.open('About', h('div', { html: '<p><b>OpenSees Studio</b> v1.1 — a pre/post-processor for OpenSeesPy.</p><p>The model is converted into a stand-alone OpenSeesPy script (beam-columns, fiber sections, hinges, shells, MVLEM walls, links, bearings, rigid diaphragms), run locally, and the results are read back here.</p><p class="small muted">Always verify results against hand calculations or other software before using them for design.</p>' }), null, '560px');
+  D.about = () => {
+    const L = OS.Local || {}, oi = (L.info && L.info.opensees) || {}, R = A().R;
+    const osv = oi.ok ? oi.version : (R && R.meta && R.meta.opensees) ? R.meta.opensees + ' (from the loaded results)' : 'not detected (open the desktop app)';
+    const row = (k, v) => h('tr', {}, h('td', { style: { paddingRight: '14px' } }, h('b', {}, k)), h('td', {}, v));
+    D._commitOnX = true;
+    D.open('About OpenSees Studio', h('div', {},
+      h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center', marginBottom: '8px' } }, OS.LOGO_SVG ? h('div', { html: OS.LOGO_SVG, style: { width: '64px', height: '64px' } }) : null,
+        h('div', {}, h('div', { style: { fontSize: '20px', fontWeight: 700 } }, 'OpenSees Studio ' + OS.APP_VERSION), h('div', { class: 'small muted' }, 'Pre / post-processor for OpenSees (OpenSeesPy)'))),
+      h('table', { class: 't' }, row('Program version', OS.APP_VERSION), row('OpenSees engine', osv), row('Python interface', 'OpenSeesPy (bundled in the Windows exe)'),
+        row('This computer', L.info ? `${L.info.cpu || '?'} logical processors · ${L.info.ram || '?'} GB RAM · Auto parallel = ${OS.autoParallel ? OS.autoParallel() : '?'}` : '—'),
+        row('Working folder', (L.info && L.info.home) || '—')),
+      h('p', {}, 'The model is converted into a stand-alone OpenSeesPy script (beam-columns, fiber sections, hinges, shells, MVLEM walls, links, bearings, rigid diaphragms), run locally, and the results are read back here.'),
+      h('p', { class: 'small muted' }, 'Developed by Ir. Fillbert Hanselly Njoko, S.T., M.T., Dr. Asdam Tambusay and Prof. Priyo Suprobo, Smart and Resilient Infrastructure Laboratory, Institut Teknologi Sepuluh Nopember (ITS). OpenSees © The Regents of the University of California (PEER). For educational and research purposes; always verify results against hand calculations or other software before using them for design.')), null, '600px');
+  };
 })(window);

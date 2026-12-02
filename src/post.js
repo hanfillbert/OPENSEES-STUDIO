@@ -554,6 +554,7 @@
       if (r.modes && st.mode === 'mode') { const tb = h('table', { class: 't', style: { marginTop: '6px', fontSize: '11px' } }, h('tr', {}, ...['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'].map(t => h('th', {}, t)))); r.modes.slice(0, 15).forEach(m => tb.append(h('tr', { style: { cursor: 'pointer' }, onclick: () => { st.modeNo = m.mode; st.auto = true; re(); } }, h('td', {}, String(m.mode)), h('td', {}, m.T.toFixed(4)), h('td', {}, (m.Ux * 100).toFixed(1) + '%'), h('td', {}, (m.Uy * 100).toFixed(1) + '%'), h('td', {}, (m.SumUx * 100).toFixed(1) + '%'), h('td', {}, (m.SumUy * 100).toFixed(1) + '%')))); Pn.append(tb); }
       if (this.picked) Pn.append(this.pickedInfo());
       if (r.snaps && r.snaps.length > 1) Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => OS.Dash.open() }, '▶ Response dashboard'), h('button', { class: 'btn', onclick: () => OS.PostX.animate() }, 'Video of the view')));
+      if (Object.values(R.cases).some(c => c.modes)) Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => this.modalWindow() }, '▦ Modal results: periods, frequencies, mass participation')));
       Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn', title: 'All step series, capacity curve + backbone, histories, story results, modes, convergence and hinges of this case in one .xlsx', onclick: () => this.exportAllXLSX() }, '⤓ Export all data to Excel')));
       sec('Charts & tables');
       Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'btn', onclick: () => { this.dockTab = 'tables'; this.renderDock(); } }, 'Tables')),
@@ -736,6 +737,29 @@
       const d = this.chartDataBB(c); if (!d) return;
       OS.XLSX.save(d.title.replace(/[^\w\-]+/g, '_'), [{ name: 'Chart data', rows: OS.XLSX.fromSeries(d.series, d.xl, d.yl) }, { name: 'Info', rows: [['Title', d.title], ['x axis', d.xl], ['y axis', d.yl], ['Case', c.key || (c.cases || []).join(', ')], ['Backbone', c.bb ? 'included (points where the response exceeds its previous maximum excursion)' : 'not included'], ['Units', 'kN, m, s (as in the axis labels)'], ['Program', 'OpenSees Studio ' + (OS.APP_VERSION || '') + ' · OpenSees ' + ((this.R && this.R.meta && this.R.meta.opensees) || '')]] }]);
     },
+    // modal results: periods, frequencies, participation factors, effective modal masses and mass participation ratios
+    modalTable(key) {
+      const R = this.R, mc = key && R.cases[key] && R.cases[key].modes ? [key, R.cases[key]] : Object.entries(R.cases).find(([, c]) => c.modes);
+      const head = ['Mode', 'T (s)', 'f (Hz)', 'ω (rad/s)', 'Γx', 'Γy', 'Meff,x (t)', 'Meff,y (t)', 'Meff,z (t)', 'Ux (ratio)', 'Uy (ratio)', 'Uz (ratio)', 'ΣUx', 'ΣUy', 'ΣUz', 'Dominant'];
+      if (!mc) return { head, rows: [], key: null };
+      const rows = mc[1].modes.map(m => { const d = [['X', m.Ux], ['Y', m.Uy], ['Z', m.Uz]].sort((a, b) => b[1] - a[1])[0];
+        return [m.mode, m.T, m.f, m.omega ?? (m.T ? 2 * Math.PI / m.T : ''), m.Gx ?? '', m.Gy ?? '', m.Mx ?? '', m.My ?? '', m.Mz ?? '', m.Ux, m.Uy, m.Uz, m.SumUx, m.SumUy, m.SumUz, d[1] > 0.05 ? 'translation ' + d[0] : 'torsion / local']; });
+      return { head, rows, key: mc[0] };
+    },
+    modalWindow() {
+      const t = this.modalTable(); if (!t.key) return OS.say('No modal case in these results. Add a Modal case (Define › Load Cases) and run it.');
+      const m = this.R.cases[t.key].modes, W = (this.R.building || {}).W;
+      const n90 = (k) => { const i = m.findIndex(q => q[k] >= 0.9); return i >= 0 ? `mode ${m[i].mode}` : `not reached with ${m.length} modes`; };
+      const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...t.head.map(x => h('th', {}, x))));
+      t.rows.forEach(r => tb.append(h('tr', {}, ...r.map((v, i) => h('td', { style: i === 15 ? {} : { textAlign: 'right' } }, typeof v === 'number' ? (i === 0 ? String(v) : i >= 9 && i <= 14 ? (v * 100).toFixed(2) + ' %' : OS.fmt(v)) : String(v))))));
+      const cv = h('canvas', { style: { width: '100%', height: '240px' } });
+      setTimeout(() => OS.Plot(cv, [{ name: 'ΣUx', x: m.map(q => q.mode), y: m.map(q => q.SumUx * 100), color: '#1f77b4' }, { name: 'ΣUy', x: m.map(q => q.mode), y: m.map(q => q.SumUy * 100), color: '#ff7f0e' }, { name: '90 %', x: [1, m.length], y: [90, 90], color: '#c92a2a', dash: [6, 4] }], { xl: 'mode', yl: 'cumulative mass participation (%)' }), 30);
+      const sum = h('div', { class: 'okbox' }, `Case ${t.key}: T1 = ${OS.fmt(m[0].T)} s (f1 = ${OS.fmt(m[0].f)} Hz). 90 % mass participation — X: ${n90('SumUx')}, Y: ${n90('SumUy')} (SNI 1726 / ASCE 7 require ≥ 90 % in each direction for response-spectrum analysis).` + (W ? ` Total weight W = ${Math.round(W)} kN.` : ''));
+      OS.Dlg._commitOnX = true;
+      OS.Dlg.open('Modal Analysis Results — ' + t.key, h('div', {}, sum, h('div', { style: { overflow: 'auto', maxHeight: '46vh', margin: '6px 0' } }, tb), cv,
+        h('div', { class: 'small muted' }, 'Γ = modal participation factor (Ln/Mn); Meff = Ln²/Mn (t, mass units of the model); U = Meff / total mass in that direction; Σ = cumulative. Mode shapes: Post-processing › display "Mode shape". Units: t, s, Hz, rad/s.')),
+        [h('button', { class: 'btn', onclick: () => OS.XLSX.save(((A().M && A().M.name) || 'model') + '_modal_' + t.key, [{ name: 'Modal', rows: [t.head].concat(t.rows) }]) }, 'Excel'), h('button', { class: 'btn pri', onclick: () => OS.Dlg.close() }, 'Close')], 'min(1200px,97vw)');
+    },
     // every step-indexed series, the capacity curve, histories, story envelopes and modes of the current case → one workbook
     exportAllXLSX() {
       const R = this.R, key = this.st.key, r = R && R.cases[key]; if (!r) return;
@@ -861,7 +885,7 @@
       const build = () => {
         this._tsel = sel.value; const r = this.cur(); rows = []; head = [];
         const S = this.st.side === 'env' ? 'max' : this.st.side;
-        if (sel.value === 'modal') { const mc = Object.entries(R.cases).find(([, c]) => c.modes); head = ['Mode', 'T (s)', 'f (Hz)', 'Ux', 'Uy', 'Uz', 'ΣUx', 'ΣUy', 'ΣUz']; if (mc) rows = mc[1].modes.map(m => [m.mode, m.T, m.f, m.Ux, m.Uy, m.Uz, m.SumUx, m.SumUy, m.SumUz]); }
+        if (sel.value === 'modal') { const t = this.modalTable(); head = t.head; rows = t.rows; }
         if (sel.value === 'base') { head = ['Case/Combination', 'ΣFx max', 'ΣFx min', 'ΣFy max', 'ΣFy min', 'ΣFz max', 'ΣFz min']; this.allKeys().forEach(({ k, src }) => { const b = R[src][k].base; if (b) rows.push([k, b.max[0], b.min[0], b.max[1], b.min[1], b.max[2], b.min[2]]); }); }
         if (sel.value === 'story' && r && r.stories) { head = ['Story', 'Z (m)', 'Ux (m)', 'Uy (m)', 'Drift X', 'Drift Y', 'Shear X (kN)', 'Shear Y (kN)', ...(r.driftEnv ? ['Max drift (NLTHA)'] : [])]; rows = r.stories.slice().reverse().map(s => [s.name, s.z, s.ux, s.uy, s.driftX, s.driftY, s.vx ?? '', s.vy ?? '', ...(r.driftEnv ? [r.driftEnv[s.name]] : [])]); }
         if (sel.value === 'frames' && r && r.forces) { head = ['Element', 'Type', 'Section', 'L (m)', ...COMP.map(c => '|' + c + '| max')]; this.fr.forEach(f => { const F = this.forcesOf(f.tag); if (!F) return; rows.push([f.tag, f.kind, f.sec, f.L, ...COMP.map(c => Math.max(...this.compVals(F, c).map(Math.abs)))]); }); }

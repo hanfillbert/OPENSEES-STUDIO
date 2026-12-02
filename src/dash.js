@@ -369,6 +369,7 @@
         h('button', { class: 'btn', onclick: () => { Object.assign(o, OS.clone(def)); delete A().M.dashboard; drawList(); bottomSel.value = o.bottom; redraw(); } }, 'Reset to default'))),
       h('div', {}, h('h4', {}, 'Panels (right of the 3D view)'), plist, h('h4', {}, 'Bottom strip'), A().row('Series', bottomSel), A().row('Title', bottomTitle), h('details', {}, h('summary', { class: 'small' }, '⚙ Customize the bottom strip'), cfgBox(o.bc = o.bc || {}, false)), tplBox,
         h('div', { class: 'small muted' }, 'Every panel and the bottom strip can be any story profile or any step-indexed series of this case (base shear, roof displacement, drift, story values, monitors, energy, hinge counts, ground acceleration) against time / control variable, or a hysteresis. The dashboard layout is saved with the model.')));
+    OS.Dlg._commitOnX = true; // the dashboard has no OK: its layout is kept when the window is closed
     OS.Dlg.open('Response Dashboard — ' + st.key, h('div', {}, cv, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0' } }, playB, sl, recB, png, xls),
       h('details', { open: true }, h('summary', { class: 'small' }, h('b', {}, 'Customize dashboard')), settings),
       h('div', { class: 'small muted' }, 'The 3D part shows the main view as it is set in Post-processing (scalar contour, damage levels, hinges, deformation scale, camera). Profiles: green = minimum, red = maximum over the whole analysis, blue = current step. Overturning moment = Σ story shear × story height above the level.')),

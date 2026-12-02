@@ -1,5 +1,11 @@
 # Changelog — OpenSees Studio
 
+## 1.6 — 2026-12-02
+- **Fix: NLTHA results could not be opened after a run.** Results files are now strict JSON (NaN / Infinity from a diverged step or an infinite residual norm are written as null — JavaScript cannot read them), the GUI also reads older files that contain them, and the stored steps are limited by size (see 1.5). Checked end-to-end: run → all cases (incl. NLTHA) load and display in Post-processing.
+- **Fix: closing a window with × (or Cancel) now discards the changes** made in it (materials, sections, load cases, options …); changes are kept only with OK / Apply. A toast confirms when changes were discarded. The dashboard keeps its layout when closed.
+- **About** shows the current program version, the OpenSees engine version found on this computer (or of the loaded results), processors, RAM and the working folder.
+- **Modal results window** (Analyze › Modal Results, or the button in the results panel): period T, frequency f, ω, participation factors Γx/Γy, effective modal masses, mass participation ratios Ux/Uy/Uz and cumulative ΣU, dominant direction, the mode at which 90 % is reached (SNI 1726 / ASCE 7), cumulative-mass chart, Excel export. The results table "modal" shows the same columns.
+
 ## 1.5 — 2026-12-02
 - **Fix: time-history results missing / GUI crash with large fiber models.** One stored step of the 10-storey fiber building was ~0.5 MB (fiber states + frame forces), so a time history with 300+ stored steps produced a 150–300 MB results file that the GUI could not load (only the smaller pushover case appeared). The stored steps are now limited by size (Analysis Options › Max. size of stored steps per case, default 60 MB; the log reports the number kept). A parallel run also writes merged_results.json in the main run folder, and the GUI reports any analysis process that did not finish.
 - **Dashboard fully customizable per panel (⚙):** title, axis labels, x/y ranges, line width, colours per series, legend names and position (or hidden), backbone on/off, columns spanned; the bottom strip too. Global: style, font size, line width, grid lines, legend position. **Templates:** save the whole layout/style on this computer, apply it to any case or model, export / import as a .json file.

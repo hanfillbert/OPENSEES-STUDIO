@@ -8,6 +8,8 @@
   // per-computer settings (parallel processes, math threads) — localStorage, not the model
   // Auto: half the logical processors (≈ physical cores — FE solvers gain little from hyper-threading), at most one process per 2 GB of RAM
   OS.autoParallel = () => { const cpu = +(L.info && L.info.cpu) || 4, ram = +(L.info && L.info.ram) || 0; return Math.max(1, Math.min(Math.ceil(cpu / 2), ram ? Math.floor(ram / 2) : 99)); };
+  // results JSON: tolerant of NaN / Infinity written by older runners (→ null), with a clear message when a file cannot be read
+  OS.parseResults = (txt) => { try { return JSON.parse(txt); } catch (e) { try { return JSON.parse(txt.replace(/\bNaN\b|-?\bInfinity\b/g, 'null')); } catch (e2) { throw new Error(`results file (${(txt.length / 1e6).toFixed(1)} MB) is not readable: ${e2.message}`); } } };
   OS.pcSettings = (set) => { const k = 'oss-pc-settings'; try { if (set) localStorage.setItem(k, JSON.stringify(set)); return Object.assign({ parallel: 'Auto', threads: 'Auto' }, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return set || { parallel: 'Auto', threads: 'Auto' }; } };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
   const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
@@ -123,7 +125,7 @@
       return state;
     };
     const merge = async () => {
-      const R = await Promise.all(jobs.map(j => j.last.state === 'done' ? fetch('/api/result?id=' + j.id).then(r => r.json()) : null));
+      const R = await Promise.all(jobs.map(j => j.last.state === 'done' ? fetch('/api/result?id=' + j.id).then(r => r.text()).then(OS.parseResults) : null));
       const ok = R.filter(Boolean); if (!ok.length) throw new Error('no results');
       const base = R[0] || ok[0];
       par.forEach(c => { const parts = R.filter((r, i) => r && jobs[i].ida === c.name && r.cases[c.name]).map(r => r.cases[c.name]); if (parts.length) base.cases[c.name] = OS.Perf.mergeIda(parts); });

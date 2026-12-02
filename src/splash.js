@@ -1,7 +1,7 @@
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.5';
+  OS.APP_VERSION = '1.6';
   // the start screen shows the OpenSees version actually found by the local server (ops.version())
   const fillEngine = (n) => { const e = document.getElementById('spEngine'), i = OS.Local && OS.Local.info && OS.Local.info.opensees;
     if (e && i && i.ok) e.textContent = 'OpenSees ' + i.version + ' (OpenSeesPy)'; else if (n > 0) setTimeout(() => fillEngine(n - 1), 500); };
@@ -17,16 +17,15 @@
     text: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>'
   };
   const news = [
-    ['views', 'Instagram & TikTok formats', 'Dashboard videos in 9:16 (Story / Reels / TikTok), 4:5 feed, 1:1 or 16:9 — saved as MP4.'],
-    ['curve', 'Real earthquakes', 'El Centro 1940 and Chi-Chi 1999 records included, ready to use.'],
-    ['hinge', 'Test to failure', '10-storey examples with pushover to collapse and IDA (lumped hinges or fiber).'],
-    ['win', 'Calmer panels', 'Explorer | Charts tabs, no automatic switching, a clear "no results yet" screen.'],
-    ['text', 'Customizable dashboard', 'Panels, layout, colours and texts saved with the model.'],
-    ['play', 'Convergence everywhere', 'Iterations and residuals per step — live, in charts and in the dashboard.'],
-    ['hinge', 'Concrete & confinement', 'Concrete06/07/CM/D, ASDConcrete1D …; Mander, ConfinedConcrete01 and FRP-jacket confinement.'],
-    ['play', 'Solver settings', 'Choose constraints, system, test, algorithm and the time-history integrator.']
+    ['curve', 'NLTHA results fixed', 'Time-history results always load after a run; × / Cancel discards edits; About shows the OpenSees version.'],
+    ['views', 'Modal results', 'Periods, frequencies, participation factors, effective masses and cumulative mass participation.'],
+    ['hinge', 'Concrete & confinement', 'Concrete06/07/CM/D, ASDConcrete1D, FRP; Mander, ConfinedConcrete01 and FRP-jacket confinement.'],
+    ['text', 'Parameter calculator', 'Generate every material argument from a few inputs, with overrides.'],
+    ['play', 'Excel & backbone', 'Every chart, table and dashboard exports to .xlsx; backbone curves.'],
+    ['win', 'Parallel on this PC', 'Run nonlinear cases at the same time; processes and threads per computer.']
   ];
   const older = [
+    ['1.5', 'Concrete library, solver settings, layered shell walls, clean dashboard style, per-panel customization and templates.'],
     ['1.4', 'Response dashboard, convergence charts, square wall mesh, forces at every step, application logo.'],
     ['1.3', 'Start screen, run bar with live chart, multi-view post-processing, charts on the left, pop-up editors, unified load assignment, frame force and stress contours, time-history charts, compact toolbar.'],
     ['1.2.3', 'Plastic hinge yield fix (steel yield in the end section).'],

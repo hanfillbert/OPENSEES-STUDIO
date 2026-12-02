@@ -12,7 +12,8 @@ Usage:
 
 Output: THIS_FILE_results.json  -> open it in OpenSees Studio (File > Import Results).
 """
-import json, math, os, sys, time
+import json
+import math, os, sys, time
 
 try:
     import openseespy.opensees as ops
@@ -947,6 +948,8 @@ def modes_out(modes):
     for md in modes:
         mx = max(max(abs(v) for v in p[:3]) for p in md['phi'].values()) or 1.0
         out.append({'mode': md['mode'], 'T': rnd(md['T']), 'f': rnd(md['f']), 'omega': rnd(md['omega']),
+                    'Gx': rnd(md['Gamma'][0], 4), 'Gy': rnd(md['Gamma'][1], 4), 'Gz': rnd(md['Gamma'][2], 4),
+                    'Mx': rnd(md['L'][0] ** 2 / md['Mn'] if md['Mn'] else 0, 3), 'My': rnd(md['L'][1] ** 2 / md['Mn'] if md['Mn'] else 0, 3), 'Mz': rnd(md['L'][2] ** 2 / md['Mn'] if md['Mn'] else 0, 3),
                     'Ux': rnd(md['ratio'][0], 4), 'Uy': rnd(md['ratio'][1], 4), 'Uz': rnd(md['ratio'][2], 4),
                     'SumUx': rnd(md['cum'][0], 4), 'SumUy': rnd(md['cum'][1], 4), 'SumUz': rnd(md['cum'][2], 4),
                     'shape': {t: [rnd(v / mx, 5) for v in p[:3]] for t, p in md['phi'].items()}})
@@ -1532,6 +1535,17 @@ def combine(results, combo):
 
 
 # ------------------------------------------------------------------ main
+def finite(o):
+    """copy of o with every non-finite float replaced by None (strict JSON)"""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [finite(v) for v in o]
+    return o
+
+
 def main():
     want = None
     for a in sys.argv[1:]:
@@ -1599,7 +1613,9 @@ def main():
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
            'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
     with open(OUT, 'w', encoding='utf-8') as fh:
-        json.dump(res, fh, separators=(',', ':'))
+        # strict JSON: NaN / Infinity (e.g. a diverged step, a residual norm of inf) would make the whole file unreadable
+        # for the GUI (JavaScript JSON.parse rejects them) — they are written as null
+        json.dump(finite(res), fh, separators=(',', ':'), allow_nan=False)
     log('Results saved to', OUT)
     PROG['case'], PROG['ci'] = 'finished', PROG['nc']
     progress(stage='finished')
