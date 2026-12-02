@@ -210,6 +210,27 @@
    "etap": 1.15
   },
   {
+   "name": "C30-FRPConfinedConcrete02",
+   "type": "Concrete",
+   "model": "FRPConfinedConcrete02",
+   "fc": 30,
+   "E": 25743,
+   "nu": 0.2,
+   "gamma": 24,
+   "ec0": 0.002,
+   "ecu": 0.0035,
+   "ftRatio": 0.1,
+   "lambda": 0.1,
+   "fcuRatio": 0.2,
+   "frpMode": "JacketC",
+   "tfrp": 1,
+   "Efrp": 230000,
+   "erup": 0.009,
+   "Rcol": 250,
+   "fcu": 50,
+   "EtsRatio": 0.05
+  },
+  {
    "name": "C30-Concrete02IS",
    "type": "Concrete",
    "model": "Concrete02IS",
@@ -275,7 +296,11 @@
     "I2": 0.7,
     "I3": 0.7,
     "J": 1
-   }
+   },
+   "sTie": 100,
+   "legsX": 2,
+   "legsY": 2,
+   "confModel": "Factor K"
   },
   {
    "name": "B300x500",
@@ -313,6 +338,93 @@
     "I3": 1,
     "J": 1
    }
+  },
+  {
+   "name": "K400x400-MANDER",
+   "shape": "RectRC",
+   "mat": "C30-Concrete02",
+   "rebarMat": "BJTS420",
+   "b": 400,
+   "h": 400,
+   "cover": 40,
+   "nbH": 4,
+   "nbB": 4,
+   "dia": 19,
+   "tie": 10,
+   "behavior": "Fiber",
+   "confK": 1.3,
+   "mod": {
+    "A": 1,
+    "I2": 0.7,
+    "I3": 0.7,
+    "J": 1
+   },
+   "sTie": 100,
+   "legsX": 2,
+   "legsY": 2,
+   "confModel": "Mander (from ties)",
+   "frpT": 1,
+   "frpE": 230000,
+   "frpEu": 0.015,
+   "frpRc": 25
+  },
+  {
+   "name": "K400x400-CC01",
+   "shape": "RectRC",
+   "mat": "C30-Concrete02",
+   "rebarMat": "BJTS420",
+   "b": 400,
+   "h": 400,
+   "cover": 40,
+   "nbH": 4,
+   "nbB": 4,
+   "dia": 19,
+   "tie": 10,
+   "behavior": "Fiber",
+   "confK": 1.3,
+   "mod": {
+    "A": 1,
+    "I2": 0.7,
+    "I3": 0.7,
+    "J": 1
+   },
+   "sTie": 100,
+   "legsX": 2,
+   "legsY": 2,
+   "confModel": "ConfinedConcrete01",
+   "frpT": 1,
+   "frpE": 230000,
+   "frpEu": 0.015,
+   "frpRc": 25
+  },
+  {
+   "name": "K400x400-FRP",
+   "shape": "RectRC",
+   "mat": "C30-Concrete02",
+   "rebarMat": "BJTS420",
+   "b": 400,
+   "h": 400,
+   "cover": 40,
+   "nbH": 4,
+   "nbB": 4,
+   "dia": 19,
+   "tie": 10,
+   "behavior": "Fiber",
+   "confK": 1.3,
+   "mod": {
+    "A": 1,
+    "I2": 0.7,
+    "I3": 0.7,
+    "J": 1
+   },
+   "sTie": 100,
+   "legsX": 2,
+   "legsY": 2,
+   "confModel": "FRP jacket",
+   "frpT": 1,
+   "frpE": 230000,
+   "frpEu": 0.015,
+   "frpRc": 25
   }
  ],
  "shellSections": [
@@ -455,7 +567,7 @@
  ],
  "nodes": [
   {
-   "id": "n1g3c",
+   "id": "n10nw",
    "x": 0,
    "y": 0,
    "z": 0,
@@ -469,7 +581,7 @@
    ]
   },
   {
-   "id": "n2g3d",
+   "id": "n20nw",
    "x": 0,
    "y": 0,
    "z": 4,
@@ -483,7 +595,7 @@
    ]
   },
   {
-   "id": "n4g3d",
+   "id": "n40nw",
    "x": 0,
    "y": 6,
    "z": 0,
@@ -497,7 +609,7 @@
    ]
   },
   {
-   "id": "n5g3d",
+   "id": "n50nw",
    "x": 0,
    "y": 6,
    "z": 4,
@@ -511,7 +623,7 @@
    ]
   },
   {
-   "id": "n7g3d",
+   "id": "n70nw",
    "x": 6,
    "y": 0,
    "z": 0,
@@ -525,7 +637,7 @@
    ]
   },
   {
-   "id": "n8g3d",
+   "id": "n80nw",
    "x": 6,
    "y": 0,
    "z": 4,
@@ -539,7 +651,7 @@
    ]
   },
   {
-   "id": "nag3d",
+   "id": "na0nw",
    "x": 6,
    "y": 6,
    "z": 0,
@@ -553,7 +665,7 @@
    ]
   },
   {
-   "id": "nbg3d",
+   "id": "nb0nw",
    "x": 6,
    "y": 6,
    "z": 4,
@@ -569,9 +681,9 @@
  ],
  "frames": [
   {
-   "id": "f3g3d",
-   "i": "n1g3c",
-   "j": "n2g3d",
+   "id": "f30nw",
+   "i": "n10nw",
+   "j": "n20nw",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -589,9 +701,9 @@
    }
   },
   {
-   "id": "f6g3d",
-   "i": "n4g3d",
-   "j": "n5g3d",
+   "id": "f60nw",
+   "i": "n40nw",
+   "j": "n50nw",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -609,9 +721,9 @@
    }
   },
   {
-   "id": "f9g3d",
-   "i": "n7g3d",
-   "j": "n8g3d",
+   "id": "f90nw",
+   "i": "n70nw",
+   "j": "n80nw",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -629,9 +741,9 @@
    }
   },
   {
-   "id": "fcg3d",
-   "i": "nag3d",
-   "j": "nbg3d",
+   "id": "fc0nw",
+   "i": "na0nw",
+   "j": "nb0nw",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -649,9 +761,9 @@
    }
   },
   {
-   "id": "fdg3d",
-   "i": "n2g3d",
-   "j": "n8g3d",
+   "id": "fd0nw",
+   "i": "n20nw",
+   "j": "n80nw",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -669,9 +781,9 @@
    }
   },
   {
-   "id": "feg3d",
-   "i": "n5g3d",
-   "j": "nbg3d",
+   "id": "fe0nw",
+   "i": "n50nw",
+   "j": "nb0nw",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -689,9 +801,9 @@
    }
   },
   {
-   "id": "ffg3d",
-   "i": "n2g3d",
-   "j": "n5g3d",
+   "id": "ff0nw",
+   "i": "n20nw",
+   "j": "n50nw",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -709,9 +821,9 @@
    }
   },
   {
-   "id": "fgg3d",
-   "i": "n8g3d",
-   "j": "nbg3d",
+   "id": "fg0nw",
+   "i": "n80nw",
+   "j": "nb0nw",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -731,12 +843,12 @@
  ],
  "areas": [
   {
-   "id": "ahg3d",
+   "id": "ah0nw",
    "nodes": [
-    "n2g3d",
-    "n8g3d",
-    "nbg3d",
-    "n5g3d"
+    "n20nw",
+    "n80nw",
+    "nb0nw",
+    "n50nw"
    ],
    "sec": "SlabMembrane",
    "kind": "Slab"
@@ -774,25 +886,25 @@
   "nodal": [],
   "frame": [
    {
-    "frame": "fdg3d",
+    "frame": "fd0nw",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "feg3d",
+    "frame": "fe0nw",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "ffg3d",
+    "frame": "ff0nw",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "fgg3d",
+    "frame": "fg0nw",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
@@ -800,12 +912,12 @@
   ],
   "area": [
    {
-    "area": "ahg3d",
+    "area": "ah0nw",
     "pat": "SIDL",
     "q": 1.5
    },
    {
-    "area": "ahg3d",
+    "area": "ah0nw",
     "pat": "Live",
     "q": 2.5
    }
@@ -2268,5 +2380,5 @@
   "snaps": 30
  },
  "monitors": [],
- "notes": "Concrete exercise: all OpenSees concrete models of the library (f'c 30 MPa) are defined as C30-<model>. Sections use C30-ConcreteCM with core confinement K = 1.3. Change the section concrete and rerun PUSH-X to compare capacity curves. Units kN-m-s."
+ "notes": "Concrete exercise: all OpenSees concrete models of the library (f'c 30 MPa) are defined as C30-<model>. Sections use C30-ConcreteCM with core confinement K = 1.3. Column copies -MANDER, -CC01 and -FRP show the confinement models (Mander from ties, ConfinedConcrete01, FRP jacket 1 mm CFRP). Change the section concrete or assign another column section and rerun PUSH-X to compare capacity curves. Units kN-m-s."
 }
