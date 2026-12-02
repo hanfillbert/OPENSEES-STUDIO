@@ -52,6 +52,7 @@
           opts.forEach(o => inp.append(h('option', { value: o }, OPTL[o] || o))); inp.value = val;
         } else if (type === 'check') inp = h('input', { type: 'checkbox', checked: !!val, onchange: (e) => { setK(obj, key, e.target.checked); onChange && onChange(key); render(); } });
         else if (type === 'text') inp = h('input', { type: 'text', value: val ?? '', onchange: (e) => { const old = val; setK(obj, key, e.target.value.trim() || old); onChange && onChange(key, old); render(); } });
+        else if (type === 'textE') inp = h('input', { type: 'text', value: val ?? '', onchange: (e) => { setK(obj, key, e.target.value.trim()); onChange && onChange(key); render(); } }); // may be emptied (empty = automatic)
         else if (type === 'ro') inp = h('span', {}, typeof opt === 'function' ? opt(obj) : String(val));
         else inp = h('input', { type: 'number', step: 'any', value: val ?? '', onchange: (e) => { setK(obj, key, parseFloat(e.target.value)); onChange && onChange(key); render(); } });
         const unitTxt = typeof opt === 'function' ? opt(obj) : opt;

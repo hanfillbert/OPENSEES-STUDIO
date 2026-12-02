@@ -7,6 +7,10 @@
   const A = () => OS.App, P = () => OS.Post;
   const DS = OS.Dash = {};
   const W0 = 1920, H0 = 1080;
+  // per-panel settings of the panel being drawn (title, labels, ranges, colours, line width, legend, span)
+  let CFG = {};
+  const num = v => (v === '' || v === null || v === undefined || !isFinite(+v)) ? null : +v;
+  const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
 
   // ---------- data: story histories ----------
   function prep(r, dir) {
@@ -41,7 +45,8 @@
   function profile(g, box, d, which, title, t, tw, o) {
     const st = which === 'D' || which === 'V', S = d[which], E = d['e' + which];
     let lo = Math.min(0, ...E.min), hi = Math.max(0, ...E.max); const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
-    frame(g, box.x, box.y, box.w, box.h, title);
+    if (num(CFG.xmin) !== null) lo = num(CFG.xmin); if (num(CFG.xmax) !== null) hi = num(CFG.xmax);
+    frame(g, box.x, box.y, box.w, box.h, CFG.title || title);
     const ax = axes(g, box.x, box.y, box.w, box.h, lo, hi), z0 = d.rows[0].z, z1 = d.rows[d.rows.length - 1].z;
     const Y = z => ax.B - (z - z0) / ((z1 - z0) || 1) * (ax.B - ax.T);
     g.font = '10px Segoe UI, Arial, sans-serif'; g.fillStyle = '#7a8796'; g.textAlign = 'left'; d.rows.forEach(r => { g.fillText(r.name, ax.R - 34, Y(r.z) - 2); });
@@ -52,7 +57,8 @@
       else d.rows.forEach((r, i) => { const xx = ax.X(vals[i]), yy = Y(r.z); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); });
       g.stroke();
     };
-    if (o.showMin) draw(E.min, o.colMin, 1.6); if (o.showMax) draw(E.max, o.colMax, 1.6); draw(cur, o.colCur, 2.4);
+    const lw = num(CFG.lw) || num(o.lw) || 1.6, cc = list(CFG.colors);
+    if (o.showMin) draw(E.min, cc[0] || o.colMin, lw); if (o.showMax) draw(E.max, cc[1] || o.colMax, lw); draw(cur, cc[2] || o.colCur, lw * 1.5);
   }
   function legend(g, x, y, stepTxt, o) {
     g.fillStyle = 'rgba(255,255,255,0.95)'; g.fillRect(x, y, 150, 66); g.strokeStyle = '#b9c2cf'; g.strokeRect(x + 0.5, y + 0.5, 150, 66);
@@ -89,28 +95,36 @@
   // clean "paper" plot (matplotlib-like): title above, black spines, light grid, tick labels, axis labels, legend upper right
   function paperXY(g, box, r, kf, id, o, title) {
     const S = seriesOf(r, id); if (!S.length) return false;
-    const isHist = !/^xy:x:/.test(id), F = Math.max(12, Math.min(18, box.h / 22));
+    const isHist = !/^xy:x:/.test(id), F = Math.max(12, Math.min(18, box.h / 22)) * (num(o.fontScale) || 1);
+    const cc = list(CFG.colors), nm = list(CFG.names), lw = num(CFG.lw) || num(o.lw) || 1.6, col = k => cc[k] || TAB10[k % TAB10.length];
+    S.forEach((q, k) => { if (nm[k]) q.name = nm[k]; });
     const L = box.x + F * 4.6, R = box.x + box.w - 16, T = box.y + F * 2.2, B = box.y + box.h - F * 3.2;
     const all = S.flatMap(s => s.x.map((v, i) => [v, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1])); if (!all.length) return false;
     let x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(0, ...all.map(p => p[1])), y1 = Math.max(0, ...all.map(p => p[1]));
     if (isHist) { const ax = Math.max(Math.abs(x0), Math.abs(x1)) * 1.1 || 1; x0 = -ax; x1 = ax; } else { x0 = Math.min(0, x0); x1 = x1 + (x1 - x0) * 0.02; }
     const ay = Math.max(Math.abs(y0), Math.abs(y1)) * 1.12 || 1; y0 = -ay; y1 = ay;
+    if (num(CFG.xmin) !== null) x0 = num(CFG.xmin); if (num(CFG.xmax) !== null) x1 = num(CFG.xmax); if (num(CFG.ymin) !== null) y0 = num(CFG.ymin); if (num(CFG.ymax) !== null) y1 = num(CFG.ymax);
+    if (x1 - x0 < 1e-15) x1 = x0 + 1; if (y1 - y0 < 1e-15) y1 = y0 + 1;
     const X = v => L + (v - x0) / (x1 - x0) * (R - L), Y = v => B - (v - y0) / (y1 - y0) * (B - T);
     g.fillStyle = '#fff'; g.fillRect(box.x, box.y, box.w, box.h);
     g.font = `${F * 0.85}px Arial, Helvetica, sans-serif`; g.strokeStyle = '#d9d9d9'; g.lineWidth = 1; g.fillStyle = '#000';
-    niceTicks(x0, x1, 6).forEach(v => { const xx = X(v); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); g.textAlign = 'center'; g.fillText(OS.fmt(v), xx, B + F * 1.1); });
-    niceTicks(y0, y1, 6).forEach(v => { const yy = Y(v); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = 'right'; g.fillText(OS.fmt(v), L - 6, yy + F * 0.3); });
+    const grid = o.grid !== false; g.save(); g.beginPath(); g.rect(L, T - 2, R - L, B - T + 4); g.restore();
+    niceTicks(x0, x1, 6).forEach(v => { const xx = X(v); if (grid) { g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); } g.textAlign = 'center'; g.fillText(OS.fmt(v), xx, B + F * 1.1); });
+    niceTicks(y0, y1, 6).forEach(v => { const yy = Y(v); if (grid) { g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); } g.textAlign = 'right'; g.fillText(OS.fmt(v), L - 6, yy + F * 0.3); });
     g.strokeStyle = '#000'; g.lineWidth = 1.2; g.strokeRect(L, T, R - L, B - T);
-    S.forEach((s, k) => { g.strokeStyle = TAB10[k % TAB10.length]; g.lineWidth = 1.6; g.beginPath(); s.x.forEach((v, i) => { const xx = X(v), yy = Y(s.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
-    if (o.backbone && isHist) S.forEach(s => { const b = OS.backbone(s.x, s.y); g.strokeStyle = '#000'; g.lineWidth = 2.2; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
+    g.save(); g.beginPath(); g.rect(L, T, R - L, B - T); g.clip();
+    S.forEach((s, k) => { g.strokeStyle = col(k); g.lineWidth = lw; g.beginPath(); s.x.forEach((v, i) => { const xx = X(v), yy = Y(s.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
+    const bbOn = CFG.backbone === 'on' || (CFG.backbone !== 'off' && o.backbone);
+    if (bbOn && isHist) S.forEach(s => { const b = OS.backbone(s.x, s.y); g.strokeStyle = '#000'; g.lineWidth = lw + 0.6; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
     S.forEach(s => { const n = s.x.length, i0 = Math.min(n - 1, Math.floor(kf)), i1 = Math.min(n - 1, i0 + 1), t = kf - Math.floor(kf); const xv = s.x[i0] + (s.x[i1] - s.x[i0]) * t, yv = s.y[i0] + (s.y[i1] - s.y[i0]) * t;
       if (isFinite(xv) && isFinite(yv)) { g.fillStyle = o.colPoint; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(xv), Y(yv), F * 0.38, 0, 7); g.fill(); g.stroke(); } });
+    g.restore();
     g.fillStyle = '#000'; g.textAlign = 'center'; g.font = `${F * 1.15}px Arial, Helvetica, sans-serif`; const cl = l => String(l).replace(/\s*\(.*?\)/g, '').replace(/ (U|V|R)?[xyXY]$/, '').trim(), cap = t => t.charAt(0).toUpperCase() + t.slice(1);
-    g.fillText(title || cap(/^xy:x:/.test(id) ? cl(S[0].yl) + ' time history' : cl(S[0].yl) + ' vs ' + cl(S[0].xl)), (L + R) / 2, T - F * 0.6);
-    g.font = `${F}px Arial, Helvetica, sans-serif`; g.fillText(S[0].xl, (L + R) / 2, B + F * 2.5); g.save(); g.translate(box.x + F * 1.1, (T + B) / 2); g.rotate(-Math.PI / 2); g.fillText(S.length > 1 ? S[0].yl.replace(/ (U|V|R)?[xyXY](?= \(|$)/, '') : S[0].yl, 0, 0); g.restore();
-    const items = S.map((s, k) => [TAB10[k % TAB10.length], s.name, false]).concat(o.backbone && isHist ? [['#000', 'Backbone', true]] : []);
-    if (items.length > 1 || o.backbone) { g.font = `${F * 0.8}px Arial, Helvetica, sans-serif`; const lw = Math.max(...items.map(q => g.measureText(q[1]).width)) + F * 2.6, lh = F * 1.05, lx = R - lw - 8, ly = T + 8;
-      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lw, items.length * lh + 8); g.strokeStyle = '#cccccc'; g.lineWidth = 1; g.strokeRect(lx + 0.5, ly + 0.5, lw, items.length * lh + 8);
+    g.fillText(CFG.title || title || cap(/^xy:x:/.test(id) ? cl(S[0].yl) + ' time history' : cl(S[0].yl) + ' vs ' + cl(S[0].xl)), (L + R) / 2, T - F * 0.6);
+    g.font = `${F}px Arial, Helvetica, sans-serif`; g.fillText(CFG.xl || S[0].xl, (L + R) / 2, B + F * 2.5); g.save(); g.translate(box.x + F * 1.1, (T + B) / 2); g.rotate(-Math.PI / 2); g.fillText(CFG.yl ? CFG.yl : S.length > 1 ? S[0].yl.replace(/ (U|V|R)?[xyXY](?= \(|$)/, '') : S[0].yl, 0, 0); g.restore();
+    const items = S.map((s, k) => [col(k), s.name, false]).concat(bbOn && isHist ? [['#000', 'Backbone', true]] : []), lpos = CFG.legend && CFG.legend !== 'auto' ? CFG.legend : (o.legendPos || 'upper right');
+    if ((items.length > 1 || bbOn || CFG.legend === 'show') && lpos !== 'hide') { g.font = `${F * 0.8}px Arial, Helvetica, sans-serif`; const lwd = Math.max(...items.map(q => g.measureText(q[1]).width)) + F * 2.6, lh = F * 1.05, bh = items.length * lh + 8, lx = /left/.test(lpos) ? L + 8 : R - lwd - 8, ly = /lower/.test(lpos) ? B - bh - 8 : T + 8;
+      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lwd, bh); g.strokeStyle = '#cccccc'; g.lineWidth = 1; g.strokeRect(lx + 0.5, ly + 0.5, lwd, bh);
       items.forEach(([c, t, dsh], k) => { const yy = ly + 4 + lh * (k + 0.6); g.strokeStyle = c; g.lineWidth = 2; g.setLineDash(dsh ? [6, 3] : []); g.beginPath(); g.moveTo(lx + 6, yy); g.lineTo(lx + F * 1.9, yy); g.stroke(); g.setLineDash([]); g.fillStyle = '#000'; g.textAlign = 'left'; g.fillText(t, lx + F * 2.2, yy + F * 0.28); }); }
     return true;
   }
@@ -122,19 +136,21 @@
     g.fillStyle = '#fff'; g.fillRect(box.x, box.y, box.w, box.h); g.strokeStyle = '#b9c2cf'; g.lineWidth = 1; g.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
     const L = box.x + (big ? 70 : 56), R = box.x + box.w - 14, T = box.y + (big ? 36 : 12), B = box.y + box.h - (big ? 32 : 48);
     const AX = SS.flatMap(q => q.x), AY = SS.flatMap(q => q.y); let x0 = Math.min(...AX), x1 = Math.max(...AX), y0 = Math.min(0, ...AY), y1 = Math.max(0, ...AY); if (x1 - x0 < 1e-12) x1 = x0 + 1; const py = (y1 - y0) * 0.08 || 1; y0 -= py; y1 += py;
+    if (num(CFG.xmin) !== null) x0 = num(CFG.xmin); if (num(CFG.xmax) !== null) x1 = num(CFG.xmax); if (num(CFG.ymin) !== null) y0 = num(CFG.ymin); if (num(CFG.ymax) !== null) y1 = num(CFG.ymax); if (x1 - x0 < 1e-15) x1 = x0 + 1; if (y1 - y0 < 1e-15) y1 = y0 + 1;
+    const ccS = list(CFG.colors), lwS = num(CFG.lw) || num(o.lw) || 1.4;
     const X = v => L + (v - x0) / (x1 - x0) * (R - L), Y = v => B - (v - y0) / (y1 - y0) * (B - T);
     g.strokeStyle = '#e6eaf0'; g.font = '11px Segoe UI, Arial, sans-serif'; g.fillStyle = '#5d6b7c';
     const nx = big ? 8 : 4; for (let k = 0; k <= nx; k++) { const v = x0 + (x1 - x0) * k / nx, xx = X(v); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); g.textAlign = 'center'; g.fillText(OS.fmt(v), xx, B + 14); }
     for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, yy = Y(v); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = 'right'; g.fillText(OS.fmt(v), L - 5, yy + 4); }
     g.strokeStyle = '#1d2530'; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(R, Y(0)); g.stroke();
-    g.strokeStyle = o.colCurve; g.lineWidth = 1.4; g.beginPath(); xs.forEach((v, k) => { const xx = X(v), yy = Y(ys[k]); k ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
-    more.forEach((sr, k) => { g.strokeStyle = TAB10[(k + 1) % TAB10.length]; g.lineWidth = 1.2; g.beginPath(); sr.x.forEach((v, i) => { const xx = X(v), yy = Y(sr.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
-    if (o.backbone && !/^xy:x:/.test(id)) SS.forEach(sr => { const b = OS.backbone(sr.x, sr.y); g.strokeStyle = '#000'; g.lineWidth = 2; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
+    g.strokeStyle = ccS[0] || o.colCurve; g.lineWidth = lwS; g.beginPath(); xs.forEach((v, k) => { const xx = X(v), yy = Y(ys[k]); k ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
+    more.forEach((sr, k) => { g.strokeStyle = ccS[k + 1] || TAB10[(k + 1) % TAB10.length]; g.lineWidth = lwS; g.beginPath(); sr.x.forEach((v, i) => { const xx = X(v), yy = Y(sr.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
+    if ((CFG.backbone === 'on' || (CFG.backbone !== 'off' && o.backbone)) && !/^xy:x:/.test(id)) SS.forEach(sr => { const b = OS.backbone(sr.x, sr.y); g.strokeStyle = '#000'; g.lineWidth = 2; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
     const i0 = Math.min(xs.length - 1, Math.floor(kf)), i1 = Math.min(xs.length - 1, i0 + 1), t = kf - Math.floor(kf);
     g.fillStyle = o.colPoint; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(xs[i0] + (xs[i1] - xs[i0]) * t), Y(ys[i0] + (ys[i1] - ys[i0]) * t), big ? 7 : 5.5, 0, 7); g.fill(); g.stroke();
     g.fillStyle = '#1d2530'; g.textAlign = 'center';
-    if (big) { g.font = 'bold 22px Segoe UI, Arial, sans-serif'; g.fillText(o.bottomTitle || yl, (L + R) / 2, box.y + 25); g.font = '12px Segoe UI, Arial, sans-serif'; g.fillText(xl, (L + R) / 2, box.y + box.h - 4); }
-    else { g.font = 'bold 14px Segoe UI, Arial, sans-serif'; g.fillText(`${yl} vs ${xl}`.slice(0, 64), box.x + box.w / 2, box.y + box.h - 8); }
+    if (big) { g.font = 'bold 22px Segoe UI, Arial, sans-serif'; g.fillText(CFG.title || o.bottomTitle || yl, (L + R) / 2, box.y + 25); g.font = '12px Segoe UI, Arial, sans-serif'; g.fillText(CFG.xl || xl, (L + R) / 2, box.y + box.h - 4); }
+    else { g.font = 'bold 14px Segoe UI, Arial, sans-serif'; g.fillText((CFG.title || `${CFG.yl || yl} vs ${CFG.xl || xl}`).slice(0, 70), box.x + box.w / 2, box.y + box.h - 8); }
     return true;
   }
   function panel(g, box, r, d, kf, id, o, isLast, stepTxt) {
@@ -219,11 +235,15 @@
     const tt = r.mon && r.mon.x[Math.min(r.mon.x.length - 1, Math.round(kf))], stepTxt = sn ? `Step ${Math.round(kf)}${tt != null ? ' · ' + OS.fmt(tt) + (r.caseType === 'TimeHistory' ? ' s' : '') : ''}` : 'Final';
     if (L.grid) {
       const panels = L.panels, d = prep(r, o.dir), G_ = L.grid, cols = Math.max(1, Math.min(+o.cols || 2, panels.length)), rows = Math.ceil(panels.length / cols);
-      const pw = (G_.w - (cols - 1) * 6) / cols, ph = (G_.h - (rows - 1) * 6) / rows;
-      const lastProf = panels.map((p, i) => p.startsWith('prof:') ? i : -1).filter(i => i >= 0).pop();
-      panels.forEach((id, i) => panel(g, { x: G_.x + (i % cols) * (pw + 6), y: G_.y + Math.floor(i / cols) * (ph + 6), w: pw, h: ph }, r, d, kf, id, o, i === lastProf, stepTxt));
+      // cells with column spans (per-panel "span"), filled row by row
+      const pcs = (o.panels || []).map((p, i) => ({ id: p, c: (o.pc || [])[i] || {} })).filter(q => q.id && q.id !== 'none');
+      const pos = []; let cr = 0, cc0 = 0; pcs.forEach(q => { const sp = Math.max(1, Math.min(cols, +q.c.span || 1)); if (cc0 + sp > cols) { cr++; cc0 = 0; } pos.push({ r: cr, c: cc0, sp }); cc0 += sp; });
+      const nRows = Math.max(1, cr + 1), pw = (G_.w - (cols - 1) * 6) / cols, ph = (G_.h - (nRows - 1) * 6) / nRows; void rows;
+      const lastProf = pcs.map((q, i) => q.id.startsWith('prof:') ? i : -1).filter(i => i >= 0).pop();
+      pcs.forEach((q, i) => { CFG = q.c; const p_ = pos[i]; panel(g, { x: G_.x + p_.c * (pw + 6), y: G_.y + p_.r * (ph + 6), w: pw * p_.sp + 6 * (p_.sp - 1), h: ph }, r, d, kf, q.id, o, i === lastProf, stepTxt); });
+      CFG = {};
     }
-    if (L.bottom) xyPanel(g, L.bottom, r, kf, o.bottom, o, true);
+    if (L.bottom) { CFG = o.bc || {}; xyPanel(g, L.bottom, r, kf, o.bottom, o, true); CFG = {}; }
     if (L.logos) {
       const lg = L.logos; if (DS.logo && DS.logo.complete) g.drawImage(DS.logo, lg.x, lg.y, lg.w, lg.h);
       g.fillStyle = '#5d6b7c'; g.font = '12px Segoe UI, Arial, sans-serif'; g.textAlign = 'left';
@@ -242,7 +262,7 @@
     const def = { title: (r.caseType === 'TimeHistory' ? 'Nonlinear Response History Analysis — ' : r.caseType === 'Pushover' ? 'Pushover Analysis — ' : 'Nonlinear Analysis — ') + (A().M.name || ''),
       caption: '', credit: '', dir: r.dir === 'Y' ? 'Y' : 'X', dur: 20, fps: 30, show3D: true, split: 0.6, cols: 2, showMin: true, showMax: true, showLogos: true,
       panels: ['prof:U', 'prof:D', 'prof:V', 'prof:O'], bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : r.curve ? 'xy:roofUx:VX' : 'xy:x:VX', bottomTitle: r.caseType === 'TimeHistory' ? 'Ground Acceleration' : '',
-      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff', fmt: 'land', style: 'Studio', backbone: false };
+      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff', fmt: 'land', style: 'Studio', backbone: false, fontScale: 1, lw: 1.6, grid: true, legendPos: 'upper right', pc: [], bc: {} };
     const o = Object.assign({}, def, A().M.dashboard || {});
     if (!(A().M.dashboard || {}).title) o.title = def.title;
     const q = Pp.st.q && Pp.st.mode === 'contour' ? Pp.st.q : null; if (!o.caption && q && /CrR/.test(q)) o.caption = 'Tensile cracking | of RC members'; else if (!o.caption && q && /YR/.test(q)) o.caption = 'Rebar yielding';
@@ -295,21 +315,33 @@
     // ---- settings: layout, panels (each one chosen from the list), bottom strip, colours ----
     const redraw = () => { save(); sizeHost(); setTimeout(() => { v.resize(); v.fit(); setP(+sl.value / 100); }, 30); };
     const choices = DS.choices(r), selOf = (val, on) => { const s_ = h('select', { style: { width: '100%' }, onchange: e => on(e.target.value) }); choices.forEach(([k, l]) => s_.append(h('option', { value: k }, l))); s_.value = val || 'none'; return s_; };
-    const plist = h('div');
-    const drawList = () => { plist.innerHTML = '';
-      (o.panels || []).forEach((p, i) => plist.append(h('div', { style: { display: 'flex', gap: '4px', margin: '3px 0', alignItems: 'center' } }, h('span', { class: 'small', style: { width: '20px' } }, i + 1 + '.'),
-        selOf(p, v_ => { o.panels[i] = v_; redraw(); }),
-        h('button', { class: 'btn', title: 'Move up', onclick: () => { if (i) { [o.panels[i - 1], o.panels[i]] = [o.panels[i], o.panels[i - 1]]; drawList(); redraw(); } } }, '↑'),
-        h('button', { class: 'btn', title: 'Remove', onclick: () => { o.panels.splice(i, 1); drawList(); redraw(); } }, '✕'))));
+    const plist = h('div'), openCfg = {};
+    // per-panel editor: title, axis labels, ranges, line width, colours, legend names / position, backbone, column span
+    const cfgFields = (isProf) => [['title', 'Title (empty = automatic)', 'textE'], ...(isProf ? [] : [['xl', 'x-axis label', 'textE'], ['yl', 'y-axis label', 'textE']]),
+      ['xmin', 'x min (empty = auto)', 'textE'], ['xmax', 'x max', 'textE'], ...(isProf ? [] : [['ymin', 'y min', 'textE'], ['ymax', 'y max', 'textE']]),
+      ['lw', 'Line width', 'textE'], ['colors', isProf ? 'Colours min, max, current (e.g. #2b8a3e, #c92a2a, #3b5bdb)' : 'Colours per series (e.g. #1f77b4, #ff7f0e)', 'textE'],
+      ...(isProf ? [] : [['names', 'Legend names per series (comma separated)', 'textE'], ['legend', 'Legend', 'select', ['auto', 'show', 'hide', 'upper right', 'upper left', 'lower right', 'lower left']], ['backbone', 'Backbone', 'select', ['inherit', 'on', 'off']]]),
+      ['span', 'Columns spanned', 'select', ['1', '2', '3']]];
+    const cfgBox = (obj, isProf) => { if (!isProf) { obj.legend = obj.legend || 'auto'; obj.backbone = obj.backbone || 'inherit'; } obj.span = obj.span || '1'; const f = OS.Dlg.form(obj, cfgFields(isProf), () => { save(); DS.compose(cv, o); }); return h('div', { style: { margin: '2px 0 8px 24px', padding: '4px 8px', border: '1px solid #d6dce5', borderRadius: '6px', background: '#f8fafc' } }, f,
+      h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { Object.keys(obj).forEach(k => delete obj[k]); drawList(); redraw(); } }, 'Reset this panel'))); };
+    const drawList = () => { plist.innerHTML = ''; o.pc = o.pc || [];
+      (o.panels || []).forEach((p, i) => { o.pc[i] = o.pc[i] || {};
+        plist.append(h('div', { style: { display: 'flex', gap: '4px', margin: '3px 0', alignItems: 'center' } }, h('span', { class: 'small', style: { width: '20px' } }, i + 1 + '.'),
+          selOf(p, v_ => { o.panels[i] = v_; redraw(); }),
+          h('button', { class: 'btn', title: 'Customize this panel (title, labels, ranges, colours, legend, span)', style: openCfg[i] ? { fontWeight: 700 } : {}, onclick: () => { openCfg[i] = !openCfg[i]; drawList(); } }, '⚙'),
+          h('button', { class: 'btn', title: 'Move up', onclick: () => { if (i) { [o.panels[i - 1], o.panels[i]] = [o.panels[i], o.panels[i - 1]]; [o.pc[i - 1], o.pc[i]] = [o.pc[i], o.pc[i - 1]]; drawList(); redraw(); } } }, '↑'),
+          h('button', { class: 'btn', title: 'Remove', onclick: () => { o.panels.splice(i, 1); o.pc.splice(i, 1); drawList(); redraw(); } }, '✕')));
+        if (openCfg[i]) plist.append(cfgBox(o.pc[i], String(p).startsWith('prof:')));
+      });
       plist.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { if ((o.panels || []).length >= 9) return; (o.panels = o.panels || []).push('prof:U'); drawList(); redraw(); } }, '+ Add panel'),
-        h('button', { class: 'btn', onclick: () => { o.panels = ['prof:U', 'prof:D', 'prof:V', 'prof:O']; o.cols = 2; drawList(); redraw(); } }, 'Preset: 4 story profiles'),
-        h('button', { class: 'btn', onclick: () => { o.panels = ['xy:x:VX', 'xy:x:roofUx', 'xy:roofUx:VX', 'prof:D']; o.cols = 2; drawList(); redraw(); } }, 'Preset: histories + hysteresis'),
-        h('button', { class: 'btn', onclick: () => { o.panels = []; drawList(); redraw(); } }, 'Only 3D'),
+        h('button', { class: 'btn', onclick: () => { o.panels = ['prof:U', 'prof:D', 'prof:V', 'prof:O']; o.pc = []; o.cols = 2; drawList(); redraw(); } }, 'Preset: 4 story profiles'),
+        h('button', { class: 'btn', onclick: () => { o.panels = ['xy:x:VX', 'xy:x:roofUx', 'xy:roofUx:VX', 'prof:D']; o.pc = []; o.cols = 2; drawList(); redraw(); } }, 'Preset: histories + hysteresis'),
+        h('button', { class: 'btn', onclick: () => { o.panels = []; o.pc = []; drawList(); redraw(); } }, 'Only 3D'),
         h('button', { class: 'btn pri', title: 'Clean figure: 3D model, base shear vs roof displacement, displacement and acceleration histories', onclick: () => {
           const ch = DS.choices(r).map(q => q[0]), pick = (...ids) => ids.find(i => ch.includes(i));
           Object.assign(o, { style: 'Paper (clean)', fmt: 'land', show3D: true, split: 0.5, cols: 1, showMin: false, showMax: false, showLogos: false, backbone: false,
             panels: [pick('xy:roofUx+roofUy:VX+VY', 'xy:roofUx:VX', 'xy:roofUy:VY'), pick('xy:x:roofUx+roofUy', 'xy:x:roofUx')].filter(Boolean),
-            bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : (pick('xy:x:VX+VY', 'xy:x:VX') || 'none'), bottomTitle: r.caseType === 'TimeHistory' ? 'Acceleration Time History' : 'Base Shear History' });
+            pc: [], bc: {}, bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : (pick('xy:x:VX+VY', 'xy:x:VX') || 'none'), bottomTitle: r.caseType === 'TimeHistory' ? 'Acceleration Time History' : 'Base Shear History' });
           o.fmtSel = DS.FMT.land[2]; drawList(); if (frm.rerender) frm.rerender(); bottomSel.value = o.bottom; bottomTitle.value = o.bottomTitle; redraw(); } }, 'Preset: clean paper figure')));
     };
     drawList();
@@ -317,14 +349,25 @@
       h('label', { class: 'small', style: { display: 'inline-flex', gap: '4px', alignItems: 'center' } }, h('input', { type: 'color', value: o[k], oninput: e => { o[k] = e.target.value; save(); DS.compose(cv, o); } }), l)));
     const frm = OS.Dlg.form(o, [['h_t', 'Text', 'hdr'], ['title', 'Title', 'text'], ['caption', 'Caption under the 3D view (| = new line)', 'text'], ['credit', 'Extra credit line', 'text'],
       ['h_l', 'Layout', 'hdr'], ['fmtSel', 'Video / page format', 'select', Object.entries(DS.FMT).map(([k, v]) => v[2])], ['show3D', 'Show the 3D view', 'check'], ['split', 'Width of the 3D view (fraction)', 'num'], ['cols', 'Panel columns', 'select', [1, 2, 3]], ['dir', 'Direction of the story profiles', 'select', ['X', 'Y']],
-      ['style', 'Style', 'select', ['Studio', 'Paper (clean)']], ['backbone', 'Backbone (skeleton) on hysteresis panels', 'check'], ['showMin', 'Show minimum envelope', 'check'], ['showMax', 'Show maximum envelope', 'check'], ['showLogos', 'Show logos and credits', 'check'],
+      ['style', 'Style', 'select', ['Studio', 'Paper (clean)']], ['fontScale', 'Font size (× 1)', 'num'], ['lw', 'Line width (all panels)', 'num'], ['grid', 'Grid lines', 'check'], ['legendPos', 'Legend position', 'select', ['upper right', 'upper left', 'lower right', 'lower left', 'hide']], ['backbone', 'Backbone (skeleton) on hysteresis panels', 'check'], ['showMin', 'Show minimum envelope', 'check'], ['showMax', 'Show maximum envelope', 'check'], ['showLogos', 'Show logos and credits', 'check'],
       ['h_p', 'Playback / video', 'hdr'], ['dur', 'Duration', 'num', 's'], ['fps', 'Video frame rate', 'select', [30, 60]]], () => { const fk = Object.entries(DS.FMT).find(([k, v]) => v[2] === o.fmtSel); if (fk && fk[0] !== o.fmt) { o.fmt = fk[0]; if (o.fmt !== 'land' && (o.panels || []).length > 4) o.panels = o.panels.slice(0, 4); } o.dur = +o.dur || 20; o.fps = +o.fps || 30; o.cols = +o.cols || 2; o.split = Math.max(0.3, Math.min(0.8, +o.split || 0.6)); redraw(); });
+    // ---- templates: save the whole layout & style on this computer, apply it to any case / model, export / import as a file
+    const TK = 'oss-dash-templates', tget = () => { try { return JSON.parse(localStorage.getItem(TK) || '{}'); } catch (e) { return {}; } }, tset = (t) => { try { localStorage.setItem(TK, JSON.stringify(t)); } catch (e) { /* storage off */ } };
+    const strip = () => { const c = OS.clone(o); ['title', 'caption', 'fmtSel'].forEach(k => delete c[k]); return c; };
+    const tSel = h('select', { style: { minWidth: '160px' } }), tFill = () => { tSel.innerHTML = ''; const t = tget(); tSel.append(h('option', { value: '' }, Object.keys(t).length ? '— choose a template —' : '(no templates yet)')); Object.keys(t).forEach(k => tSel.append(h('option', { value: k }, k))); }; tFill();
+    const applyT = (c) => { Object.assign(o, c); o.fmtSel = (DS.FMT[o.fmt] || DS.FMT.land)[2]; drawList(); if (frm.rerender) frm.rerender(); bottomSel.value = o.bottom || 'none'; bottomTitle.value = o.bottomTitle || ''; redraw(); };
+    const tplBox = h('div', {}, h('h4', {}, 'Templates (saved on this computer)'), h('div', { class: 'btns' }, tSel,
+      h('button', { class: 'btn', onclick: () => { const c = tget()[tSel.value]; if (c) applyT(OS.clone(c)); } }, 'Apply'),
+      h('button', { class: 'btn', onclick: () => OS.ask({ title: 'Save dashboard template', text: 'Name of the template (layout, panels, per-panel settings, style, colours; not the title):', def: o.style === 'Paper (clean)' ? 'Paper figure' : 'My dashboard' }, (nm) => { if (!nm) return; const t = tget(); t[nm] = strip(); tset(t); tFill(); tSel.value = nm; A().toast('Template saved: ' + nm); }) }, 'Save as…'),
+      h('button', { class: 'btn', onclick: () => { const t = tget(); if (!tSel.value) return; delete t[tSel.value]; tset(t); tFill(); } }, 'Delete'),
+      h('button', { class: 'btn', onclick: () => A().download('dashboard_template.json', JSON.stringify(strip(), null, 1), 'application/json') }, 'Export file'),
+      h('button', { class: 'btn', onclick: () => { const i = h('input', { type: 'file', accept: '.json', style: { display: 'none' } }); i.onchange = () => { const f = i.files[0]; if (!f) return; f.text().then(t => { try { applyT(JSON.parse(t)); A().toast('Template imported'); } catch (e) { OS.say('Not a dashboard template: ' + e.message); } }); }; document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000); } }, 'Import file')));
     const bottomSel = selOf(o.bottom, v_ => { o.bottom = v_; redraw(); }), bottomTitle = h('input', { value: o.bottomTitle || '', placeholder: '(series name)', oninput: e => { o.bottomTitle = e.target.value; save(); DS.compose(cv, o); } });
     const settings = h('div', { class: 'cols2', style: { gridTemplateColumns: '1fr 1fr', marginTop: '6px' } },
       h('div', {}, frm, h('h4', {}, 'Colours'), colors, h('div', { class: 'btns', style: { marginTop: '8px' } },
         h('button', { class: 'btn', onclick: () => { v.cam.yaw = mv.cam.yaw; v.cam.pitch = mv.cam.pitch; v.fit(); setP(+sl.value / 100); } }, 'Use the camera of the main view'),
         h('button', { class: 'btn', onclick: () => { Object.assign(o, OS.clone(def)); delete A().M.dashboard; drawList(); bottomSel.value = o.bottom; redraw(); } }, 'Reset to default'))),
-      h('div', {}, h('h4', {}, 'Panels (right of the 3D view)'), plist, h('h4', {}, 'Bottom strip'), A().row('Series', bottomSel), A().row('Title', bottomTitle),
+      h('div', {}, h('h4', {}, 'Panels (right of the 3D view)'), plist, h('h4', {}, 'Bottom strip'), A().row('Series', bottomSel), A().row('Title', bottomTitle), h('details', {}, h('summary', { class: 'small' }, '⚙ Customize the bottom strip'), cfgBox(o.bc = o.bc || {}, false)), tplBox,
         h('div', { class: 'small muted' }, 'Every panel and the bottom strip can be any story profile or any step-indexed series of this case (base shear, roof displacement, drift, story values, monitors, energy, hinge counts, ground acceleration) against time / control variable, or a hysteresis. The dashboard layout is saved with the model.')));
     OS.Dlg.open('Response Dashboard — ' + st.key, h('div', {}, cv, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0' } }, playB, sl, recB, png, xls),
       h('details', { open: true }, h('summary', { class: 'small' }, h('b', {}, 'Customize dashboard')), settings),
