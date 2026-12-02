@@ -39,7 +39,8 @@ def opensees_info():
 
 
 class Job:
-    def __init__(self, name, script, args):
+    def __init__(self, name, script, args, threads=None):
+        self.threads = threads
         self.id = uuid.uuid4().hex[:10]
         safe = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in (name or 'model'))[:60]
         self.dir = os.path.join(RUNS, time.strftime('%Y%m%d-%H%M%S') + '_' + safe)
@@ -53,6 +54,9 @@ class Job:
         self.state, self.prog, self.log, self.t0, self.rc = 'running', {}, [], time.time(), None
         self.series, self.sbase = [], 0
         env = dict(os.environ, PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
+        if self.threads:  # math-library threads per analysis process (OpenSees itself solves one analysis on one core)
+            n = str(max(1, int(self.threads)))
+            env.update(OMP_NUM_THREADS=n, OPENBLAS_NUM_THREADS=n, MKL_NUM_THREADS=n)
         flags = 0x08000000 if os.name == 'nt' else 0  # CREATE_NO_WINDOW
         self.p = subprocess.Popen(cmd, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                                   text=True, encoding='utf-8', errors='replace', bufsize=1, creationflags=flags)
@@ -148,7 +152,7 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self.send(400, {'error': 'invalid JSON'})
         if u.path == '/api/run':
-            j = Job(b.get('name'), b.get('script', ''), b.get('args', []))
+            j = Job(b.get('name'), b.get('script', ''), b.get('args', []), b.get('threads'))
             JOBS[j.id] = j
             return self.send(200, {'id': j.id, 'dir': j.dir})
         if u.path == '/api/cancel':

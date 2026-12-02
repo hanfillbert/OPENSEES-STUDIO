@@ -5,6 +5,8 @@
   const A = () => OS.App, M = () => OS.App.M;
   const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), onclick: fn }, t);
   const L = OS.Local = { ok: false, info: null };
+  // per-computer settings (parallel processes, math threads) — localStorage, not the model
+  OS.pcSettings = (set) => { const k = 'oss-pc-settings'; try { if (set) localStorage.setItem(k, JSON.stringify(set)); return Object.assign({ parallel: 'Auto', threads: 'Auto' }, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return set || { parallel: 'Auto', threads: 'Auto' }; } };
   const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
   const fmtT = s => s < 60 ? s.toFixed(0) + ' s' : s < 3600 ? Math.floor(s / 60) + ' m ' + Math.round(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' m';
 
@@ -31,10 +33,22 @@
     const run = res.a.cases.filter(c => !(c.run === false || c.run === 'tidak'));
     const par = run.filter(c => c.type === 'IDA' && (+c.parallel || 1) > 1), rest = run.filter(c => !par.includes(c));
     const specs = [];
-    if (rest.length || !par.length) specs.push({ label: 'Main analysis', args: par.length ? args.concat(['--cases=' + rest.map(c => c.name).join(',')]) : args });
+    // parallel processes (Analysis Options): heavy nonlinear cases (pushover, time history, IDA) run in their own processes
+    // at the same time; each one recomputes its preceding case (e.g. gravity). Linear / modal / RS cases + combinations
+    // stay in the main process. Auto = 75 % of the logical processors.
+    const S_ = OS.pcSettings(), cpu = +L.info.cpu || 4, nPar = S_.parallel && S_.parallel !== 'Auto' ? Math.max(1, +S_.parallel) : Math.max(1, Math.floor(cpu * 0.75));
+    const threads = S_.threads && S_.threads !== 'Auto' ? Math.max(1, +S_.threads) : null;
+    const heavy = rest.filter(c => ['TimeHistory', 'Pushover', 'IDA'].includes(c.type)), light = rest.filter(c => !heavy.includes(c));
+    if (nPar > 1 && heavy.length > 1 || (nPar > 1 && heavy.length === 1 && light.length)) {
+      const nG = Math.max(1, Math.min(heavy.length, nPar - (light.length ? 1 : 0))), cost = c => c.type === 'TimeHistory' ? (+c.steps || 2000) * 2 : c.type === 'IDA' ? 1e5 : (+c.steps || 200);
+      const groups = Array.from({ length: nG }, () => ({ cs: [], w: 0 }));
+      heavy.slice().sort((a, b) => cost(b) - cost(a)).forEach(c => { const g = groups.reduce((a, b) => (b.w < a.w ? b : a)); g.cs.push(c); g.w += cost(c); });
+      if (light.length) specs.push({ label: 'Main analysis (linear / modal)', args: ['--cases=' + light.map(c => c.name).join(',')] });
+      groups.forEach((g, k) => specs.push({ label: g.cs.map(c => c.name).join(' + '), cases: g.cs.map(c => c.name), args: ['--cases=' + g.cs.map(c => c.name).join(','), ...(k === 0 && !light.length ? [] : ['--no-tests'])] }));
+    } else if (rest.length || !par.length) specs.push({ label: 'Main analysis', args: par.length ? args.concat(['--cases=' + rest.map(c => c.name).join(',')]) : args });
     par.forEach(c => { const N = Math.max(1, Math.min(32, +c.parallel)); for (let k = 0; k < N; k++) specs.push({ label: `${c.name} · part ${k + 1}/${N}`, ida: c.name, args: ['--cases=' + c.name, `--part=${k}/${N}`, '--no-tests'] }); });
     if (specs.length && !rest.length && par.length) specs[0].args = specs[0].args.filter(a => a !== '--no-tests'); // first part also runs the material tests
-    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida ? '_' + sp.label.replace(/\W+/g, '_') : ''), script: res.py, args: sp.args }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
+    let jobs; try { jobs = await Promise.all(specs.map(sp => api('/api/run', { name: (m.name || 'model') + (sp.ida || sp.cases ? '_' + sp.label.replace(/\W+/g, '_').slice(0, 40) : ''), script: res.py, args: sp.args, threads }))); } catch (e) { return OS.say('Could not start: ' + e.message); }
     jobs.forEach((j, i) => Object.assign(j, specs[i], { since: 0, log: [], last: null }));
     const D = OS.Dlg, hist = [], caseOf = {}; res.a.cases.forEach(c => { caseOf[c.name] = c; });
     // ---- run bar pinned under the toolbar: the progress bar always stays visible, the details fold away ----
@@ -111,6 +125,7 @@
       const ok = R.filter(Boolean); if (!ok.length) throw new Error('no results');
       const base = R[0] || ok[0];
       par.forEach(c => { const parts = R.filter((r, i) => r && jobs[i].ida === c.name && r.cases[c.name]).map(r => r.cases[c.name]); if (parts.length) base.cases[c.name] = OS.Perf.mergeIda(parts); });
+      R.forEach((r, i) => { if (r && r !== base && jobs[i].cases) jobs[i].cases.forEach(cn => { if (r.cases && r.cases[cn]) base.cases[cn] = r.cases[cn]; }); if (r && r !== base && !base.tests && r.tests) base.tests = r.tests; });
       if (jobs.length > 1) base.log = jobs.flatMap(j => [`==== ${j.label} ====`].concat(j.log));
       return base;
     };
