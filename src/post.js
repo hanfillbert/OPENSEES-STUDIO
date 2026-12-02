@@ -751,13 +751,13 @@
       const m = this.R.cases[t.key].modes, W = (this.R.building || {}).W;
       const n90 = (k) => { const i = m.findIndex(q => q[k] >= 0.9); return i >= 0 ? `mode ${m[i].mode}` : `not reached with ${m.length} modes`; };
       const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...t.head.map(x => h('th', {}, x))));
-      t.rows.forEach(r => tb.append(h('tr', {}, ...r.map((v, i) => h('td', { style: i === 15 ? {} : { textAlign: 'right' } }, typeof v === 'number' ? (i === 0 ? String(v) : i >= 9 && i <= 14 ? (v * 100).toFixed(2) + ' %' : OS.fmt(v)) : String(v))))));
+      t.rows.forEach(r => tb.append(h('tr', { style: { cursor: 'pointer' }, title: 'Show this mode shape in the 3D view', onclick: () => { OS.Dlg.close(); this.setCase(t.key); this.st.mode = 'mode'; this.st.modeNo = r[0]; this.st.auto = true; this.cache = {}; this.refresh(); A().refreshProps && A().refreshProps(); } }, ...r.map((v, i) => h('td', { style: i === 15 ? {} : { textAlign: 'right' } }, typeof v === 'number' ? (i === 0 ? String(v) : i >= 9 && i <= 14 ? (v * 100).toFixed(2) + ' %' : OS.fmt(v)) : String(v))))));
       const cv = h('canvas', { style: { width: '100%', height: '240px' } });
       setTimeout(() => OS.Plot(cv, [{ name: 'ΣUx', x: m.map(q => q.mode), y: m.map(q => q.SumUx * 100), color: '#1f77b4' }, { name: 'ΣUy', x: m.map(q => q.mode), y: m.map(q => q.SumUy * 100), color: '#ff7f0e' }, { name: '90 %', x: [1, m.length], y: [90, 90], color: '#c92a2a', dash: [6, 4] }], { xl: 'mode', yl: 'cumulative mass participation (%)' }), 30);
       const sum = h('div', { class: 'okbox' }, `Case ${t.key}: T1 = ${OS.fmt(m[0].T)} s (f1 = ${OS.fmt(m[0].f)} Hz). 90 % mass participation — X: ${n90('SumUx')}, Y: ${n90('SumUy')} (SNI 1726 / ASCE 7 require ≥ 90 % in each direction for response-spectrum analysis).` + (W ? ` Total weight W = ${Math.round(W)} kN.` : ''));
       OS.Dlg._commitOnX = true;
       OS.Dlg.open('Modal Analysis Results — ' + t.key, h('div', {}, sum, h('div', { style: { overflow: 'auto', maxHeight: '46vh', margin: '6px 0' } }, tb), cv,
-        h('div', { class: 'small muted' }, 'Γ = modal participation factor (Ln/Mn); Meff = Ln²/Mn (t, mass units of the model); U = Meff / total mass in that direction; Σ = cumulative. Mode shapes: Post-processing › display "Mode shape". Units: t, s, Hz, rad/s.')),
+        h('div', { class: 'small muted' }, 'Γ = modal participation factor (Ln/Mn); Meff = Ln²/Mn (t, mass units of the model); U = Meff / total mass in that direction; Σ = cumulative. Click a row to show that mode shape (animated) in the 3D view. Units: t, s, Hz, rad/s.')),
         [h('button', { class: 'btn', onclick: () => OS.XLSX.save(((A().M && A().M.name) || 'model') + '_modal_' + t.key, [{ name: 'Modal', rows: [t.head].concat(t.rows) }]) }, 'Excel'), h('button', { class: 'btn pri', onclick: () => OS.Dlg.close() }, 'Close')], 'min(1200px,97vw)');
     },
     // every step-indexed series, the capacity curve, histories, story envelopes and modes of the current case → one workbook
