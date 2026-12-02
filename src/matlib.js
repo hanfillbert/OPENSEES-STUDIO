@@ -550,8 +550,8 @@
           p.forEach(([d, f], i) => Object.assign(set, { ['ePd' + (i + 1)]: d, ['ePf' + (i + 1)]: f, ['eNd' + (i + 1)]: -d, ['eNf' + (i + 1)]: -f }));
           Object.assign(set, { rDispP: 0.5, rForceP: 0.25, uForceP: 0.05, rDispN: 0.5, rForceN: 0.25, uForceN: 0.05, gK1: 0, gK2: 0, gK3: 0, gK4: 0, gKLim: 0, gD1: 0, gD2: 0, gD3: 0, gD4: 0, gDLim: 0, gF1: 0, gF2: 0, gF3: 0, gF4: 0, gFLim: 0, gE: 10, dmgType: 'energy' });
           notes.push('Pinching4: 4-point envelope from the same backbone; rDisp 0.5, rForce 0.25, uForce 0.05 (typical RC values, Lowes & Altoontash 2003); damage switched off — calibrate gK/gD/gF to tests'); break; }
-        case 'BoucWen': { const alpha = Math.max(0, (Mc - My) / thp / K), nn = 2; Object.assign(set, { alpha: +alpha.toFixed(4), ko: K, n: nn, gamma: 0.5, beta: 0.5, Ao: Math.pow(ty, nn), deltaA: 0, deltaNu: 0, deltaEta: 0 });
-          notes.push(`BoucWen: k0 = Fy/dy, α = post-yield / initial stiffness = ${alpha.toFixed(4)}, n = 2, γ = β = 0.5, A0 = dy^n so that the hysteretic force saturates at ≈ Fy`); break; }
+        case 'BoucWen': { const alpha = Math.max(0, (Mc - My) / thp / K), nn = 2; const gb = 0.5 / Math.pow(ty, nn); Object.assign(set, { alpha: +alpha.toFixed(4), ko: K, n: nn, gamma: +gb.toPrecision(6), beta: +gb.toPrecision(6), Ao: 1, deltaA: 0, deltaNu: 0, deltaEta: 0 });
+          notes.push(`BoucWen: k0 = Fy/dy, α = post-yield / initial stiffness = ${alpha.toFixed(4)}, n = 2, A0 = 1 and γ = β = 0.5/dy^n, so the hysteretic variable saturates at z = (A0/(β+γ))^(1/n) = dy and the force at ≈ Fy (checked in OpenSees)`); break; }
         case 'MultiLinear': set.pts = [ty, My, d2, Mc, d3, res * My, Math.max(thu, d3 * 1.01), res * My].map(v => +v.toPrecision(5)).join(' '); notes.push('MultiLinear (symmetric) through the same backbone points'); break;
         case 'ElasticPP': Object.assign(set, { E: K, epsyP: ty, epsyN: -ty }); notes.push('ElasticPP: k = Fy/dy, yield at ±dy'); break;
         case 'ElasticPPGap': Object.assign(set, { E: K, Fy: My, gap: +(o.gap ?? 0.01) }); notes.push('ElasticPPGap: k = Fy/dy; sign of Fy and gap = direction'); break;
