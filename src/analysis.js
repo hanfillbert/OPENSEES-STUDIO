@@ -168,7 +168,8 @@
         shellInfo[name] = info; return info;
       }
       if (s.model === 'Infill') { // masonry infill → equivalent diagonal struts (no shell elements)
-        const fm = (s.fm || 4) * MPA, Em = (s.Em || 2200) * MPA, em = s.em || 2 * (s.fm || 4) / (s.Em || 2200), eu = s.eu || 0.008;
+        const EmM = s.masonry && s.masonry !== 'Custom Em' ? (/900/.test(s.masonry) ? 900 : 550) * (s.fm || 4) : (s.Em || 2200); // TMS 402 / ASCE 41: Em = 550 f′m clay, 900 f′m concrete masonry
+        const fm = (s.fm || 4) * MPA, Em = EmM * MPA, em = s.em || 2 * (s.fm || 4) / EmM, eu = s.eu || 0.008;
         const info = { s, mat, t, gamma: 0, infill: true, fm, Em, em, eu, matTag: umat('Concrete01', [-fm, -em, -0.2 * fm, -eu]) };
         shellInfo[name] = info; return info;
       }
