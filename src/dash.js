@@ -70,23 +70,66 @@
     if (has('roofUx') && has('VX')) out.push(['xy:roofUx:VX', 'Hysteresis: roof displacement X vs base shear X']);
     if (has('roofUy') && has('VY')) out.push(['xy:roofUy:VY', 'Hysteresis: roof displacement Y vs base shear Y']);
     if (has('roofRx') && has('VWx')) out.push(['xy:roofRx:VWx', 'Capacity: roof drift X vs V/W']);
+    if (has('roofUx') && has('roofUy') && has('VX') && has('VY')) out.push(['xy:roofUx+roofUy:VX+VY', 'Hysteresis X & Y: base shear vs roof displacement']);
+    if (has('roofUx') && has('roofUy')) out.push(['xy:x:roofUx+roofUy', `Roof displacement X & Y vs ${xn}`]);
+    if (has('VX') && has('VY')) out.push(['xy:x:VX+VY', `Base shear X & Y vs ${xn}`]);
     if (r.conv) out.push(['conv:it', 'Convergence: iterations per step'], ['conv:norm', 'Convergence: residual norm per step']);
     return out;
   };
+  // series of a panel id 'xy:<x ids joined by +>:<y ids joined by +>' → [{ x, y, xl, yl, name }]
+  function seriesOf(r, id) {
+    const [, xs_, ys_] = id.split(':'), cat = Object.fromEntries(P().seriesCat(r).map(([k, l, f]) => [k, [l, f]]));
+    const xi = xs_.split('+'), yi = ys_.split('+'), out = [];
+    yi.forEach((y, k) => { const x = xi[Math.min(k, xi.length - 1)]; if (!cat[x] || !cat[y]) return; out.push({ x: cat[x][1](), y: cat[y][1](), xl: cat[x][0], yl: cat[y][0], name: /[XY]$/i.test(y) ? 'Direction ' + y.slice(-1).toUpperCase() : cat[y][0] }); });
+    return out;
+  }
+  DS.seriesOf = seriesOf;
+  const TAB10 = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b'];
+  const niceTicks = (lo, hi, n) => { const span = hi - lo || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => span / k <= n) || 10 * mag; const out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-9; v += st) out.push(+v.toPrecision(12)); return out; };
+  // clean "paper" plot (matplotlib-like): title above, black spines, light grid, tick labels, axis labels, legend upper right
+  function paperXY(g, box, r, kf, id, o, title) {
+    const S = seriesOf(r, id); if (!S.length) return false;
+    const isHist = !/^xy:x:/.test(id), F = Math.max(12, Math.min(18, box.h / 22));
+    const L = box.x + F * 4.6, R = box.x + box.w - 16, T = box.y + F * 2.2, B = box.y + box.h - F * 3.2;
+    const all = S.flatMap(s => s.x.map((v, i) => [v, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1])); if (!all.length) return false;
+    let x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(0, ...all.map(p => p[1])), y1 = Math.max(0, ...all.map(p => p[1]));
+    if (isHist) { const ax = Math.max(Math.abs(x0), Math.abs(x1)) * 1.1 || 1; x0 = -ax; x1 = ax; } else { x0 = Math.min(0, x0); x1 = x1 + (x1 - x0) * 0.02; }
+    const ay = Math.max(Math.abs(y0), Math.abs(y1)) * 1.12 || 1; y0 = -ay; y1 = ay;
+    const X = v => L + (v - x0) / (x1 - x0) * (R - L), Y = v => B - (v - y0) / (y1 - y0) * (B - T);
+    g.fillStyle = '#fff'; g.fillRect(box.x, box.y, box.w, box.h);
+    g.font = `${F * 0.85}px Arial, Helvetica, sans-serif`; g.strokeStyle = '#d9d9d9'; g.lineWidth = 1; g.fillStyle = '#000';
+    niceTicks(x0, x1, 6).forEach(v => { const xx = X(v); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); g.textAlign = 'center'; g.fillText(OS.fmt(v), xx, B + F * 1.1); });
+    niceTicks(y0, y1, 6).forEach(v => { const yy = Y(v); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = 'right'; g.fillText(OS.fmt(v), L - 6, yy + F * 0.3); });
+    g.strokeStyle = '#000'; g.lineWidth = 1.2; g.strokeRect(L, T, R - L, B - T);
+    S.forEach((s, k) => { g.strokeStyle = TAB10[k % TAB10.length]; g.lineWidth = 1.6; g.beginPath(); s.x.forEach((v, i) => { const xx = X(v), yy = Y(s.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
+    if (o.backbone && isHist) S.forEach(s => { const b = OS.backbone(s.x, s.y); g.strokeStyle = '#000'; g.lineWidth = 2.2; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
+    S.forEach(s => { const n = s.x.length, i0 = Math.min(n - 1, Math.floor(kf)), i1 = Math.min(n - 1, i0 + 1), t = kf - Math.floor(kf); const xv = s.x[i0] + (s.x[i1] - s.x[i0]) * t, yv = s.y[i0] + (s.y[i1] - s.y[i0]) * t;
+      if (isFinite(xv) && isFinite(yv)) { g.fillStyle = o.colPoint; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(xv), Y(yv), F * 0.38, 0, 7); g.fill(); g.stroke(); } });
+    g.fillStyle = '#000'; g.textAlign = 'center'; g.font = `${F * 1.15}px Arial, Helvetica, sans-serif`; const cl = l => String(l).replace(/\s*\(.*?\)/g, '').replace(/ (U|V|R)?[xyXY]$/, '').trim(), cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+    g.fillText(title || cap(/^xy:x:/.test(id) ? cl(S[0].yl) + ' time history' : cl(S[0].yl) + ' vs ' + cl(S[0].xl)), (L + R) / 2, T - F * 0.6);
+    g.font = `${F}px Arial, Helvetica, sans-serif`; g.fillText(S[0].xl, (L + R) / 2, B + F * 2.5); g.save(); g.translate(box.x + F * 1.1, (T + B) / 2); g.rotate(-Math.PI / 2); g.fillText(S.length > 1 ? S[0].yl.replace(/ (U|V|R)?[xyXY](?= \(|$)/, '') : S[0].yl, 0, 0); g.restore();
+    const items = S.map((s, k) => [TAB10[k % TAB10.length], s.name, false]).concat(o.backbone && isHist ? [['#000', 'Backbone', true]] : []);
+    if (items.length > 1 || o.backbone) { g.font = `${F * 0.8}px Arial, Helvetica, sans-serif`; const lw = Math.max(...items.map(q => g.measureText(q[1]).width)) + F * 2.6, lh = F * 1.05, lx = R - lw - 8, ly = T + 8;
+      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lw, items.length * lh + 8); g.strokeStyle = '#cccccc'; g.lineWidth = 1; g.strokeRect(lx + 0.5, ly + 0.5, lw, items.length * lh + 8);
+      items.forEach(([c, t, dsh], k) => { const yy = ly + 4 + lh * (k + 0.6); g.strokeStyle = c; g.lineWidth = 2; g.setLineDash(dsh ? [6, 3] : []); g.beginPath(); g.moveTo(lx + 6, yy); g.lineTo(lx + F * 1.9, yy); g.stroke(); g.setLineDash([]); g.fillStyle = '#000'; g.textAlign = 'left'; g.fillText(t, lx + F * 2.2, yy + F * 0.28); }); }
+    return true;
+  }
   // generic step-indexed curve: the whole curve stays, only the point moves
   function xyPanel(g, box, r, kf, id, o, big) {
-    const [, xid, yid] = id.split(':'), cat = Object.fromEntries(P().seriesCat(r).map(([k, l, f]) => [k, [l, f]]));
-    if (!cat[xid] || !cat[yid]) return false;
-    const xs = cat[xid][1](), ys = cat[yid][1](), xl = cat[xid][0], yl = cat[yid][0];
+    if (o.style === 'Paper (clean)') return paperXY(g, box, r, kf, id, o, big ? (o.bottomTitle || '') : '');
+    const SS = seriesOf(r, id); if (!SS.length) return false;
+    const xs = SS[0].x, ys = SS[0].y, xl = SS[0].xl, yl = SS[0].yl, more = SS.slice(1);
     g.fillStyle = '#fff'; g.fillRect(box.x, box.y, box.w, box.h); g.strokeStyle = '#b9c2cf'; g.lineWidth = 1; g.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
     const L = box.x + (big ? 70 : 56), R = box.x + box.w - 14, T = box.y + (big ? 36 : 12), B = box.y + box.h - (big ? 32 : 48);
-    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys); if (x1 - x0 < 1e-12) x1 = x0 + 1; const py = (y1 - y0) * 0.08 || 1; y0 -= py; y1 += py;
+    const AX = SS.flatMap(q => q.x), AY = SS.flatMap(q => q.y); let x0 = Math.min(...AX), x1 = Math.max(...AX), y0 = Math.min(0, ...AY), y1 = Math.max(0, ...AY); if (x1 - x0 < 1e-12) x1 = x0 + 1; const py = (y1 - y0) * 0.08 || 1; y0 -= py; y1 += py;
     const X = v => L + (v - x0) / (x1 - x0) * (R - L), Y = v => B - (v - y0) / (y1 - y0) * (B - T);
     g.strokeStyle = '#e6eaf0'; g.font = '11px Segoe UI, Arial, sans-serif'; g.fillStyle = '#5d6b7c';
     const nx = big ? 8 : 4; for (let k = 0; k <= nx; k++) { const v = x0 + (x1 - x0) * k / nx, xx = X(v); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); g.textAlign = 'center'; g.fillText(OS.fmt(v), xx, B + 14); }
     for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, yy = Y(v); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = 'right'; g.fillText(OS.fmt(v), L - 5, yy + 4); }
     g.strokeStyle = '#1d2530'; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(R, Y(0)); g.stroke();
     g.strokeStyle = o.colCurve; g.lineWidth = 1.4; g.beginPath(); xs.forEach((v, k) => { const xx = X(v), yy = Y(ys[k]); k ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
+    more.forEach((sr, k) => { g.strokeStyle = TAB10[(k + 1) % TAB10.length]; g.lineWidth = 1.2; g.beginPath(); sr.x.forEach((v, i) => { const xx = X(v), yy = Y(sr.y[i]); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); });
+    if (o.backbone && !/^xy:x:/.test(id)) SS.forEach(sr => { const b = OS.backbone(sr.x, sr.y); g.strokeStyle = '#000'; g.lineWidth = 2; g.setLineDash([7, 4]); g.beginPath(); b.x.forEach((v, i) => { i ? g.lineTo(X(v), Y(b.y[i])) : g.moveTo(X(v), Y(b.y[i])); }); g.stroke(); g.setLineDash([]); });
     const i0 = Math.min(xs.length - 1, Math.floor(kf)), i1 = Math.min(xs.length - 1, i0 + 1), t = kf - Math.floor(kf);
     g.fillStyle = o.colPoint; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(xs[i0] + (xs[i1] - xs[i0]) * t), Y(ys[i0] + (ys[i1] - ys[i0]) * t), big ? 7 : 5.5, 0, 7); g.fill(); g.stroke();
     g.fillStyle = '#1d2530'; g.textAlign = 'center';
@@ -120,6 +163,14 @@
   // rectangles of every block for the chosen format
   DS.layout = (o) => {
     const [W, H] = DS.FMT[o.fmt] || DS.FMT.land, panels = (o.panels || []).filter(p => p && p !== 'none'), hasB = o.bottom && o.bottom !== 'none', L = { W, H, panels };
+    if ((!DS.FMT[o.fmt] || o.fmt === 'land') && o.style === 'Paper (clean)') {
+      const top = 92, w3 = o.show3D || hasB ? Math.round(W * (+o.split || 0.5)) : 0, bH = hasB ? Math.round((H - top) * 0.34) : 0;
+      L.title = { x: W / 2, y: 58, w: W - 60, size: 40, center: true };
+      L.view = o.show3D ? { x: 10, y: top + 34, w: w3 - 20, h: H - top - bH - 50, sub: '3D Model of the Structure' } : null;
+      L.bottom = hasB ? { x: 10, y: H - bH - 10, w: w3 - 20, h: bH } : null;
+      L.grid = panels.length ? { x: w3, y: top, w: W - w3 - 10, h: H - top - 10 } : null; L.logos = null;
+      return L;
+    }
     if (!DS.FMT[o.fmt] || o.fmt === 'land') {
       const footH = hasB ? 260 : (o.showLogos ? 150 : 0), top = 70, mainH = H - top - footH - 10, w3 = o.show3D ? (panels.length ? Math.round(W * (+o.split || 0.6)) : W - 10) : 0;
       L.title = { x: 26, y: 50, w: o.show3D && panels.length ? w3 - 40 : W - 60, size: 38 };
@@ -155,11 +206,12 @@
         const words = String(o.title).split(' '); let l1 = ''; for (const w of words) { if (g.measureText((l1 + ' ' + w).trim()).width > T.w) break; l1 = (l1 + ' ' + w).trim(); }
         let l2 = String(o.title).slice(l1.length).trim(); while (fs > 22 && g.measureText(l2).width > T.w) { fs -= 2; set(); }
         g.fillText(l1, T.x, T.y); g.fillText(l2, T.x, T.y + fs * 1.2);
-      } else { while (fs > 16 && g.measureText(o.title).width > T.w) { fs -= 2; set(); } g.fillText(o.title, T.x, T.y); }
+      } else { while (fs > 16 && g.measureText(o.title).width > T.w) { fs -= 2; set(); } if (T.center) { g.textAlign = 'center'; g.fillStyle = '#000'; } g.fillText(o.title, T.x, T.y); }
     }
     if (L.view) {
       const vc = (DS.view && DS.view.cv) || A().viewer.cv, bx = L.view;
       if (vc && vc.width) { const s = Math.min(bx.w / vc.width, bx.h / vc.height), w = vc.width * s, hh = vc.height * s; g.drawImage(vc, bx.x + (bx.w - w) / 2, bx.y + (bx.h - hh) / 2, w, hh); }
+      if (bx.sub) { g.fillStyle = '#000'; g.font = '22px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.fillText(bx.sub, bx.x + bx.w / 2, bx.y - 10); }
       if (o.caption) { const fs = o.fmt && o.fmt !== 'land' ? 34 : 30; g.fillStyle = o.colTitle || '#16233a'; g.font = `bold ${fs}px Segoe UI, Arial, sans-serif`; g.textAlign = 'left'; const ls = String(o.caption).split(/\\n|\n|\|/); ls.forEach((l, i) => g.fillText(l.trim(), bx.x + 20, bx.y + bx.h - 20 - (ls.length - 1 - i) * (fs + 6))); }
     }
     const sn = r.snaps && st.step >= 0 ? r.snaps[st.step] : null, s1 = sn && r.snaps[st.step + 1];
@@ -190,7 +242,7 @@
     const def = { title: (r.caseType === 'TimeHistory' ? 'Nonlinear Response History Analysis — ' : r.caseType === 'Pushover' ? 'Pushover Analysis — ' : 'Nonlinear Analysis — ') + (A().M.name || ''),
       caption: '', credit: '', dir: r.dir === 'Y' ? 'Y' : 'X', dur: 20, fps: 30, show3D: true, split: 0.6, cols: 2, showMin: true, showMax: true, showLogos: true,
       panels: ['prof:U', 'prof:D', 'prof:V', 'prof:O'], bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : r.curve ? 'xy:roofUx:VX' : 'xy:x:VX', bottomTitle: r.caseType === 'TimeHistory' ? 'Ground Acceleration' : '',
-      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff', fmt: 'land' };
+      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff', fmt: 'land', style: 'Studio', backbone: false };
     const o = Object.assign({}, def, A().M.dashboard || {});
     if (!(A().M.dashboard || {}).title) o.title = def.title;
     const q = Pp.st.q && Pp.st.mode === 'contour' ? Pp.st.q : null; if (!o.caption && q && /CrR/.test(q)) o.caption = 'Tensile cracking | of RC members'; else if (!o.caption && q && /YR/.test(q)) o.caption = 'Rebar yielding';
@@ -225,6 +277,21 @@
     };
     const recB = h('button', { class: 'btn', onclick: record }, '● Record video');
     const png = h('button', { class: 'btn', onclick: () => cv.toBlob(b => A().download((A().M.name || 'dashboard').replace(/\W+/g, '_') + '_dashboard.png', b, 'image/png')) }, 'PNG');
+    // every curve shown in the dashboard → one Excel workbook (one sheet per panel; profiles: level, min, max, current step)
+    const xls = h('button', { class: 'btn', onclick: () => {
+      const sheets = [], d = prep(r, o.dir), kfNow = Math.max(0, st.step), add = (id, nm) => {
+        if (!id || id === 'none') return;
+        if (id.startsWith('xy:')) { const S = seriesOf(r, id); if (!S.length) return; const ser = S.map(q => ({ name: q.name, x: q.x, y: q.y }));
+          if (o.backbone && !/^xy:x:/.test(id)) S.forEach(q => ser.push(Object.assign({ name: q.name + ' backbone' }, OS.backbone(q.x, q.y))));
+          sheets.push({ name: nm, rows: OS.XLSX.fromSeries(ser, S[0].xl, S[0].yl) }); }
+        else if (id.startsWith('prof:') && d) { const w = id.slice(5), Sx = d[w], E = d['e' + w], t = Math.min(d.n - 1, r.snaps && r.snaps[kfNow] ? r.snaps[kfNow].step : d.n - 1);
+          sheets.push({ name: nm, rows: [['Level', 'z (m)', 'min ' + PROF[w], 'max ' + PROF[w], 'current step ' + PROF[w]]].concat(d.rows.map((rw, i) => [rw.name, rw.z, E.min[i], E.max[i], Sx[i][t]])) }); }
+        else if (id.startsWith('conv:') && r.conv) sheets.push({ name: nm, rows: [['step', 'iterations', 'residual norm', 'how']].concat(r.conv.it.map((v, i) => [i + 1, v, r.conv.norm[i], r.conv.how[i]])) });
+      };
+      (o.panels || []).forEach((id, i) => add(id, 'Panel ' + (i + 1))); add(o.bottom, 'Bottom strip');
+      if (!sheets.length) return OS.say('No curves in this dashboard.');
+      sheets.push({ name: 'Info', rows: [['Title', o.title], ['Case', st.key], ['Direction', o.dir], ['Units', 'kN, m, s; drift m/m'], ['Program', 'OpenSees Studio ' + (OS.APP_VERSION || '')]] });
+      OS.XLSX.save((A().M.name || 'dashboard') + '_' + st.key + '_dashboard_data', sheets); } }, 'Data → Excel');
     // ---- settings: layout, panels (each one chosen from the list), bottom strip, colours ----
     const redraw = () => { save(); sizeHost(); setTimeout(() => { v.resize(); v.fit(); setP(+sl.value / 100); }, 30); };
     const choices = DS.choices(r), selOf = (val, on) => { const s_ = h('select', { style: { width: '100%' }, onchange: e => on(e.target.value) }); choices.forEach(([k, l]) => s_.append(h('option', { value: k }, l))); s_.value = val || 'none'; return s_; };
@@ -237,14 +304,20 @@
       plist.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { if ((o.panels || []).length >= 9) return; (o.panels = o.panels || []).push('prof:U'); drawList(); redraw(); } }, '+ Add panel'),
         h('button', { class: 'btn', onclick: () => { o.panels = ['prof:U', 'prof:D', 'prof:V', 'prof:O']; o.cols = 2; drawList(); redraw(); } }, 'Preset: 4 story profiles'),
         h('button', { class: 'btn', onclick: () => { o.panels = ['xy:x:VX', 'xy:x:roofUx', 'xy:roofUx:VX', 'prof:D']; o.cols = 2; drawList(); redraw(); } }, 'Preset: histories + hysteresis'),
-        h('button', { class: 'btn', onclick: () => { o.panels = []; drawList(); redraw(); } }, 'Only 3D')));
+        h('button', { class: 'btn', onclick: () => { o.panels = []; drawList(); redraw(); } }, 'Only 3D'),
+        h('button', { class: 'btn pri', title: 'Clean figure: 3D model, base shear vs roof displacement, displacement and acceleration histories', onclick: () => {
+          const ch = DS.choices(r).map(q => q[0]), pick = (...ids) => ids.find(i => ch.includes(i));
+          Object.assign(o, { style: 'Paper (clean)', fmt: 'land', show3D: true, split: 0.5, cols: 1, showMin: false, showMax: false, showLogos: false, backbone: false,
+            panels: [pick('xy:roofUx+roofUy:VX+VY', 'xy:roofUx:VX', 'xy:roofUy:VY'), pick('xy:x:roofUx+roofUy', 'xy:x:roofUx')].filter(Boolean),
+            bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : (pick('xy:x:VX+VY', 'xy:x:VX') || 'none'), bottomTitle: r.caseType === 'TimeHistory' ? 'Acceleration Time History' : 'Base Shear History' });
+          o.fmtSel = DS.FMT.land[2]; drawList(); if (frm.rerender) frm.rerender(); bottomSel.value = o.bottom; bottomTitle.value = o.bottomTitle; redraw(); } }, 'Preset: clean paper figure')));
     };
     drawList();
     const colors = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } }, ...[['colMin', 'Minimum'], ['colMax', 'Maximum'], ['colCur', 'Current step'], ['colCurve', 'History curve'], ['colPoint', 'Moving point'], ['colTitle', 'Title'], ['bg', 'Background']].map(([k, l]) =>
       h('label', { class: 'small', style: { display: 'inline-flex', gap: '4px', alignItems: 'center' } }, h('input', { type: 'color', value: o[k], oninput: e => { o[k] = e.target.value; save(); DS.compose(cv, o); } }), l)));
     const frm = OS.Dlg.form(o, [['h_t', 'Text', 'hdr'], ['title', 'Title', 'text'], ['caption', 'Caption under the 3D view (| = new line)', 'text'], ['credit', 'Extra credit line', 'text'],
       ['h_l', 'Layout', 'hdr'], ['fmtSel', 'Video / page format', 'select', Object.entries(DS.FMT).map(([k, v]) => v[2])], ['show3D', 'Show the 3D view', 'check'], ['split', 'Width of the 3D view (fraction)', 'num'], ['cols', 'Panel columns', 'select', [1, 2, 3]], ['dir', 'Direction of the story profiles', 'select', ['X', 'Y']],
-      ['showMin', 'Show minimum envelope', 'check'], ['showMax', 'Show maximum envelope', 'check'], ['showLogos', 'Show logos and credits', 'check'],
+      ['style', 'Style', 'select', ['Studio', 'Paper (clean)']], ['backbone', 'Backbone (skeleton) on hysteresis panels', 'check'], ['showMin', 'Show minimum envelope', 'check'], ['showMax', 'Show maximum envelope', 'check'], ['showLogos', 'Show logos and credits', 'check'],
       ['h_p', 'Playback / video', 'hdr'], ['dur', 'Duration', 'num', 's'], ['fps', 'Video frame rate', 'select', [30, 60]]], () => { const fk = Object.entries(DS.FMT).find(([k, v]) => v[2] === o.fmtSel); if (fk && fk[0] !== o.fmt) { o.fmt = fk[0]; if (o.fmt !== 'land' && (o.panels || []).length > 4) o.panels = o.panels.slice(0, 4); } o.dur = +o.dur || 20; o.fps = +o.fps || 30; o.cols = +o.cols || 2; o.split = Math.max(0.3, Math.min(0.8, +o.split || 0.6)); redraw(); });
     const bottomSel = selOf(o.bottom, v_ => { o.bottom = v_; redraw(); }), bottomTitle = h('input', { value: o.bottomTitle || '', placeholder: '(series name)', oninput: e => { o.bottomTitle = e.target.value; save(); DS.compose(cv, o); } });
     const settings = h('div', { class: 'cols2', style: { gridTemplateColumns: '1fr 1fr', marginTop: '6px' } },
@@ -253,7 +326,7 @@
         h('button', { class: 'btn', onclick: () => { Object.assign(o, OS.clone(def)); delete A().M.dashboard; drawList(); bottomSel.value = o.bottom; redraw(); } }, 'Reset to default'))),
       h('div', {}, h('h4', {}, 'Panels (right of the 3D view)'), plist, h('h4', {}, 'Bottom strip'), A().row('Series', bottomSel), A().row('Title', bottomTitle),
         h('div', { class: 'small muted' }, 'Every panel and the bottom strip can be any story profile or any step-indexed series of this case (base shear, roof displacement, drift, story values, monitors, energy, hinge counts, ground acceleration) against time / control variable, or a hysteresis. The dashboard layout is saved with the model.')));
-    OS.Dlg.open('Response Dashboard — ' + st.key, h('div', {}, cv, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0' } }, playB, sl, recB, png),
+    OS.Dlg.open('Response Dashboard — ' + st.key, h('div', {}, cv, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0' } }, playB, sl, recB, png, xls),
       h('details', { open: true }, h('summary', { class: 'small' }, h('b', {}, 'Customize dashboard')), settings),
       h('div', { class: 'small muted' }, 'The 3D part shows the main view as it is set in Post-processing (scalar contour, damage levels, hinges, deformation scale, camera). Profiles: green = minimum, red = maximum over the whole analysis, blue = current step. Overturning moment = Σ story shear × story height above the level.')),
       [h('button', { class: 'btn', onclick: () => { stop(); cleanup(); OS.Dlg.close(); } }, 'Close')], 'min(1300px,97vw)');

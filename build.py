@@ -2,7 +2,7 @@ import json, pathlib
 src = pathlib.Path(__file__).parent / 'src'
 css = (src/'style.css').read_text(encoding='utf-8')
 py = (src/'runner.py').read_text(encoding='utf-8')
-js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','sectools.js','db.js','importer.js','post.js','post2.js','perf.js','local.js','splash.js','dash.js'])
+js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','xlsx.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','sectools.js','db.js','importer.js','post.js','post2.js','perf.js','local.js','splash.js','dash.js'])
 runner = 'window.OS = window.OS || {}; OS.RUNNER_PY = ' + json.dumps(py) + ';\nOS.LOGO_SVG = ' + json.dumps((src/'logo_svg.txt').read_text(encoding='utf-8').strip()) + ';\nOS.LOGOS = ' + json.dumps((src/'logos.b64').read_text(encoding='utf-8').strip()) + ';\n'
 import urllib.parse
 fav = urllib.parse.quote((src/'logo_svg.txt').read_text(encoding='utf-8').strip())

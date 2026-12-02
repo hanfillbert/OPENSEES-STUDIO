@@ -554,6 +554,7 @@
       if (r.modes && st.mode === 'mode') { const tb = h('table', { class: 't', style: { marginTop: '6px', fontSize: '11px' } }, h('tr', {}, ...['Mode', 'T (s)', 'Ux', 'Uy', 'ΣUx', 'ΣUy'].map(t => h('th', {}, t)))); r.modes.slice(0, 15).forEach(m => tb.append(h('tr', { style: { cursor: 'pointer' }, onclick: () => { st.modeNo = m.mode; st.auto = true; re(); } }, h('td', {}, String(m.mode)), h('td', {}, m.T.toFixed(4)), h('td', {}, (m.Ux * 100).toFixed(1) + '%'), h('td', {}, (m.Uy * 100).toFixed(1) + '%'), h('td', {}, (m.SumUx * 100).toFixed(1) + '%'), h('td', {}, (m.SumUy * 100).toFixed(1) + '%')))); Pn.append(tb); }
       if (this.picked) Pn.append(this.pickedInfo());
       if (r.snaps && r.snaps.length > 1) Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => OS.Dash.open() }, '▶ Response dashboard'), h('button', { class: 'btn', onclick: () => OS.PostX.animate() }, 'Video of the view')));
+      Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn', title: 'All step series, capacity curve + backbone, histories, story results, modes, convergence and hinges of this case in one .xlsx', onclick: () => this.exportAllXLSX() }, '⤓ Export all data to Excel')));
       sec('Charts & tables');
       Pn.append(h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'btn', onclick: () => { this.dockTab = 'tables'; this.renderDock(); } }, 'Tables')),
         h('div', { class: 'small muted' }, `Run ${R.meta.date} · OpenSees ${R.meta.opensees} · ${R.meta.runtime} s`));
@@ -725,17 +726,43 @@
       if (c.type === 'compare') { const ser = c.keys.map(k => { const rr = R.cases[k]; return rr && rr.curve ? { name: k, x: rr.curve.disp, y: rr.curve.shear } : rr && rr.hist ? { name: k, x: rr.hist.time, y: rr.hist.roof } : null; }).filter(Boolean); return { title: 'Comparison', xl: 'x', yl: 'y', series: ser }; }
       return null;
     },
+    // chart data + optional backbone (skeleton) of every line series
+    chartDataBB(c) {
+      const d = this.chartData(c); if (!d || !c.bb) return d;
+      const extra = d.series.filter(sr => !sr.pts && sr.x.length > 2).map(sr => { const b = OS.backbone(sr.x, sr.y); return { name: (sr.name || '') + ' backbone', x: b.x, y: b.y, color: '#111111' }; });
+      return Object.assign({}, d, { series: d.series.concat(extra) });
+    },
+    exportXLSX(c) {
+      const d = this.chartDataBB(c); if (!d) return;
+      OS.XLSX.save(d.title.replace(/[^\w\-]+/g, '_'), [{ name: 'Chart data', rows: OS.XLSX.fromSeries(d.series, d.xl, d.yl) }, { name: 'Info', rows: [['Title', d.title], ['x axis', d.xl], ['y axis', d.yl], ['Case', c.key || (c.cases || []).join(', ')], ['Backbone', c.bb ? 'included (points where the response exceeds its previous maximum excursion)' : 'not included'], ['Units', 'kN, m, s (as in the axis labels)'], ['Program', 'OpenSees Studio ' + (OS.APP_VERSION || '') + ' · OpenSees ' + ((this.R && this.R.meta && this.R.meta.opensees) || '')]] }]);
+    },
+    // every step-indexed series, the capacity curve, histories, story envelopes and modes of the current case → one workbook
+    exportAllXLSX() {
+      const R = this.R, key = this.st.key, r = R && R.cases[key]; if (!r) return;
+      const sheets = [], cat = this.seriesCat(r);
+      if (cat.length) { const cols = cat.map(q => [q[1], q[2]()]), n = Math.max(...cols.map(q => q[1].length)); const rows = [cols.map(q => q[0])]; for (let i = 0; i < n; i++) rows.push(cols.map(q => q[1][i] ?? '')); sheets.push({ name: 'Step series', rows }); }
+      if (r.curve) { const bb = OS.backbone(r.curve.disp, r.curve.shear); sheets.push({ name: 'Capacity curve', rows: OS.XLSX.fromSeries([{ name: 'Pushover', x: r.curve.disp, y: r.curve.shear }, { name: 'Backbone', x: bb.x, y: bb.y }], 'roof displacement (m)', 'base shear (kN)') }); }
+      if (r.hist) { const ks = Object.keys(r.hist).filter(k => Array.isArray(r.hist[k]) && typeof r.hist[k][0] === 'number'); const n = Math.max(...ks.map(k => r.hist[k].length)); const rows = [ks]; for (let i = 0; i < n; i++) rows.push(ks.map(k => r.hist[k][i] ?? '')); sheets.push({ name: 'Time history', rows }); }
+      if (r.stories) { const ks = Object.keys(r.stories[0] || {}); sheets.push({ name: 'Story results', rows: [ks].concat(r.stories.map(x => ks.map(k => typeof x[k] === 'object' ? JSON.stringify(x[k]) : x[k]))) }); }
+      if (r.modes) { const ks = Object.keys(r.modes[0] || {}); sheets.push({ name: 'Modes', rows: [ks].concat(r.modes.map(x => ks.map(k => x[k]))) }); }
+      if (r.conv) sheets.push({ name: 'Convergence', rows: [['step', 'iterations', 'residual norm', 'how (0 Newton, k other algorithm, 9 substeps, -1 failed)']].concat(r.conv.it.map((v, i) => [i + 1, v, r.conv.norm[i], r.conv.how[i]])) });
+      if (r.hingeMax && R.model && R.model.hinges) sheets.push({ name: 'Hinges', rows: [['hinge', 'element', 'end', 'max plastic rotation (rad)']].concat(r.hingeMax.map((v, i) => [i + 1, (R.model.hinges[i] || {}).ele, (R.model.hinges[i] || {}).end, v])) });
+      else if (r.hingeMax) sheets.push({ name: 'Hinges', rows: [['hinge', 'max plastic rotation (rad)']].concat(r.hingeMax.map((v, i) => [i + 1, v])) });
+      if (!sheets.length) return OS.say('No tabular data in this case.');
+      sheets.push({ name: 'Info', rows: [['Model', (A().M && A().M.name) || ''], ['Case', key], ['Type', r.caseType || ''], ['Run', R.meta.date], ['OpenSees', R.meta.opensees], ['Units', 'kN, m, s; drift m/m; rotations rad'], ['Program', 'OpenSees Studio ' + (OS.APP_VERSION || '')]] });
+      OS.XLSX.save(((A().M && A().M.name) || 'results') + '_' + key, sheets);
+    },
     card(c) {
-      const d = this.chartData(c); const cv = h('canvas'); c._cv = cv;
+      const d = this.chartDataBB(c); const cv = h('canvas'); c._cv = cv;
       const tip = h('div', { class: 'small muted', style: { minHeight: '16px', padding: '0 6px' } });
       cv.addEventListener('mousemove', (e) => { const r = cv.getBoundingClientRect(); const hit = this.nearest(c, e.clientX - r.left, e.clientY - r.top); tip.textContent = hit ? `${hit.s}: x = ${OS.fmt(hit.x)}, y = ${OS.fmt(hit.y)}` : ''; this.drawChart(c, hit); });
       cv.addEventListener('mouseleave', () => { tip.textContent = ''; this.drawChart(c); });
       return h('div', { class: 'card' }, h('div', { class: 'ch' }, h('span', {}, d ? d.title : '(no data)'), h('div', { class: 'acts' },
-        c.type === 'custom' ? h('button', { onclick: () => this.builder(c) }, 'Edit') : null, h('button', { onclick: () => this.exportCSV(c) }, 'CSV'), h('button', { onclick: () => cv.toBlob(b => A().download((d ? d.title : 'chart').replace(/[^\w\-]+/g, '_') + '.png', b, 'image/png')) }, 'PNG'),
+        c.type === 'custom' ? h('button', { onclick: () => this.builder(c) }, 'Edit') : null, h('button', { title: 'Add / remove the backbone (skeleton) curve: the points where the response exceeds its previous maximum excursion', style: c.bb ? { fontWeight: 700 } : {}, onclick: () => { c.bb = !c.bb; this.renderDock(); } }, 'Backbone'), h('button', { onclick: () => this.exportXLSX(c) }, 'Excel'), h('button', { onclick: () => this.exportCSV(c) }, 'CSV'), h('button', { onclick: () => cv.toBlob(b => A().download((d ? d.title : 'chart').replace(/[^\w\-]+/g, '_') + '.png', b, 'image/png')) }, 'PNG'),
         h('button', { onclick: () => { this.charts = this.charts.filter(x => x !== c); this.renderDock(); } }, '✕'))), h('div', { class: 'cb' }, cv, tip));
     },
     drawChart(c, hit) {
-      const cv = c._cv; if (!cv) return; const d = this.chartData(c); if (!d) return;
+      const cv = c._cv; if (!cv) return; const d = this.chartDataBB(c); if (!d) return;
       const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 400, H = cv.clientHeight || 260; cv.width = W * dpr; cv.height = H * dpr;
       const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
       const pts = d.series.flatMap(s => s.x.map((v, i) => [v, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1]));
@@ -783,7 +810,7 @@
       m.d.series.forEach(s => s.x.forEach((v, i) => { const d = Math.hypot(m.X(v) - px, m.Y(s.y[i]) - py); if (d < bd) { bd = d; best = { s: s.name, x: v, y: s.y[i] }; } })); return best;
     },
     exportCSV(c) {
-      const d = this.chartData(c); if (!d) return; const lines = [];
+      const d = this.chartDataBB(c); if (!d) return; const lines = [];
       d.series.forEach(s => { lines.push(`# ${s.name}`); lines.push(`${d.xl},${d.yl}`); s.x.forEach((v, i) => lines.push(`${v},${s.y[i]}`)); lines.push(''); });
       A().download(d.title.replace(/[^\w\-]+/g, '_') + '.csv', lines.join('\n'), 'text/csv');
     },
@@ -844,10 +871,10 @@
         out.innerHTML = ''; if (note) out.append(h('div', { class: 'small muted', style: { marginBottom: '4px' } }, note)); if (!rows.length) { out.append(h('div', { class: 'muted' }, 'No data for this selection/case.')); return; }
         const tb = h('table', { class: 't' }, h('tr', {}, ...head.map(t => h('th', {}, t))));
         rows.slice(0, 600).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', {}, typeof v === 'number' ? OS.fmt(v) : String(v))))));
-        out.append(tb); if (rows.length > 600) out.append(h('div', { class: 'small muted' }, `Showing 600 of ${rows.length} rows. Download the CSV for all data.`));
+        out.append(tb); if (rows.length > 600) out.append(h('div', { class: 'small muted' }, `Showing 600 of ${rows.length} rows. Download the CSV or Excel file for all data.`));
       };
       sel.onchange = build; build();
-      wrap.append(h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, sel, h('span', { class: 'small muted' }, `Active case: ${this.st.key}`), h('button', { class: 'btn', onclick: () => A().download(`${sel.value}_${this.st.key}.csv`, [head.join(','), ...rows.map(r => r.join(','))].join('\n'), 'text/csv') }, 'Download CSV')), out);
+      wrap.append(h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, sel, h('span', { class: 'small muted' }, `Active case: ${this.st.key}`), h('button', { class: 'btn', onclick: () => A().download(`${sel.value}_${this.st.key}.csv`, [head.join(','), ...rows.map(r => r.join(','))].join('\n'), 'text/csv') }, 'Download CSV'), h('button', { class: 'btn', onclick: () => OS.XLSX.save(`${sel.value}_${this.st.key}`, [{ name: sel.value, rows: [head].concat(rows) }]) }, 'Excel (all rows)'), h('button', { class: 'btn', onclick: () => this.exportAllXLSX() }, 'Export all data of the case')), out);
       return wrap;
     },
   };

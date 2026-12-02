@@ -130,7 +130,7 @@
   // ---------- Define: materials ----------
   // interactive x–y plot with hover read-out (used by material / section tests)
   OS.Plot = (cv, series, opt = {}) => {
-    const st = { hit: null };
+    const st = { hit: null }; cv._plot = { series, opt };
     const draw = () => {
       const dpr = G.devicePixelRatio || 1, W = cv.clientWidth || 420, H = cv.clientHeight || 260; cv.width = W * dpr; cv.height = H * dpr;
       const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
@@ -153,6 +153,14 @@
     setTimeout(draw, 20); return { draw };
   };
 
+  // export the curves of an OS.Plot canvas (with the backbone of every series when asked) to Excel
+  OS.exportPlot = (cv, name, withBB) => {
+    const p = cv && cv._plot; if (!p) return OS.say('Nothing plotted yet.');
+    let ser = p.series.filter(s => s.x && s.x.length);
+    if (withBB) ser = ser.concat(ser.filter(s => s.x.length > 2).map(s => Object.assign({ name: (s.name || '') + ' backbone' }, OS.backbone(s.x, s.y))));
+    OS.XLSX.save(name, [{ name: 'Curves', rows: OS.XLSX.fromSeries(ser, p.opt.xl, p.opt.yl) }]);
+  };
+
   // ---------- Define: materials (eSEES-style: model list, arguments, cyclic test, OpenSees command) ----------
   D.materials = (sel) => {
     const isC = o => o.type === 'Concrete', isS = o => o.type === 'Rebar' || o.type === 'Steel', isU = o => o.type === 'Uniaxial';
@@ -168,7 +176,7 @@
         ['ftRatio', "ft / f'c", 'num', '', mdl('Concrete02')], ['lambda', 'λ (unloading ratio)', 'num', '', mdl('Concrete02')], ['Ets', 'Ets softening (0 = ft/0.002)', 'num', UN, mdl('Concrete02')],
         ['hdr', 'Steel arguments', 'hdr', null, mdl('Steel01', 'Steel02')], ['fy', 'fy', 'num', UN, mdl('Steel01', 'Steel02')], ['fu', 'fu (info)', 'num', UN, o => isS(o)], ['b', 'b = Esh/E0', 'num', '', mdl('Steel01', 'Steel02')],
         ['R0', 'R0', 'num', '', mdl('Steel02')], ['cR1', 'cR1', 'num', '', mdl('Steel02')], ['cR2', 'cR2', 'num', '', mdl('Steel02')],
-        ['epsyP', 'εy positif', 'num', '', mdl('ElasticPP')], ['epsyN', 'εy negatif', 'num', '', mdl('ElasticPP')],
+        ['epsyP', 'εy positive', 'num', '', mdl('ElasticPP')], ['epsyN', 'εy negative', 'num', '', mdl('ElasticPP')],
         ['Fy', 'Fy (yield force, sign = gap direction)', 'num', '', mdl('ElasticPPGap')], ['gap', 'gap (sign = direction)', 'num', '', mdl('ElasticPPGap')],
         ['hdr', 'Hysteretic: envelope (+)', 'hdr', null, mdl('Hysteretic')], ['s1p', 's1p', 'num', '', mdl('Hysteretic')], ['e1p', 'e1p', 'num', '', mdl('Hysteretic')], ['s2p', 's2p', 'num', '', mdl('Hysteretic')], ['e2p', 'e2p', 'num', '', mdl('Hysteretic')], ['s3p', 's3p', 'num', '', mdl('Hysteretic')], ['e3p', 'e3p', 'num', '', mdl('Hysteretic')],
         ['hdr', 'Hysteretic: envelope (−)', 'hdr', null, mdl('Hysteretic')], ['s1n', 's1n', 'num', '', mdl('Hysteretic')], ['e1n', 'e1n', 'num', '', mdl('Hysteretic')], ['s2n', 's2n', 'num', '', mdl('Hysteretic')], ['e2n', 'e2n', 'num', '', mdl('Hysteretic')], ['s3n', 's3n', 'num', '', mdl('Hysteretic')], ['e3n', 'e3n', 'num', '', mdl('Hysteretic')],
@@ -241,16 +249,16 @@
           if (osc) series.push({ x: osc.x, y: osc.y, color: '#111', dash: [5, 3], w: 1.4, name: 'OpenSees (runner result)' });
           if (!series.length) { cv.getContext('2d').clearRect(0, 0, 9999, 9999); rd.textContent = 'The cyclic preview of this model is computed by OpenSees: run the analysis, then import the results.'; return; }
           if (!t && !osc) rd.textContent = 'Blue line = backbone from the arguments. The cyclic loop is computed by OpenSees (testUniaxialMaterial) when the runner executes.';
-          OS.Plot(cv, series, { xl: isU(o) ? 'deformasi' : 'strain', yl: isU(o) ? 'force' : 'stress (MPa)', onHover: (hh) => { rd.textContent = hh ? `${hh.s}: x = ${fmt(hh.x)}, y = ${fmt(hh.y)}` : (t ? `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` : ''); } });
+          OS.Plot(cv, series, { xl: isU(o) ? 'deformation' : 'strain', yl: isU(o) ? 'force' : 'stress (MPa)', onHover: (hh) => { rd.textContent = hh ? `${hh.s}: x = ${fmt(hh.x)}, y = ${fmt(hh.y)}` : (t ? `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` : ''); } });
           if (t) rd.textContent = `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` + (osc ? '' : ' · the black OpenSees curve appears after importing results');
         };
-        const pf = D.form(p, [['mode', 'Protocol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? 'deformasi' : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
+        const pf = D.form(p, [['mode', 'Protocol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? 'deformation' : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
         const d = OS.Mat.uniax(o);
         const fa = a => a.map(v => typeof v === 'number' ? +v.toPrecision(6) : typeof v === 'string' ? `'${v}'` : v).join(', ');
         const cmd = d.pre ? `ops.uniaxialMaterial('${d.pre.type}', tag0, ${fa(d.pre.args)})  # N, mm, MPa\nops.uniaxialMaterial('${d.type}', tag, tag0, ${fa(d.args)})  # MPa -> kN/m²`
           : `ops.uniaxialMaterial('${d.type}', tag, ${fa(d.args)})`;
         box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), calcBox, h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
-          h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
+          h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), btn('Curve → Excel', () => OS.exportPlot(cv, o.name + '_' + o.model + '_test', true)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
           isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');
         setTimeout(run, 30);
         return box;
@@ -332,10 +340,10 @@
           o.testP = tp.P; o.testPhi = tp.phi;
           const r = OS.Mat.momentCurvature(M(), o, tp.P, tp.axis, tp.phi, tp.mode, tp.n);
           const series = [];
-          if (r && !r.error) series.push({ x: r.x, y: r.y, color: '#d00000', name: 'Pratinjau JS (fiber)' });
+          if (r && !r.error) series.push({ x: r.x, y: r.y, color: '#d00000', name: 'JS preview (fiber)' });
           const oc = osc && osc.curves && osc.curves[tp.axis]; if (oc && Math.abs((osc.P || 0) - tp.P) < 1e-6) series.push({ x: oc.x, y: oc.y, color: '#111', dash: [5, 3], w: 1.4, name: 'OpenSees zeroLengthSection' });
           if (!series.length) { rd.textContent = r && r.error ? r.error : 'No data'; return; }
-          OS.Plot(mc, series, { xl: 'kurvatur φ (1/m)', yl: (tp.axis === 'z' ? 'M33' : 'M22') + ' (kNm)', onHover: hh => { rd.textContent = hh ? `${hh.s}: φ = ${fmt(hh.x)} 1/m, M = ${fmt(hh.y)} kNm` : ''; } });
+          OS.Plot(mc, series, { xl: 'curvature φ (1/m)', yl: (tp.axis === 'z' ? 'M33' : 'M22') + ' (kNm)', onHover: hh => { rd.textContent = hh ? `${hh.s}: φ = ${fmt(hh.x)} 1/m, M = ${fmt(hh.y)} kNm` : ''; } });
           if (r && !r.error) rd.textContent = `M max ${fmt(Math.max(...r.y))} · min ${fmt(Math.min(...r.y))} kNm · ${r.fibers} fibers` + (oc ? '' : ' · the black OpenSees curve appears after importing results (same P)');
         };
         const runPM = () => {
@@ -357,7 +365,9 @@
         }
         if (rc(o) || ['ISteel', 'Box', 'Pipe'].includes(o.shape)) {
           box.append(h('h4', {}, 'Component test: cyclic moment–curvature (TEST = z/strong axis, TEST ROTATED = y/weak axis)'), mc, rd, h('div', { class: 'small muted' }, `Test axial load: ${'drag the slider'} (P0 ≈ ${fmt(P0)} kN)`), slider, pf,
+            h('div', { class: 'btns' }, btn('M–φ → Excel (with backbone)', () => OS.exportPlot(mc, o.name + '_moment_curvature', true))),
             h('h4', {}, 'P–M interaction diagram (εcu = 0.003, material envelope)'), pmc,
+            h('div', { class: 'btns' }, btn('P–M → Excel', () => OS.exportPlot(pmc, o.name + '_PM_interaction', false))),
             h('div', { class: 'small muted' }, 'The red curve is computed in the browser with a JavaScript port of the OpenSees Steel02/Concrete02 and the same fibers as the analysis model. The runner recomputes it with real OpenSees (zeroLengthSection) at the same P and shows it as a black dashed line.'));
           setTimeout(() => { runMC(); runPM(); }, 40);
         }
