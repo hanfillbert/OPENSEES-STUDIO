@@ -47,5 +47,15 @@ for i, c in enumerate(cases, start=1):
     print(f"{'OK  ' if ok else 'BAD '}{name:34s} fpeak={smin[1]:8.2f} MPa at eps={smin[0]:.5f}  s(-0.01)={mono[-1][1]:8.2f}  ft,max={tmax:6.3f}  "
           f"after unload s(+0.0005)={cyc[199][1]:7.3f}  reload s(-0.006)={cyc[-1][1]:8.2f}")
     print('   CURVE', name, ' '.join(f"{-e*1000:.2f}:{-sv:.1f}" for e, sv in mono[19::20]))
+# --- diagnostics for FRPConfinedConcrete02 (sign / unit variants), printed only ---
+for lab, args in (('MPa as documented', [-30.0, 25743.0, 0.002, 3.0, 1287.0, 1]), ('ec0 negative', [-30.0, 25743.0, -0.002, 3.0, 1287.0, 1]),
+                  ('fc0 positive', [30.0, 25743.0, 0.002, 3.0, 1287.0, 1]), ('JacketC doc', [-30.0, 25743.0, 0.002, '-JacketC', 1.0, 230000.0, 0.009, 250.0, 3.0, 1287.0, 1])):
+    for sgn in (-1, 1):
+        try:
+            ops.wipe(); ops.model('basic', '-ndm', 1, '-ndf', 1); ops.uniaxialMaterial('FRPConfinedConcrete02', 1, *args)
+            pts = path(1, ramp(0.0, sgn * 0.01, 200))
+            print('   FRP-DIAG %-18s strain %+d: s(0.002)=%8.3f s(0.01)=%8.3f [kN/m2/1000]' % (lab, sgn, pts[39][1] * 1000, pts[-1][1] * 1000))
+        except Exception as ex:  # noqa: BLE001
+            print('   FRP-DIAG', lab, 'error', ex)
 print('RESULT', 'all concrete models OK' if bad == 0 else f'{bad} problem(s)')
 sys.exit(1 if bad else 0)
