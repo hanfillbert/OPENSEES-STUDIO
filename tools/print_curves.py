@@ -29,7 +29,9 @@ for name, c in r['cases'].items():
     if hm:
         mon = c.get('mon') or {}
         first = {k: v.get('x') for k, v in (mon.get('hingeFirst') or {}).items()}
-        print('HINGES', name, 'n=%d yielded=%d' % (len(hm), sum(1 for v in hm if v > 0)), 'first:', first)
+        # yielded = plastic rotation >= 2e-4 rad (YIELD_TOL of the runner, level B); tiny positive values are round-off
+        print('HINGES', name, 'n=%d yielded(B, θp>=2e-4)=%d θp>=0.005: %d θp>=0.01: %d max θp=%.5f rad' % (len(hm), sum(1 for v in hm if v >= 2e-4),
+              sum(1 for v in hm if v >= 0.005), sum(1 for v in hm if v >= 0.01), max(hm)), 'first:', first)
         hz = (r.get('model') or {}).get('hingeZ')
     cv = c.get('curve')
     if not cv:
