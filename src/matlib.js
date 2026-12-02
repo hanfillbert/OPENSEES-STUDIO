@@ -132,7 +132,8 @@
         return f === 1 ? pre : { type: 'Multiplier', args: [f], pre }; }
       case 'Concrete04': { // confined core (K > 1): fcc = K f'c, εcc = εc0 [1 + 5 (K − 1)] (Mander), εcu ≥ 0.012 like Concrete01/02
         const fc = m.fc * f, ecu = m.ecu || 0.004;
-        return { type: 'Concrete04', args: [-K * fc, -(m.ec0 || 0.002) * (1 + 5 * (K - 1)), -EU(ecu, K), m.E * f, (m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.0002), +(m.beta ?? 0.1)] }; }
+        const a4 = [-K * fc, -(m.ec0 || 0.002) * (1 + 5 * (K - 1)), -EU(ecu, K), m.E * f];
+        return { type: 'Concrete04', args: +(m.ftRatio ?? 0.1) > 0 ? a4.concat([(m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.0002), +(m.beta ?? 0.1)]) : a4 }; }   // ft = 0 → no-tension form
       case 'ReinforcingSteel': return { type: 'ReinforcingSteel', args: [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)] };
       case 'SteelMPF': return { type: 'SteelMPF', args: [m.fy * f, (m.fyn || m.fy) * f, m.E * f, m.b ?? 0.01, m.bn ?? m.b ?? 0.01, m.R0 ?? 20, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };
       case 'IMKPeakOriented': return { type: 'IMKPeakOriented', args: Mat.schema.IMKPeakOriented.map(([k, , d]) => Math.abs(+(m[k] ?? d))) };

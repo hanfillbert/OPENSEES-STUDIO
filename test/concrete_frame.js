@@ -29,4 +29,16 @@ for (const [base, mode] of [['Concrete02', 'Mander (from ties)'], ['Concrete02',
   console.log(f, a.warnings.length ? a.warnings.slice(0, 2) : '', a.uniax.filter(u => /Confined|Multiplier/.test(u.type)).length);
   fs.writeFileSync(`${__dirname}/${f}.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
 }
+// diagnostic variants (material overrides)
+for (const [tag, base, ov] of [['C04_ft0', 'Concrete04', { ftRatio: 0 }], ['C04_et001', 'Concrete04', { et: 0.001 }], ['C04_K1', 'Concrete04', {}, 1]]) {
+  const M = OS.templateModel({ nx: 1, ny: 1, ns: 1, walls: 'none', slab: 'SlabMembrane' });
+  const m = Object.assign({ name: 'C-' + tag, type: 'Concrete', model: base, fc: 30, E: 25743, nu: 0.2, gamma: 24, ec0: 0.002, ecu: 0.0035, ftRatio: 0.1 }, ov);
+  (OS.Mat.schema[base] || []).forEach(([k, , d]) => { if (m[k] === undefined) m[k] = d; }); M.materials.push(m);
+  M.frameSections.forEach(s => { if (s.shape === 'RectRC') Object.assign(s, { mat: m.name, behavior: 'Fiber', confK: tag === 'C04_K1' ? 1 : 1.3 }); });
+  M.cases = M.cases.filter(c => c.type !== 'TimeHistory' && c.name !== 'PUSH-X');
+  M.cases.push({ name: 'PUSH-X', type: 'Pushover', prev: null, dir: 'X', target: 0.02, steps: 200, pattern: 'Uniform' });
+  const a = OS.buildAnalysis(M); const f = `cf_diag_${tag}`; names.push(f);
+  console.log(f, JSON.stringify(a.uniax.filter(u => u.type === base).map(u => u.args)));
+  fs.writeFileSync(`${__dirname}/${f}.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
+}
 fs.writeFileSync(`${__dirname}/cf_list.txt`, names.join('\n'));
