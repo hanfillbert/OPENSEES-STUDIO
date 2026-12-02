@@ -210,27 +210,6 @@
    "etap": 1.15
   },
   {
-   "name": "C30-FRPConfinedConcrete02",
-   "type": "Concrete",
-   "model": "FRPConfinedConcrete02",
-   "fc": 30,
-   "E": 25743,
-   "nu": 0.2,
-   "gamma": 24,
-   "ec0": 0.002,
-   "ecu": 0.0035,
-   "ftRatio": 0.1,
-   "lambda": 0.1,
-   "fcuRatio": 0.2,
-   "frpMode": "JacketC",
-   "tfrp": 1,
-   "Efrp": 230000,
-   "erup": 0.009,
-   "Rcol": 250,
-   "fcu": 50,
-   "EtsRatio": 0.05
-  },
-  {
    "name": "C30-Concrete02IS",
    "type": "Concrete",
    "model": "Concrete02IS",
@@ -476,7 +455,7 @@
  ],
  "nodes": [
   {
-   "id": "n1nrv",
+   "id": "n1g3c",
    "x": 0,
    "y": 0,
    "z": 0,
@@ -490,7 +469,7 @@
    ]
   },
   {
-   "id": "n2nrv",
+   "id": "n2g3d",
    "x": 0,
    "y": 0,
    "z": 4,
@@ -504,7 +483,7 @@
    ]
   },
   {
-   "id": "n4nrv",
+   "id": "n4g3d",
    "x": 0,
    "y": 6,
    "z": 0,
@@ -518,7 +497,7 @@
    ]
   },
   {
-   "id": "n5nrv",
+   "id": "n5g3d",
    "x": 0,
    "y": 6,
    "z": 4,
@@ -532,7 +511,7 @@
    ]
   },
   {
-   "id": "n7nrv",
+   "id": "n7g3d",
    "x": 6,
    "y": 0,
    "z": 0,
@@ -546,7 +525,7 @@
    ]
   },
   {
-   "id": "n8nrv",
+   "id": "n8g3d",
    "x": 6,
    "y": 0,
    "z": 4,
@@ -560,7 +539,7 @@
    ]
   },
   {
-   "id": "nanrv",
+   "id": "nag3d",
    "x": 6,
    "y": 6,
    "z": 0,
@@ -574,7 +553,7 @@
    ]
   },
   {
-   "id": "nbnrv",
+   "id": "nbg3d",
    "x": 6,
    "y": 6,
    "z": 4,
@@ -590,9 +569,9 @@
  ],
  "frames": [
   {
-   "id": "f3nrv",
-   "i": "n1nrv",
-   "j": "n2nrv",
+   "id": "f3g3d",
+   "i": "n1g3c",
+   "j": "n2g3d",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -610,9 +589,9 @@
    }
   },
   {
-   "id": "f6nrv",
-   "i": "n4nrv",
-   "j": "n5nrv",
+   "id": "f6g3d",
+   "i": "n4g3d",
+   "j": "n5g3d",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -630,9 +609,9 @@
    }
   },
   {
-   "id": "f9nrv",
-   "i": "n7nrv",
-   "j": "n8nrv",
+   "id": "f9g3d",
+   "i": "n7g3d",
+   "j": "n8g3d",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -650,9 +629,9 @@
    }
   },
   {
-   "id": "fcnrv",
-   "i": "nanrv",
-   "j": "nbnrv",
+   "id": "fcg3d",
+   "i": "nag3d",
+   "j": "nbg3d",
    "sec": "K400x400",
    "kind": "Column",
    "angle": 0,
@@ -670,9 +649,9 @@
    }
   },
   {
-   "id": "fdnrv",
-   "i": "n2nrv",
-   "j": "n8nrv",
+   "id": "fdg3d",
+   "i": "n2g3d",
+   "j": "n8g3d",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -690,9 +669,9 @@
    }
   },
   {
-   "id": "fenrv",
-   "i": "n5nrv",
-   "j": "nbnrv",
+   "id": "feg3d",
+   "i": "n5g3d",
+   "j": "nbg3d",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -710,9 +689,9 @@
    }
   },
   {
-   "id": "ffnrv",
-   "i": "n2nrv",
-   "j": "n5nrv",
+   "id": "ffg3d",
+   "i": "n2g3d",
+   "j": "n5g3d",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -730,9 +709,9 @@
    }
   },
   {
-   "id": "fgnrv",
-   "i": "n8nrv",
-   "j": "nbnrv",
+   "id": "fgg3d",
+   "i": "n8g3d",
+   "j": "nbg3d",
    "sec": "B300x500",
    "kind": "Beam",
    "angle": 0,
@@ -752,12 +731,12 @@
  ],
  "areas": [
   {
-   "id": "ahnrv",
+   "id": "ahg3d",
    "nodes": [
-    "n2nrv",
-    "n8nrv",
-    "nbnrv",
-    "n5nrv"
+    "n2g3d",
+    "n8g3d",
+    "nbg3d",
+    "n5g3d"
    ],
    "sec": "SlabMembrane",
    "kind": "Slab"
@@ -795,25 +774,25 @@
   "nodal": [],
   "frame": [
    {
-    "frame": "fdnrv",
+    "frame": "fdg3d",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "fenrv",
+    "frame": "feg3d",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "ffnrv",
+    "frame": "ffg3d",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
    },
    {
-    "frame": "fgnrv",
+    "frame": "fgg3d",
     "pat": "SIDL",
     "dir": "Gravity",
     "w": 7
@@ -821,12 +800,12 @@
   ],
   "area": [
    {
-    "area": "ahnrv",
+    "area": "ahg3d",
     "pat": "SIDL",
     "q": 1.5
    },
    {
-    "area": "ahnrv",
+    "area": "ahg3d",
     "pat": "Live",
     "q": 2.5
    }

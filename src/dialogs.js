@@ -614,7 +614,7 @@
       ['hdr', 'Equation solving', 'hdr'],
       ['solver.constraints', 'constraints (handler)', 'select', ['Transformation', 'Penalty', 'Lagrange', 'Plain']], ['solver.penalty', 'Penalty factor α', 'num', '', o => o.solver.constraints === 'Penalty'],
       ['solver.numberer', 'numberer', 'select', ['RCM', 'AMD', 'Plain']],
-      ['solver.system', 'system (linear solver)', 'select', ['Auto', 'UmfPack', 'SparseGeneral', 'BandGeneral', 'BandSPD', 'ProfileSPD', 'SparseSYM', 'FullGeneral']],
+      ['solver.system', 'system (linear solver)', 'select', ['Auto', 'UmfPack', 'SparseGeneral', 'BandGeneral', 'BandSPD', 'ProfileSPD', 'FullGeneral']],
       ['hdr', 'Nonlinear iteration', 'hdr'],
       ['solver.test', 'test (convergence criterion)', 'select', ['NormDispIncr', 'EnergyIncr', 'NormUnbalance', 'RelativeNormDispIncr', 'RelativeEnergyIncr', 'RelativeNormUnbalance']],
       ['solver.tol', 'Tolerance', 'num'], ['solver.maxIter', 'Max iterations per step', 'num', '(pushover uses at least 100)'],

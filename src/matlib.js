@@ -12,7 +12,9 @@
 
   // ---------- catalogue (what the Define › Material dialog offers) ----------
   Mat.models = {
-    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'FRPConfinedConcrete02', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
+    // FRPConfinedConcrete02 is implemented below but hidden: in OpenSees 3.8 testUniaxialMaterial it returns ~0 stress in compression
+    // with the documented signs (ec0 positive), and drops to 0 after the peak with ec0 negative (CI 'Concrete materials', Dec 2026).
+    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
     Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Elastic'],
     Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Elastic'],
     Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],

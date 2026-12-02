@@ -26,7 +26,7 @@ for c in ('Transformation', 'Penalty', 'Lagrange', 'Plain'):
     cases.append(('constraints ' + c, dict(constraints=c)))
 for n in ('RCM', 'AMD', 'Plain'):
     cases.append(('numberer ' + n, dict(numberer=n)))
-for s in ('UmfPack', 'SparseGeneral', 'BandGeneral', 'BandSPD', 'ProfileSPD', 'SparseSYM', 'FullGeneral'):
+for s in ('UmfPack', 'SparseGeneral', 'BandGeneral', 'BandSPD', 'ProfileSPD', 'FullGeneral'):
     cases.append(('system ' + s, dict(system=s)))
 for t, tol in (('NormDispIncr', 1e-8), ('EnergyIncr', 1e-10), ('NormUnbalance', 1e-6), ('RelativeNormDispIncr', 1e-8), ('RelativeEnergyIncr', 1e-8), ('RelativeNormUnbalance', 1e-6)):
     cases.append(('test ' + t, dict(test=t, tol=tol)))
