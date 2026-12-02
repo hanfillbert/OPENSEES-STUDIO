@@ -178,6 +178,14 @@ class H(BaseHTTPRequestHandler):
             if j:
                 j.cancel()
             return self.send(200, {'ok': bool(j)})
+        if u.path == '/api/save-result':  # merged results of a parallel run, written into the main run folder
+            j = JOBS.get(b.get('id'))
+            if not j:
+                return self.send(404, {'error': 'job not found'})
+            path = os.path.join(j.dir, 'merged_results.json')
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(b.get('content', ''))
+            return self.send(200, {'ok': True, 'path': path})
         if u.path == '/api/save':
             os.makedirs(MODELS, exist_ok=True)
             name = os.path.basename(b.get('name') or 'model.json')

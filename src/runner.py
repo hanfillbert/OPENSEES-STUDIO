@@ -89,6 +89,7 @@ SHELL_T = {s['tag']: s.get('t', 0.2) for s in m['shells'] if s.get('tag')}
 FSEC = {f['tag']: f['sec'] for f in m['frames']}
 MON = m.get('monitors', [])
 SNAPS = max(2, int(m.get('settings', {}).get('snaps', 30) or 30))
+SNAP_MB = max(5, float(m.get('settings', {}).get('snapMB', 60) or 60))  # max. size of the stored steps per case (MB)
 
 
 def rnd(v, n=5):
@@ -815,6 +816,14 @@ class Rec:
                                'inf': [rnd(v, 4) for v in (inf or [])],
                                'mv': mvlem_results() if MVLEM else [],
                                'frc': [round(v, 2) for e in FRAME_TAGS for v in frame_forces(e)]})  # N V2 V3 T M2 M3 at NST stations, per frame
+            if len(self.snaps) == 1 and self.n > 1:
+                # size budget for the stored steps (results file must stay loadable in the GUI): with a large fiber model one
+                # snapshot can be ~0.5 MB, so 300 snapshots per case would give a 150+ MB file. Limit to SNAP_MB per case.
+                sz = len(json.dumps(self.snaps[0])) + 1
+                nmax = max(10, int(SNAP_MB * 1e6 / sz))
+                if self.n // self.every > nmax:
+                    self.every = max(self.every, -(-self.n // nmax))
+                    log('  stored steps limited to about %d (snapshot %.2f MB, budget %d MB per case — Analysis Options)' % (self.n // self.every, sz / 1e6, SNAP_MB))
 
     def out(self):
         o = {'snaps': self.snaps, 'mon': self.mon}
