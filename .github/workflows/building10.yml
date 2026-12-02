@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['test/ex_10story.js', 'app/contoh/*.txt', 'src/runner.py', '.github/workflows/building10.yml']
+    paths: ['test/ex_10story.js', 'app/contoh/*.txt', 'src/runner.py', 'src/matlib.js', 'src/sectools.js', 'src/analysis.js', '.github/workflows/building10.yml']
 jobs:
   run:
     runs-on: windows-latest
@@ -15,6 +15,9 @@ jobs:
         include:
           - { model: a, case: NLTHA-ElCentro-X }
           - { model: a, case: NLTHA-ChiChi-X }
+          - { model: a, case: PUSH-COLLAPSE-X }
+          - { model: b, case: NLTHA-ChiChi-X }
+          - { model: b, case: PUSH-COLLAPSE-X }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
