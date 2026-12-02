@@ -1,0 +1,18 @@
+# Downloads public ground-motion records (El Centro 1940, USGS — public domain) and prints them to the log.
+name: Fetch ground motion
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fetch-gm.yml']
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download El Centro 1940
+        run: |
+          for u in https://www.vibrationdata.com/elcentro_NS.dat https://vibrationdata.com/elcentro_NS.dat http://www.vibrationdata.com/elcentro_NS.dat; do
+            echo "== $u"; if curl -fsSL --max-time 60 "$u" -o elcentro_NS.dat; then break; fi
+          done
+          wc -l elcentro_NS.dat || true
+          echo "@@GM-BEGIN"; tr -s ' \t' ' ' < elcentro_NS.dat | sed 's/^ //'; echo "@@GM-END"

@@ -438,10 +438,10 @@
     },
     enter() {
       const v = A().viewer; v.overlay = { replace: true, noGrid: true, bg: this.st.bg === 'light' ? '#ffffff' : '#0f1722', draw: (ctx, vw) => this.draw(ctx, vw), pick: (x, y) => this.pick(x, y), animating: false };
-      const dk = $('#dock'); dk.classList.add('show'); $('#left').append(dk); $('#main').classList.add('post'); this.layoutBar(); this.renderDock(); this.stepBar(); this.refresh(); $('#legend').style.display = 'none'; $('#vptitle').style.display = 'none';
+      const dk = $('#dock'); dk.classList.add('show'); A().setLeftTab(A().leftTab || 'explorer'); this.layoutBar(); this.renderDock(); this.stepBar(); this.refresh(); $('#legend').style.display = 'none'; $('#vptitle').style.display = 'none';
       setTimeout(() => { v.resize(); v.fit(); }, 120);
     },
-    exit() { this.setLayout(1); const lb = $('#vlayout'); lb && lb.remove(); $('#main').classList.remove('post'); $('#center').append($('#dock')); const v = A().viewer; v.overlay = null; $('#vptitle').style.display = ''; this.st.play = false; $('#dock').classList.remove('show'); $('#legend').style.display = 'none'; const sb = $('#stepbar'); sb && sb.remove(); v.dirty = true; },
+    exit() { this.setLayout(1); const lb = $('#vlayout'); lb && lb.remove(); $('#main').classList.remove('post'); $('#center').append($('#dock')); const lt = $('#lefttabs'); lt && lt.remove(); $('#tree').style.display = ''; const v = A().viewer; v.overlay = null; $('#vptitle').style.display = ''; this.st.play = false; $('#dock').classList.remove('show'); $('#legend').style.display = 'none'; const sb = $('#stepbar'); sb && sb.remove(); v.dirty = true; },
     // ---------- several views of the model side by side (post-processing) ----------
     views: [],
     layoutBar() {

@@ -175,9 +175,16 @@
       this.updateToolbar(); this.refreshProps(); this.viewer.dirty = true;
     },
     setMode(m) {
+      const nr = $('#noresults'); nr && nr.remove();
       if (m === 'analysis') { if (this.mode === 'post') this.setMode('model'); ['model', 'analysis', 'post'].forEach(k => $('#tab_' + k) && $('#tab_' + k).classList.toggle('on', k === 'analysis')); OS.Dlg.runDialog(); return; }
-      ['model', 'analysis', 'post'].forEach(k => $('#tab_' + k) && $('#tab_' + k).classList.toggle('on', k === m && (m !== 'post' || this.R)));
-      if (m === 'post' && !this.R) { this.toast('No results yet. Run the analysis (or import a *_results.json file)', 3500); OS.Dlg.runDialog(); return; }
+      ['model', 'analysis', 'post'].forEach(k => $('#tab_' + k) && $('#tab_' + k).classList.toggle('on', k === m));
+      if (m === 'post' && !this.R) { // post-processing without results: say so in the view instead of opening the run window
+        if (this.mode === 'post') { this.mode = 'model'; OS.Post.exit(); }
+        $('#vpwrap').append(h('div', { id: 'noresults' }, h('b', {}, 'No analysis results yet'),
+          h('div', {}, 'Run the analysis first, or import a results file (*_results.json).'),
+          h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => this.setMode('analysis') }, '▶ Run analysis…'), h('button', { class: 'btn', onclick: () => this.pickFile('.json', txt => this.openFile(txt)) }, 'Import results…'), h('button', { class: 'btn', onclick: () => this.setMode('model') }, 'Back to modelling'))));
+        return;
+      }
       this.mode = m; $('#mModel').classList.toggle('on', m === 'model'); $('#mPost').classList.toggle('on', m === 'post');
       if (m === 'post') { this.tool = 'select'; OS.Post.enter(); } else { OS.Post.exit(); }
       this.layoutPanels();
@@ -490,17 +497,27 @@
       });
     },
     importResults() { this.pickFile('.json', (txt) => { try { this.loadResults(JSON.parse(txt)); } catch (e) { OS.say('Invalid results file: ' + e.message); } }); },
-    loadResults(o) {
+    loadResults(o, stay) {
       if (o.format !== 'opensees-studio-results') return OS.say('This is not an OpenSees Studio results file (*_results.json).');
-      this.R = o; OS.Post.load(o); this.buildTree(); this.setMode('post'); this.toast('Results loaded: ' + Object.keys(o.cases).length + ' case');
+      this.R = o; OS.Post.load(o); this.buildTree(); if (!stay) this.setMode('post'); else if (this.mode === 'post') { OS.Post.exit(); this.mode = 'model'; this.setMode('post'); } this.toast('Results loaded: ' + Object.keys(o.cases).length + ' case(s)');
     },
     // replace the whole model (File › Open, templates, examples, import): leave post-processing, drop old results,
     // close editors, reset the views — otherwise the old results stay on screen
+    // left panel in post-processing: Model Explorer or Charts (chosen with the tabs; never switches by itself)
+    setLeftTab(t) {
+      this.leftTab = t; const L = $('#left'), dk = $('#dock'), post = this.mode === 'post';
+      let tb = $('#lefttabs');
+      if (post && !tb) { tb = h('div', { id: 'lefttabs' }, h('button', { id: 'ltExp', onclick: () => this.setLeftTab('explorer') }, 'Model Explorer'), h('button', { id: 'ltCh', onclick: () => this.setLeftTab('charts') }, 'Charts')); L.prepend(tb); }
+      if (tb) { $('#ltExp').classList.toggle('on', t !== 'charts'); $('#ltCh').classList.toggle('on', t === 'charts'); }
+      if (post && t === 'charts') { L.append(dk); $('#main').classList.add('post'); $('#tree').style.display = 'none'; }
+      else { if (dk.parentElement !== $('#center')) $('#center').append(dk); $('#main').classList.remove('post'); $('#tree').style.display = ''; }
+      this.layoutPanels(); if (post && OS.Post.renderDock) setTimeout(() => OS.Post.renderDock(), 40);
+    },
     dirtyAll() { this.viewer.dirty = true; ((OS.Post && OS.Post.views) || []).forEach(v => { v.dirty = true; }); },
     // side panels: hidden = gone completely; View menu (or Ctrl+E / Ctrl+Shift+E) brings them back
     layoutPanels() {
       const mn = $('#main'), L = this.showLeft !== false, R = this.showRight !== false;
-      mn.style.gridTemplateColumns = [L ? (this.mode === 'post' ? 'auto' : '250px') : null, 'minmax(0,1fr)', R ? '280px' : null].filter(Boolean).join(' '); // hidden panels leave the grid
+      mn.style.gridTemplateColumns = [L ? (this.mode === 'post' && this.leftTab === 'charts' ? 'auto' : '250px') : null, 'minmax(0,1fr)', R ? '280px' : null].filter(Boolean).join(' '); // hidden panels leave the grid
       $('#left').style.display = L ? '' : 'none'; $('#right').style.display = R ? '' : 'none';
       setTimeout(() => { this.viewer.resize(); ((OS.Post && OS.Post.views) || []).forEach(v => v.resize()); this.dirtyAll(); if (this.mode === 'post' && OS.Post.renderDock) OS.Post.renderDock(); }, 30);
     },

@@ -119,7 +119,7 @@
       foot.innerHTML = '';
       foot.append(btn('Open results folder', () => api('/api/open-folder', { path: jobs[0].last.dir }).catch(() => {})));
       if (state === 'done' || jobs.some(j => j.last.state === 'done')) {
-        try { const r = await merge(); A().loadResults(r); A().setMode('post'); A().toast('Results loaded', 2500); } catch (e) { OS.say('Could not read results: ' + e.message); }
+        try { const r = await merge(); A().loadResults(r, true); foot.prepend(btn('▶ Show results', () => A().setMode('post'), 'pri')); A().toast('Results ready — click “Post-processing” or “Show results”', 4000); } catch (e) { OS.say('Could not read results: ' + e.message); }
       }
       foot.append(btn('Close ✕', close));
     };
