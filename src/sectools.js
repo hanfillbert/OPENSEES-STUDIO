@@ -7,26 +7,7 @@
   const ST = OS.SecTools = {};
 
   // Mander et al. (1988): fcc' from the effective lateral confining stress (rectangular hoops or circular spirals)
-  ST.mander = (s, Mdl) => {
-    const mat = OS.matByName(Mdl, s.mat) || {}, rb = OS.matByName(Mdl, s.tieMat || s.rebarMat) || {}, fc = mat.fc || 30, fyh = rb.fy || 420, esu = +(s.esu || 0.09);
-    const dt = s.tie || 10, sp = +(s.sTie || 100), Asw = Math.PI * dt * dt / 4, db = s.dia || 19, sc = sp - dt;
-    let ke, rx, ry, rcc, fl;
-    if (s.shape === 'CircRC') {
-      const ds = s.D - 2 * s.cover - dt, rs = 4 * Asw / (ds * sp); rcc = (s.nbars || 8) * Math.PI * db * db / 4 / (Math.PI * ds * ds / 4);
-      ke = (1 - sc / (2 * ds)) ** 2 / (1 - rcc); rx = ry = rs / 2; fl = 0.5 * ke * rs * fyh;
-    } else {
-      const bc = s.b - 2 * s.cover - dt, dc = s.h - 2 * s.cover - dt, nB = Math.max(2, s.nbB | 0), nH = Math.max(2, s.nbH | 0);
-      const nx = +(s.legsX || 2), ny = +(s.legsY || 2); // legs parallel to h (crossing b-face) and to b
-      rx = nx * Asw / (sp * dc); ry = ny * Asw / (sp * bc);
-      const As = (2 * nB + 2 * (nH - 2)) * Math.PI * db * db / 4; rcc = As / (bc * dc);
-      const wb = (bc - nB * db) / (nB - 1), wh = (dc - nH * db) / (nH - 1), sw2 = 2 * (nB - 1) * wb * wb + 2 * (nH - 1) * wh * wh;
-      ke = (1 - sw2 / (6 * bc * dc)) * (1 - sc / (2 * bc)) * (1 - sc / (2 * dc)) / (1 - rcc);
-      fl = ke * (rx + ry) / 2 * fyh; // unequal confinement averaged (Mander's chart otherwise)
-    }
-    const fcc = fc * (-1.254 + 2.254 * Math.sqrt(1 + 7.94 * fl / fc) - 2 * fl / fc);
-    const ecu = 0.004 + 1.4 * (rx + ry) * fyh * esu / fcc;
-    return { fc, fcc, K: fcc / fc, ke, rhoS: rx + ry, fl, ecc: (mat.ec0 || 0.002) * (1 + 5 * (fcc / fc - 1)), ecu };
-  };
+  ST.mander = (s, Mdl) => OS.Mat.mander(s, Mdl); // moved to the material library (used by the analysis)
 
   // bilinear idealisation of a monotonic M–φ curve: secant through 0.75·Mmax, equal area up to φu (M ≥ 0.8·Mmax after the peak)
   ST.bilinearMC = (x, y) => {

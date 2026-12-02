@@ -251,10 +251,17 @@
         ['A', 'Area A', 'num', 'm²', shp('General')], ['I3', 'I33 (strong)', 'num', 'm⁴', shp('General')], ['I2', 'I22 (weak)', 'num', 'm⁴', shp('General')], ['J', 'Torsion J', 'num', 'm⁴', shp('General')],
         ['hdr', 'Reinforcement', 'hdr', null, rc], ['rebarMat', 'Rebar material', 'select', rebar, rc], ['cover', 'Clear cover', 'num', 'mm', rc], ['tie', 'Tie diameter', 'num', 'mm', rc], ['dia', 'Longitudinal bar diameter', 'num', 'mm', o => rc(o) && o.shape !== 'PolyRC'],
         ['nbB', 'Bars on b faces (top/bottom)', 'num', 'bh', shp('RectRC')], ['nbH', 'Bars on h faces (left/right)', 'num', 'bh', shp('RectRC')], ['nbars', 'Total bars', 'num', 'bh', shp('CircRC')],
-        ['confK', 'Core confinement factor K', 'num', 'fcc/fc', o => rc(o) && o.behavior === 'Fiber'],
+        ['sTie', 'Tie / spiral spacing s', 'num', 'mm', rc], ['legsX', 'Tie legs crossing the b face (‖ h)', 'num', '', shp('RectRC')], ['legsY', 'Tie legs crossing the h face (‖ b)', 'num', '', shp('RectRC')],
+        ['hdr', 'Concrete confinement (fiber)', 'hdr', null, o => rc(o) && o.behavior === 'Fiber'],
+        ['confModel', 'Confinement model', 'select', o => o.shape === 'PolyRC' ? ['Factor K'] : OS.Mat.confModels, o => rc(o) && o.behavior === 'Fiber'],
+        ['confK', 'Core confinement factor K', 'num', 'fcc/fc', o => rc(o) && o.behavior === 'Fiber' && (o.confModel || 'Factor K') === 'Factor K'],
+        ['esu', 'Tie steel strain at max stress εsu (Mander εcu)', 'num', '', o => rc(o) && o.behavior === 'Fiber' && o.confModel === 'Mander (from ties)'],
+        ['cc01Type', 'ConfinedConcrete01 hoop layout', 'select', ['auto', 'S1', 'S2', 'S3', 'S4a', 'S4b', 'S5', 'R', 'C'], o => rc(o) && o.behavior === 'Fiber' && (o.confModel === 'ConfinedConcrete01' || (o.confModel === 'FRP jacket' && o.shape === 'RectRC'))],
+        ['frpT', 'FRP jacket total thickness tj', 'num', 'mm', o => rc(o) && o.confModel === 'FRP jacket'], ['frpE', 'FRP modulus Ej', 'num', 'MPa', o => rc(o) && o.confModel === 'FRP jacket'],
+        ['frpEu', 'FRP rupture strain εju (coupon)', 'num', '', o => rc(o) && o.confModel === 'FRP jacket'], ['frpK', 'Strain efficiency k (0.5–0.8)', 'num', 'circular', o => o.shape === 'CircRC' && o.confModel === 'FRP jacket'],
         ['hdr', 'Stiffness modifiers (cracked)', 'hdr'], ['mod.A', 'Area A', 'num'], ['mod.I3', 'I33', 'num', 'SNI: columns 0.7, beams 0.35'], ['mod.I2', 'I22', 'num'], ['mod.J', 'Torsion J', 'num']],
       extra: (o, redraw) => {
-        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '' }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
         const cv = h('canvas', { class: 'prev', style: { height: '230px' } });
         const p = OS.secProps(o); const bars = OS.rebarLayout(o); const Ab = Math.PI * (o.dia || 0) ** 2 / 4;
         const rho = rc(o) ? (bars.length * Ab) / (p.A * 1e6) : 0;
@@ -262,6 +269,14 @@
         [['A', p.A.toExponential(4) + ' m²'], ['I33', p.I3.toExponential(4) + ' m⁴'], ['I22', p.I2.toExponential(4) + ' m⁴'], ['J', p.J.toExponential(4) + ' m⁴'], ...(rc(o) ? [['Bar count', bars.length + ' D' + o.dia], ['ρ', (rho * 100).toFixed(2) + ' %']] : [])].forEach(r => tb.append(h('tr', {}, h('td', {}, r[0]), h('td', {}, r[1]))));
         setTimeout(() => OS.drawSection(cv, o), 20);
         const note = o.behavior === 'Fiber' ? h('div', { class: 'note' }, 'Fiber: forceBeamColumn + Fiber section (confined core, cover, bars). Stiffness modifiers are not used for fiber sections.') : h('div', { class: 'okbox' }, 'Elastic: elasticBeamColumn with stiffness modifiers.');
+        // ---- confinement summary (what the core / cover fibers get in OpenSees)
+        let confBox = null;
+        if (rc(o) && o.behavior === 'Fiber') {
+          const cm = OS.matByName(M(), o.mat), sc = cm ? OS.Mat.sectionConcrete(M(), o, cm) : null, md = sc && sc.info;
+          const nm = d_ => d_ ? (d_.pre ? d_.pre.type + ' (MPa, ×1000)' : d_.type) : '-';
+          confBox = h('div', { class: 'note' }, md ? `Mander (1988) from the ties: ρs = ${(md.rhoS * 100).toFixed(2)} %, ke = ${md.ke.toFixed(2)}, fl′ = ${md.fl.toFixed(2)} MPa → f′cc = ${md.fcc.toFixed(1)} MPa (K = ${md.K.toFixed(2)}), εcu = ${md.ecu.toFixed(4)}. ` : '',
+            `Core fibers: ${nm(sc && sc.core)} · cover fibers: ${nm(sc && sc.cover)}.`, (o.confModel === 'FRP jacket' && o.shape === 'RectRC') ? ' FRP on a rectangular section: ConfinedConcrete01 with -wrap; the cover under the jacket uses the same confined law (approximation).' : '');
+        }
         // ---- component test: cyclic moment–curvature + P–M interaction (like eSEES TEST / TEST ROTATED)
         const d = (o.h || o.d || o.D || 400) / 1000;
         const tp = o._t = o._t || { P: o.testP || 0, axis: 'z', phi: o.testPhi || +(0.05 / d).toFixed(4), mode: 'full', n: 3 };
@@ -284,7 +299,7 @@
         };
         const pf = D.form(tp, [['P', 'Test axial load P', 'num', 'kN (compression −)'], ['axis', 'Axis', 'select', ['z', 'y']], ['phi', 'Max curvature', 'num', '1/m'], ['mode', 'Protocol', 'select', ['full', 'mono']], ['n', 'Cycles', 'num', '', x => x.mode === 'full']], () => { runMC(); runPM(); });
         const slider = h('input', { type: 'range', min: Math.round(P0 * 0.8), max: Math.round(-P0 * 0.2), step: 10, value: tp.P, style: { width: '100%' }, oninput: e => { tp.P = +e.target.value; pf.rerender(); runMC(); runPM(); } });
-        const box = h('div', {}, h('h4', {}, 'Section (local 2 up, 3 to the right)'), cv, tb, note,
+        const box = h('div', {}, h('h4', {}, 'Section (local 2 up, 3 to the right)'), cv, tb, note, confBox,
           h('div', { class: 'btns' }, btn('Section tools: Mander · bilinear M–φ · automatic IMK…', () => D.sectionTools(o), 'pri')));
         if (o.behavior !== 'Elastic') { // acceptance criteria preview (beam & column variants when Auto)
           const tbl = h('table', { class: 't', style: { fontSize: '11px', marginTop: '6px' } }, h('tr', {}, ...['Applied to', 'IO', 'LS', 'CP', 'a (C)', 'b (E)', 'Source'].map(t => h('th', {}, t))));

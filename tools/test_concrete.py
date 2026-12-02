@@ -40,7 +40,11 @@ for i, c in enumerate(cases, start=1):
     smin = min(mono, key=lambda p: p[1])
     tmax = max(s for _, s in ten)
     zero_cross = [s for e, s in cyc[100:200] if abs(s) < 1e9]
-    ok = smin[1] < 0 and (c['K'] > 1 or 25 <= -smin[1] <= 33)
+    if c['K'] == 'sec':   # confined core: at least f'c, and not absurd
+        ok = 30 <= -smin[1] <= 100
+        name += '  (Mander f\'cc %.1f)' % c.get('fccInfo', 0)
+    else:
+        ok = smin[1] < 0 and (c['K'] > 1 or 25 <= -smin[1] <= 33)
     if c['model'].startswith('FRPConfinedConcrete02/Ultimate') or c['model'] == 'FRPConfinedConcrete02':
         ok = smin[1] < -25
     if not ok: bad += 1
@@ -49,7 +53,7 @@ for i, c in enumerate(cases, start=1):
     print('   CURVE', name, ' '.join(f"{-e*1000:.2f}:{-sv:.1f}" for e, sv in mono[19::20]))
 # --- diagnostics for FRPConfinedConcrete02 (sign / unit variants), printed only ---
 for lab, args in (('MPa as documented', [-30.0, 25743.0, 0.002, 3.0, 1287.0, 1]), ('ec0 negative', [-30.0, 25743.0, -0.002, 3.0, 1287.0, 1]),
-                  ('fc0 positive', [30.0, 25743.0, 0.002, 3.0, 1287.0, 1]), ('JacketC doc', [-30.0, 25743.0, 0.002, '-JacketC', 1.0, 230000.0, 0.009, 250.0, 3.0, 1287.0, 1])):
+                  ('fc0 positive', [30.0, 25743.0, 0.002, 3.0, 1287.0, 1]), ('JacketC doc', [-30.0, 25743.0, 0.002, '-JacketC', 1.0, 230000.0, 0.009, 250.0, 3.0, 1287.0, 1]), ('JacketC ec0 neg', [-30.0, 25743.0, -0.002, '-JacketC', 1.0, 230000.0, 0.009, 250.0, 3.0, 1287.0, 1]), ('Ultimate ec0,ecu neg', [-30.0, 25743.0, -0.002, '-Ultimate', -50.0, -0.015, 3.0, 1287.0, 1])):
     for sgn in (-1, 1):
         try:
             ops.wipe(); ops.model('basic', '-ndm', 1, '-ndf', 1); ops.uniaxialMaterial('FRPConfinedConcrete02', 1, *args)

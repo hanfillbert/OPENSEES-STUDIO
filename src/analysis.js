@@ -69,6 +69,10 @@
       return (matCache[key] = umat(d.type, d.args));
     };
     const steelMat = (mat) => concreteMat(mat, 1);
+    // a material definition {type, args, pre?} (from OS.Mat.sectionConcrete) → tag, cached by content
+    const defMat = (d) => { const key = 'D|' + JSON.stringify(d); if (matCache[key]) return matCache[key];
+      return (matCache[key] = d.pre ? umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args)) : umat(d.type, d.args)); };
+    const secConc = (s, mat) => { const sc = OS.Mat.sectionConcrete(M, s, mat); return { core: defMat(sc.core), cov: defMat(sc.cover) }; };
     const getMat = (name) => { const m = OS.matByName(M, name); if (!m) { warnings.push(`Material ${name} missing; using fc30 defaults.`); return OS.defaultMaterials()[0]; } return m; };
 
     // ---------- frame sections ----------
@@ -95,11 +99,11 @@
         const tag = ++sTag, mm = 1e-3, patches = [], fibers = [];
         const isRC = s.shape === 'RectRC' || s.shape === 'CircRC' || s.shape === 'PolyRC';
         if (s.shape === 'PolyRC') {
-          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          const { core, cov } = secConc(s, mat);
           OS.polyFibers(s).forEach(f => fibers.push([f.y, f.z, f.A, f.core ? core : cov]));
         } else if (s.shape === 'RectRC') {
           const h = s.h * mm, b = s.b * mm, c = s.cover * mm;
-          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          const { core, cov } = secConc(s, mat);
           const ny = Math.max(6, Math.round(s.h / 40)), nz = Math.max(4, Math.round(s.b / 60));
           patches.push({ kind: 'rect', mat: core, ny, nz, y1: -h / 2 + c, z1: -b / 2 + c, y2: h / 2 - c, z2: b / 2 - c });
           patches.push({ kind: 'rect', mat: cov, ny: 2, nz, y1: h / 2 - c, z1: -b / 2, y2: h / 2, z2: b / 2 });
@@ -108,7 +112,7 @@
           patches.push({ kind: 'rect', mat: cov, ny, nz: 2, y1: -h / 2 + c, z1: b / 2 - c, y2: h / 2 - c, z2: b / 2 });
         } else if (s.shape === 'CircRC') {
           const R = s.D * mm / 2, c = s.cover * mm;
-          const core = concreteMat(mat, s.confK || 1.0), cov = concreteMat(mat, 1.0);
+          const { core, cov } = secConc(s, mat);
           patches.push({ kind: 'circ', mat: core, nc: 16, nr: 6, yc: 0, zc: 0, ri: 0, ro: R - c, a1: 0, a2: 360 });
           patches.push({ kind: 'circ', mat: cov, nc: 16, nr: 2, yc: 0, zc: 0, ri: R - c, ro: R, a1: 0, a2: 360 });
         } else {
