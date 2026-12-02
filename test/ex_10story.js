@@ -14,8 +14,8 @@ const GM2 = { name: 'ChiChi1999-CHY004-W', type: 'TH', dt: 0.01, units: 'g', val
 const GM = { name: 'ElCentro1940-NS', type: 'TH', dt: 0.02, units: 'g', values: rec.map(r => r[1]),
   note: 'Imperial Valley 18 May 1940, El Centro Terminal Substation, N-S (USGS, public domain); PGA 0.349 g, 53.74 s' };
 
-function base(name) {
-  const M = OS.templateModel({ nx: 5, ny: 3, dx: 7, dy: 7, ns: 10, h1: 4, h: 3.5, walls: 'perimeter', slab: 'SlabMembrane', name });
+function base(name, walls) {
+  const M = OS.templateModel({ nx: 5, ny: 3, dx: 7, dy: 7, ns: 10, h1: 4, h: 3.5, walls: walls || 'perimeter', slab: 'SlabMembrane', name });
   M.name = name;
   // materials: f'c 35 MPa concrete, BJTS420 rebar (fy 420 MPa)
   const C = M.materials.find(m => m.name === 'fc30'); Object.assign(C, { name: 'fc35', fc: 35, E: Math.round(4700 * Math.sqrt(35)) });
@@ -51,10 +51,10 @@ function base(name) {
 
 // A — lumped plastic hinges (IMK springs at both member ends; elastic member with EIy/EIg·(n+1)/n)
 const A_ = base('Gedung 10 lantai - shear wall - sendi plastis (lumped IMK) - El Centro');
-const hingeOf = (secName, t) => {
-  const s = A_.frameSections.find(x => x.name === secName), r = OS.SecTools.imk(A_, s, t);
+const hingeOf = (secName, t, MM) => {
+  MM = MM || A_; const s = MM.frameSections.find(x => x.name === secName), r = OS.SecTools.imk(MM, s, t);
   if (r.error) throw new Error(secName + ': ' + r.error);
-  const nm = 'IMK_' + secName; A_.materials.push(Object.assign({ name: nm }, r.mat));
+  const nm = 'IMK_' + secName; MM.materials.push(Object.assign({ name: nm }, r.mat));
   Object.assign(s, { behavior: 'Hinge', hingeMat: nm, mod: { A: 1, I2: r.mod, I3: r.mod, J: 1 }, hingeType: 'Auto' });
   console.log(`${secName}: My = ${r.bl.My.toFixed(0)} kNm, θp = ${r.hz.thp.toFixed(4)}, θpc = ${r.hz.thpc.toFixed(4)}, Mc/My = ${r.hz.McMy.toFixed(2)}, EIy/EIg = ${r.hz.EIr.toFixed(2)}`);
 };
@@ -69,13 +69,23 @@ const B_ = base('Gedung 10 lantai - shear wall - fiber - El Centro');
 B_.frameSections.forEach(s => { if (['K700', 'K600', 'B400x700'].includes(s.name)) Object.assign(s, { behavior: 'Fiber', hingeType: 'Auto' }); });
 B_.notes = 'Exercise: same building; beams/columns as fiber forceBeamColumn elements (5 IP, Concrete02 confined/cover, Steel02). NLTHA El Centro 1940 N-S (unscaled). Units kN-m-s.';
 
+// E — moment frame only (no shear walls), lumped IMK hinges: the frame carries all the lateral load, so hinges form
+// in beams on many floors (strong-column / weak-beam); El Centro scaled ×1.5 and pushover to collapse
+const E_ = base('Gedung 10 lantai - rangka tanpa dinding - sendi plastis (lumped IMK)', 'none');
+hingeOf('K700', { nu: 0.20, sTie: 100, legsX: 4, L: 3.5, n: 10, thu: 0.2, axis: 'z' }, E_);
+hingeOf('K600', { nu: 0.12, sTie: 100, legsX: 4, L: 3.5, n: 10, thu: 0.2, axis: 'z' }, E_);
+hingeOf('B400x700', { nu: 0.0, sTie: 125, legsX: 2, L: 7.0, n: 10, thu: 0.2, axis: 'z' }, E_);
+E_.cases.find(c => c.name === 'NLTHA-ElCentro-X').scale = 1.5;
+E_.cases.find(c => c.name === 'MODAL').nModes = 12;
+E_.notes = 'Exercise: 10-storey RC moment frame WITHOUT shear walls (5x3 bays @ 7 m), lumped IMK hinges at beam and column ends (Haselton & Deierlein 2008). The frame resists all lateral load, so plastic hinges spread over the beams of many floors. NLTHA El Centro x1.5 and Chi-Chi x3.5, pushover to 5 % drift. Units kN-m-s.';
+
 // C / D — same buildings, walls as nonlinear layered shells (ASDShellQ4 + LayeredShell, ASDConcrete3D) instead of MVLEM_3D
 const shellWalls = (M0, title) => { const M = JSON.parse(JSON.stringify(M0)); M.name = title;
   Object.assign(M.shellSections.find(s => s.kind === 'Wall'), { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D', rhoV: 0.0035, rhoH: 0.0035, rhoB: 0.025, bFrac: 0.15, confK: 1.2, nCore: 4 });
   M.settings.meshSize = 1.0; M.notes = M0.notes.replace('MVLEM_3D', 'layered shells ASDShellQ4 + ASDConcrete3D, boundary zones 0.15 Lw with 2.5 %'); return M; };
 const C_ = shellWalls(A_, 'Gedung 10 lantai - shear wall SHELL - sendi plastis'), D_ = shellWalls(B_, 'Gedung 10 lantai - shear wall SHELL - fiber');
-const outName = { a: 'SendiPlastis', b: 'Fiber', c: 'SendiPlastis_DindingShell', d: 'Fiber_DindingShell' };
-for (const [k, M] of [['a', A_], ['b', B_], ['c', C_], ['d', D_]]) {
+const outName = { a: 'SendiPlastis', b: 'Fiber', c: 'SendiPlastis_DindingShell', d: 'Fiber_DindingShell', e: 'RangkaTanpaDinding_SendiPlastis' };
+for (const [k, M] of [['a', A_], ['b', B_], ['c', C_], ['d', D_], ['e', E_]]) {
   const an = OS.buildAnalysis(M);
   console.log(k, JSON.stringify(an.stats), an.warnings.length ? an.warnings.slice(0, 5) : 'no warnings', 'hinges', an.hinges.length, 'mvlem', an.mvlem.length, 'shells', an.shells.length, 'BE sections', an.sections.filter(x => /-BE$/.test(x.name)).length);
   fs.writeFileSync(`${__dirname}/../app/contoh/Gedung10_${outName[k]}_ElCentro.oss.json`, JSON.stringify(M, null, 1));

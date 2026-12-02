@@ -24,6 +24,8 @@ jobs:
           - { model: b, case: NLTHA-ElCentro-X }
           - { model: b, case: NLTHA-ChiChi-X }
           - { model: b, case: PUSH-COLLAPSE-X }
+          - { model: e, case: NLTHA-ElCentro-X }
+          - { model: e, case: PUSH-COLLAPSE-X }
           - { model: c, case: PUSH-COLLAPSE-X }
           - { model: d, case: PUSH-COLLAPSE-X }
           - { model: c, case: NLTHA-ElCentro-X }

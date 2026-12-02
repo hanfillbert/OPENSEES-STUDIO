@@ -912,18 +912,56 @@
     const fallback = () => { const ta = h('textarea', { style: { position: 'fixed', left: '-9999px' } }); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { OS.say('Automatic copy is not available.'); } ta.remove(); };
     try { navigator.clipboard.writeText(t).then(done, fallback); } catch (e) { fallback(); }
   };
-  D.help = () => D.open('Quick Guide', h('div', { html: `
-    <h4>Workflow</h4>
-    <ol><li><b>Pre-processing</b>: follow the tree on the left from top to bottom — Grids &amp; stories, Materials, Sections, Topology, Loads &amp; supports, Load cases. A ✓ marks finished steps. Editors open in the panel below the model.</li>
-    <li><b>Grids &amp; stories</b>: type grid coordinates and story heights. Use <b>Plan @ story</b> and <b>Elevation @ grid</b> in the toolbar (or ▲/▼) to work story by story or grid line by grid line; drawing tools snap to grid intersections.</li>
-    <li><b>Draw</b>: columns, beams, braces, slabs (any polygon), walls, openings, links — easiest in Plan. Tick <i>All stories</i> to draw on every story.</li>
-    <li><b>Assign</b>: select objects, then set sections, releases, restraints, springs, loads and monitors.</li>
-    <li><b>Analysis</b>: Run (F5). In the desktop app OpenSees runs locally with live progress; in a browser, export the .py script and import <code>*_results.json</code>.</li>
-    <li><b>Post-processing</b>: contours, deformed shape and modes, frame diagrams, crack/yield maps, plastic hinge states (B/IO/LS/CP/C/E), damage levels, story charts, custom charts, IDA &amp; fragility, ASCE 41 performance point, report and animation export.</li></ol>
-    <h4>Modelling options</h4><p>Materials: Elastic, ElasticPP, Steel01/02, SteelMPF, ReinforcingSteel, Concrete01/02/04, Hysteretic, IMKPeakOriented (and the old ModIMKPeakOriented), Pinching4, BoucWen, MultiLinear, ViscousDamper, MinMax — each with a cyclic test. Frame behavior: Elastic, Fiber (force/disp, Lobatto/HingeRadau), lumped Hinge, Truss; buckling braces, fatigue, steel panel zones. Shells: elastic, layered nonlinear, MVLEM_3D walls, masonry infill struts. Links: per-DOF springs, elastomeric and friction-pendulum bearings, impact (pounding).</p>
-    <h4>Mouse</h4><p>Right-drag = orbit (3D) · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right: inside, right→left: crossing) · double-click = edit.</p>
-    <h4>Conventions</h4><p>Units kN–m–t–s; materials in MPa, section dimensions in mm. Frame local axes follow OpenSees: beams have local 2 up, columns local 3 along global X (change with Local Axis Angle).</p>
-    <p class="small muted">Defaults taken from codes and papers (ASCE 41, Haselton, Mander, Krawinkler…) are starting values — check them against the source before design or assessment.</p>` }), null, '720px');
+  D.help = () => { D._commitOnX = true; D.open('Quick Guide — OpenSees Studio ' + OS.APP_VERSION, h('div', { html: `<style>.qg h4{margin:12px 0 4px}.qg ol,.qg ul{margin:4px 0 4px 18px;padding:0}.qg li{margin:2px 0}.qg .box{background:#f1f6ff;border:1px solid #c9daf8;border-radius:6px;padding:6px 10px;margin:6px 0}.qg code{background:#eef1f5;padding:0 3px;border-radius:3px}</style>
+<div class="qg">
+<div class="box"><b>Workflow in one line:</b> Grids &amp; stories → <b>Materials</b> → <b>Sections</b> (→ <b>hinges</b>) → Draw / Assign → Loads → Load cases → <b>Run</b> → Post-processing / Dashboard / Excel.</div>
+
+<h4>1 · Model geometry</h4>
+<ol><li><b>File › New</b> (template) or <b>File › Open</b> an example (<code>Gedung10_…</code>, <code>Latihan_…</code>). Import ETABS .e2k / SAP2000 .s2k is in the File menu.</li>
+<li><b>Grids &amp; stories</b>: grid coordinates and story heights. Work story by story with <b>Plan @ story</b> / <b>Elevation @ grid</b>.</li></ol>
+
+<h4>2 · Materials (Define › Materials)</h4>
+<ol><li>Add a <b>Concrete</b> (e.g. fc35) and a <b>Rebar</b> (e.g. BJTS420); choose the OpenSees model (Concrete02, Concrete04, ConcreteCM, Steel02 …).</li>
+<li>Open <b>Parameter calculator</b>: type f′c (or choose the rebar grade), choose the rules (Ec 4700√f′c, ft, εc0 …) → <b>Generate parameters</b>. Every argument is filled and the formulas are listed.</li>
+<li><b>Override</b>: tick a parameter to keep your own value (test data) on every re-generate. <b>Auto-generate</b> recomputes when f′c changes.</li>
+<li>The plot shows the material curve; <b>Curve → Excel</b> exports it. OK keeps the changes, × / Cancel discards them.</li></ol>
+
+<h4>3 · Sections (Define › Frame Sections, Shell Sections)</h4>
+<ol><li>Frame RC section: b, h, cover, bars, tie diameter and spacing, concrete and rebar material.</li>
+<li><b>Behavior</b>: <i>Elastic</i> (cracked modifiers), <i>Fiber</i> (forceBeamColumn, confined core + cover + bars) or <i>Hinge</i> (elastic member + IMK springs at the ends).</li>
+<li>Fiber: <b>Confinement model</b> = Factor K · <b>Mander (from ties)</b> · ConfinedConcrete01 · <b>FRP jacket</b> (thickness, Ef, εfu). The window shows f′cc, εcu and the OpenSees material of core and cover.</li>
+<li>Walls: <b>MVLEM</b> (macro-fiber) or <b>ShellLayered</b> (ASDShellQ4 + ASDConcrete3D, boundary zones) — or ShellElastic.</li></ol>
+
+<h4>4 · Plastic hinges (IMK) — after material and section</h4>
+<ol><li>Open the RC frame section → <b>Section tools: Mander · bilinear M–φ · automatic IMK…</b></li>
+<li>Enter the axial-load ratio ν = P/(Ag f′c) (beams 0), tie spacing and legs, member length L, stiffness factor n (10).</li>
+<li><b>Create the IMK material &amp; use lumped hinges on this section</b>: My from moment–curvature, θp, θpc, Mc/My, λ from Haselton &amp; Deierlein (2008), Ke = (n+1)·6EI/L; the section becomes <i>Hinge</i>.</li>
+<li>One IMK per section + axial load + length: copy the section for different floors (K700-L1, K700-L6 …).</li>
+<li>Manual alternative: Define › Materials › Uniaxial › IMKPeakOriented → calculator (RC frame section or Direct input).</li></ol>
+
+<h4>5 · Draw, assign, loads</h4>
+<ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan; tick <i>All stories</i>).</li>
+<li>Assign: select objects → sections, releases, restraints, springs, loads, monitors.</li>
+<li>Load patterns, mass source (Define), rigid diaphragms; ground motions in Functions (El Centro and Chi-Chi included).</li></ul>
+
+<h4>6 · Load cases and Run</h4>
+<ul><li>Cases: Linear static, <b>Modal</b> (number of modes ≥ 90 % mass), Response spectrum, Nonlinear static (gravity), <b>Pushover</b> (to collapse), <b>Time history</b> (NLTHA), <b>IDA</b>.</li>
+<li><b>Run (F5)</b>: tick the cases to run in the Run window (All / None / Only nonlinear). The run bar shows progress, live response and convergence.</li>
+<li><b>Analyze › Solver Settings</b>: constraints, system, test, algorithm, integrator (Newmark / HHT / Generalized-α), element iterations. Failed steps are sub-stepped automatically.</li>
+<li><b>Analyze › Analysis Options › Computer</b>: parallel processes and threads for this PC (Auto = about the number of physical cores, max one per 2 GB RAM); max size of stored steps per case.</li></ul>
+
+<h4>7 · Results</h4>
+<ul><li><b>Post-processing</b>: choose the case; contours (displacement, stresses, N V M T), deformed shape, <b>mode shapes</b> (animated), crack / yield maps, plastic hinge states B/IO/LS/CP/C/E, damage, story charts.</li>
+<li><b>Analyze › Modal Results</b>: T, f, ω, Γ, effective masses, mass participation and the mode where 90 % is reached; click a mode to see its shape.</li>
+<li>Charts: + Add Chart; every chart has <b>Backbone</b>, <b>Excel</b>, CSV, PNG. <b>⤓ Export all data to Excel</b> for the whole case.</li>
+<li><b>Response dashboard</b>: 3D + profiles + histories; style Studio or <b>Paper (clean)</b>; ⚙ per panel (title, labels, ranges, colours, legend); templates; PNG, MP4 (16:9, 9:16, 4:5, 1:1), Data → Excel.</li>
+<li><b>File › Open Run Results</b>: every run with all its processes (state, files, log) — load the merged results again later.</li></ul>
+
+<h4>Mouse</h4><p>Right-drag = orbit · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right inside, right→left crossing) · double-click = edit.</p>
+<h4>Conventions</h4><p>Units kN–m–t–s; materials MPa, section dimensions mm. Compression negative inside OpenSees (entered positive in the dialogs). Frame local axes follow OpenSees: beams local 2 up, columns local 3 along global X.</p>
+<p class="small muted">Values from codes and papers (SNI, ACI, ASCE 41, Haselton, Mander, Teng …) are starting values — check them against the source and your test data before design or assessment. Help › About shows the program and OpenSees versions.</p>
+</div>
+` }), [h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], '780px'); };
   D.about = () => {
     const L = OS.Local || {}, oi = (L.info && L.info.opensees) || {}, R = A().R;
     const osv = oi.ok ? oi.version : (R && R.meta && R.meta.opensees) ? R.meta.opensees + ' (from the loaded results)' : 'not detected (open the desktop app)';
