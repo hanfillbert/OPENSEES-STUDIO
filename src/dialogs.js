@@ -256,12 +256,12 @@
         ['confModel', 'Confinement model', 'select', o => o.shape === 'PolyRC' ? ['Factor K'] : OS.Mat.confModels, o => rc(o) && o.behavior === 'Fiber'],
         ['confK', 'Core confinement factor K', 'num', 'fcc/fc', o => rc(o) && o.behavior === 'Fiber' && (o.confModel || 'Factor K') === 'Factor K'],
         ['esu', 'Tie steel strain at max stress εsu (Mander εcu)', 'num', '', o => rc(o) && o.behavior === 'Fiber' && o.confModel === 'Mander (from ties)'],
-        ['cc01Type', 'ConfinedConcrete01 hoop layout', 'select', ['auto', 'S1', 'S2', 'S3', 'S4a', 'S4b', 'S5', 'R', 'C'], o => rc(o) && o.behavior === 'Fiber' && (o.confModel === 'ConfinedConcrete01' || (o.confModel === 'FRP jacket' && o.shape === 'RectRC'))],
+        ['cc01Type', 'ConfinedConcrete01 hoop layout', 'select', ['auto', 'S1', 'S2', 'S3', 'S4a', 'S4b', 'S5', 'R', 'C'], o => rc(o) && o.behavior === 'Fiber' && o.confModel === 'ConfinedConcrete01'],
         ['frpT', 'FRP jacket total thickness tj', 'num', 'mm', o => rc(o) && o.confModel === 'FRP jacket'], ['frpE', 'FRP modulus Ej', 'num', 'MPa', o => rc(o) && o.confModel === 'FRP jacket'],
-        ['frpEu', 'FRP rupture strain εju (coupon)', 'num', '', o => rc(o) && o.confModel === 'FRP jacket'], ['frpK', 'Strain efficiency k (0.5–0.8)', 'num', 'circular', o => o.shape === 'CircRC' && o.confModel === 'FRP jacket'],
+        ['frpEu', 'FRP rupture strain εju (coupon)', 'num', '', o => rc(o) && o.confModel === 'FRP jacket'], ['frpK', 'Hoop rupture strain / coupon εju (0.5–0.8)', 'num', 'circular', o => o.shape === 'CircRC' && o.confModel === 'FRP jacket'], ['frpRc', 'Corner radius rc', 'num', 'mm (ACI 440.2R)', o => o.shape === 'RectRC' && o.confModel === 'FRP jacket'],
         ['hdr', 'Stiffness modifiers (cracked)', 'hdr'], ['mod.A', 'Area A', 'num'], ['mod.I3', 'I33', 'num', 'SNI: columns 0.7, beams 0.35'], ['mod.I2', 'I22', 'num'], ['mod.J', 'Torsion J', 'num']],
       extra: (o, redraw) => {
-        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6, frpRc: 25 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
         const cv = h('canvas', { class: 'prev', style: { height: '230px' } });
         const p = OS.secProps(o); const bars = OS.rebarLayout(o); const Ab = Math.PI * (o.dia || 0) ** 2 / 4;
         const rho = rc(o) ? (bars.length * Ab) / (p.A * 1e6) : 0;
@@ -275,7 +275,7 @@
           const cm = OS.matByName(M(), o.mat), sc = cm ? OS.Mat.sectionConcrete(M(), o, cm) : null, md = sc && sc.info;
           const nm = d_ => d_ ? (d_.pre ? d_.pre.type + ' (MPa, ×1000)' : d_.type) : '-';
           confBox = h('div', { class: 'note' }, md ? `Mander (1988) from the ties: ρs = ${(md.rhoS * 100).toFixed(2)} %, ke = ${md.ke.toFixed(2)}, fl′ = ${md.fl.toFixed(2)} MPa → f′cc = ${md.fcc.toFixed(1)} MPa (K = ${md.K.toFixed(2)}), εcu = ${md.ecu.toFixed(4)}. ` : '',
-            `Core fibers: ${nm(sc && sc.core)} · cover fibers: ${nm(sc && sc.cover)}.`, (o.confModel === 'FRP jacket' && o.shape === 'RectRC') ? ' FRP on a rectangular section: ConfinedConcrete01 with -wrap; the cover under the jacket uses the same confined law (approximation).' : '');
+            `Core fibers: ${nm(sc && sc.core)} · cover fibers: ${nm(sc && sc.cover)}.`, o.confModel === 'FRP jacket' ? (' FRP jacket: FRPConfinedConcrete02 for the whole section (the cover is under the jacket); tie confinement is not added.' + (sc && sc.info && sc.info.aci ? ` ACI 440.2R-17: fl = ${sc.info.aci.fl.toFixed(2)} MPa, εfe = ${sc.info.aci.efe.toFixed(4)}, ka = ${sc.info.aci.ka.toFixed(2)} → f′cc = ${sc.info.aci.fcc.toFixed(1)} MPa, εccu = ${sc.info.aci.eccu.toFixed(4)}.` : ' Circular: -JacketC (ultimate point from the jacket, Teng et al. 2009).')) : '');
         }
         // ---- component test: cyclic moment–curvature + P–M interaction (like eSEES TEST / TEST ROTATED)
         const d = (o.h || o.d || o.D || 400) / 1000;

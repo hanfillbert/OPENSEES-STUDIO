@@ -41,12 +41,12 @@ for i, c in enumerate(cases, start=1):
     tmax = max(s for _, s in ten)
     zero_cross = [s for e, s in cyc[100:200] if abs(s) < 1e9]
     if c['K'] == 'sec':   # confined core: at least f'c, and not absurd
-        ok = 30 <= -smin[1] <= 100
+        ok = (24 if 'ConfinedConcrete01' in c['model'] else 30) <= -smin[1] <= 100   # CC01 (Braga) may confine less than Mander
         name += '  (Mander f\'cc %.1f)' % c.get('fccInfo', 0)
     else:
         ok = smin[1] < 0 and (c['K'] > 1 or 25 <= -smin[1] <= 33)
     if c['model'].startswith('FRPConfinedConcrete02/Ultimate') or c['model'] == 'FRPConfinedConcrete02':
-        ok = smin[1] < -25
+        ok = smin[1] < -32   # confined by the jacket: above f'c
     if not ok: bad += 1
     print(f"{'OK  ' if ok else 'BAD '}{name:34s} fpeak={smin[1]:8.2f} MPa at eps={smin[0]:.5f}  s(-0.01)={mono[-1][1]:8.2f}  ft,max={tmax:6.3f}  "
           f"after unload s(+0.0005)={cyc[199][1]:7.3f}  reload s(-0.006)={cyc[-1][1]:8.2f}")

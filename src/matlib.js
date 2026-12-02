@@ -12,9 +12,9 @@
 
   // ---------- catalogue (what the Define › Material dialog offers) ----------
   Mat.models = {
-    // FRPConfinedConcrete02 is implemented below but hidden: in OpenSees 3.8 testUniaxialMaterial it returns ~0 stress in compression
-    // with the documented signs (ec0 positive), and drops to 0 after the peak with ec0 negative (CI 'Concrete materials', Dec 2026).
-    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
+    // FRPConfinedConcrete02: the documentation lists ec0 / ecu as positive, but OpenSees 3.8 returns ~0 compressive stress then;
+    // with ec0 and ecu NEGATIVE it works (CI 'Concrete materials', Dec 2026), so they are sent negative.
+    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'FRPConfinedConcrete02', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
     Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Elastic'],
     Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Elastic'],
     Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],
@@ -127,8 +127,8 @@
         // Its plastic-strain formula uses f'c in MPa (Unit flag 1 = N, mm, MPa), so the material is built in MPa/mm and
         // wrapped in a Multiplier (×1000) to give kN/m² stresses; strains are unchanged.
         const fc = +m.fc, Ec = +m.E, ft = (m.ftRatio ?? 0.1) * fc, Ets = (m.EtsRatio ?? 0.05) * Ec, mode = m.frpMode || 'JacketC';
-        const mid = mode === 'JacketC' ? ['-JacketC', +m.tfrp || 1, +m.Efrp || 230000, +(m.erup ?? 0.009), +m.Rcol || 250] : mode === 'Ultimate' ? ['-Ultimate', -(+m.fcu || 50), +(m.ecu ?? 0.015)] : [];
-        const pre = { type: 'FRPConfinedConcrete02', args: [-fc, Ec, +(m.ec0 ?? 0.002)].concat(mid, [ft, Ets, 1]) };
+        const mid = mode === 'JacketC' ? ['-JacketC', +m.tfrp || 1, +m.Efrp || 230000, +(m.erup ?? 0.009), +m.Rcol || 250] : mode === 'Ultimate' ? ['-Ultimate', -(+m.fcu || 50), -Math.abs(+(m.ecu ?? 0.015))] : [];
+        const pre = { type: 'FRPConfinedConcrete02', args: [-fc, Ec, -Math.abs(+(m.ec0 ?? 0.002))].concat(mid, [ft, Ets, 1]) };
         return f === 1 ? pre : { type: 'Multiplier', args: [f], pre }; }
       case 'Concrete04': { // confined core (K > 1): fcc = K f'c, εcc = εc0 [1 + 5 (K − 1)] (Mander), εcu ≥ 0.012 like Concrete01/02
         const fc = m.fc * f, ecu = m.ecu || 0.004;
@@ -320,7 +320,7 @@
   };
   Mat.confModels = ['Factor K', 'Mander (from ties)', 'ConfinedConcrete01', 'FRP jacket'];
   // Core and cover concrete of an RC fiber section as definitions {type, args, pre?}; used by the analysis and the section preview.
-  // ConfinedConcrete01 (Braga, Gigliotti & Laterza 2006) and FRPConfinedConcrete (circular FRP jacket) are built in N, mm, MPa
+  // ConfinedConcrete01 (Braga, Gigliotti & Laterza 2006) and FRPConfinedConcrete02 (FRP jacket) are built in N, mm, MPa
   // as their documentation requires and scaled to kN/m² with a Multiplier wrapper (strains unchanged).
   Mat.sectionConcrete = (Mdl, s, mat) => {
     const mode = s.confModel || 'Factor K', cover1 = Mat.uniax(mat, 1);
@@ -330,20 +330,30 @@
     if (mode === 'Mander (from ties)' && md) return { core: Mat.uniax(mat, md.K, { ecu: md.ecu }), cover: cover1, info: md };
     const frp = mode === 'FRP jacket', fc = +mat.fc || 30, Ec = +mat.E || 4700 * Math.sqrt(fc), dt = +s.tie || 10;
     const tj = +(s.frpT ?? 1.0), Ej = +(s.frpE ?? 230000), eju = +(s.frpEu ?? 0.015);
-    if (frp && s.shape === 'CircRC') { // FRPConfinedConcrete: whole circular section (core strength, cover strength); compression positive
-      const a = [fc, fc, +(mat.ec0 || 0.002), +s.D, +s.cover + dt, Ej, 0, tj, eju, +(s.sTie || 100), rl.fy || 420, rb.fy || 420, +s.dia || 19, dt, rb.E || 200000, mat.nu ?? 0.2, +(s.frpK ?? 0.6), 0];
-      const d = scaled({ type: 'FRPConfinedConcrete', args: a }); return { core: d, cover: d, info: md };
+    if (frp && (s.shape === 'CircRC' || s.shape === 'RectRC')) {
+      // FRPConfinedConcrete02 (Teng et al. 2009), N-mm-MPa, whole section (cover is under the jacket). Steel-tie confinement is not added.
+      const ft = (mat.ftRatio ?? 0.1) * fc, Ets = 0.05 * Ec, ec0 = -Math.abs(+(mat.ec0 || 0.002));
+      let mid, info = md;
+      if (s.shape === 'CircRC') mid = ['-JacketC', tj, Ej, (s.frpK ?? 0.6) * eju, s.D / 2];   // hoop rupture strain = k·εju
+      else { // ACI 440.2R-17 §12.1–12.3: rectangular sections, corner radius rc, κε = 0.55, ψf = 0.95, εccu ≤ 0.01
+        const b = +s.b, hh = +s.h, rc = +(s.frpRc ?? 25), Ag = b * hh, rg = OS.rebarLayout ? (OS.rebarLayout(s).length * Math.PI * (s.dia || 19) ** 2 / 4) / Ag : 0.01;
+        const AeAc = (1 - ((b / hh) * (hh - 2 * rc) ** 2 + (hh / b) * (b - 2 * rc) ** 2) / (3 * Ag) - rg) / (1 - rg);
+        const D = Math.hypot(b, hh), efe = 0.55 * eju, fl = 2 * Ej * tj * efe / D, ka = AeAc * (b / hh) ** 2, kb = AeAc * Math.sqrt(hh / b);
+        const fcc = fc + 0.95 * 3.3 * ka * fl, eccu = Math.min(0.01, 0.002 * (1.5 + 12 * kb * (fl / fc) * (efe / 0.002) ** 0.45));
+        mid = ['-Ultimate', -fcc, -eccu]; info = Object.assign({}, md || {}, { aci: { fl, fcc, eccu, ka, kb, efe } });
+      }
+      const d = scaled({ type: 'FRPConfinedConcrete02', args: [-fc, Ec, ec0].concat(mid, [ft, Ets, 1]) });
+      return { core: d, cover: d, info };
     }
-    if ((mode === 'ConfinedConcrete01' || frp) && (s.shape === 'RectRC' || s.shape === 'CircRC')) {
+    if (mode === 'ConfinedConcrete01' && (s.shape === 'RectRC' || s.shape === 'CircRC')) {
       const circ = s.shape === 'CircRC', L1 = circ ? s.D - 2 * s.cover - dt : s.b - 2 * s.cover - dt, L2 = circ ? 0 : s.h - 2 * s.cover - dt;
       const sq = !circ && Math.abs(L1 - L2) < 1e-6, secType = s.cc01Type && s.cc01Type !== 'auto' ? s.cc01Type : (circ ? 'C' : sq ? 'S1' : 'R');
       const dims = secType === 'R' ? [L1, L2] : [L1];
       const epscu = md ? Math.max(0.004, md.ecu) : 0.02;
-      const a = [secType, -fc, Ec].concat(frp ? ['-gamma', 0.85] : ['-epscu', -epscu], ['-varub']).concat(dims, [dt, +(s.sTie || 100), rb.fy || 420, rb.E || 200000, +(s.haRatio ?? 0.0), +(s.muHoop ?? 1000), +s.dia || 19]);
-      if (frp) { const w = 100; a.push('-wrap', +s.cover, tj * w, w, Ej * eju, Ej); } // continuous jacket: Am per 100 mm strip, Sw = 100 mm
-      a.push('-stRatio', 0.85); // ultimate strain: Mander εcu (ties); with FRP the strain where stress = 0.85 f′cc (-gamma, capped at 0.05)
+      const a = [secType, -fc, Ec, '-epscu', -epscu, '-varub'].concat(dims, [dt, +(s.sTie || 100), rb.fy || 420, rb.E || 200000, +(s.haRatio ?? 0.0), +(s.muHoop ?? 1000), +s.dia || 19]);
+      a.push('-stRatio', 0.85); // ultimate strain: Mander εcu of the ties
       const d = scaled({ type: 'ConfinedConcrete01', args: a });
-      return { core: d, cover: frp ? d : cover1, info: md };   // under an FRP jacket the cover is confined too (approximation)
+      return { core: d, cover: cover1, info: md };
     }
     return { core: Mat.uniax(mat, s.confK || 1), cover: cover1, info: md };
   };

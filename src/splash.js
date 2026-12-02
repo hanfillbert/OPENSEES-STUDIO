@@ -2,6 +2,10 @@
 (function (G) {
   const OS = G.OS, h = OS.h;
   OS.APP_VERSION = '1.5';
+  // the start screen shows the OpenSees version actually found by the local server (ops.version())
+  const fillEngine = (n) => { const e = document.getElementById('spEngine'), i = OS.Local && OS.Local.info && OS.Local.info.opensees;
+    if (e && i && i.ok) e.textContent = 'OpenSees ' + i.version + ' (OpenSeesPy)'; else if (n > 0) setTimeout(() => fillEngine(n - 1), 500); };
+  setTimeout(() => fillEngine(20), 300);
   const S = OS.Splash = {};
   const feat = (t, d) => h('div', { class: 'spf' }, h('b', {}, t), h('div', {}, d));
   const ico = {
@@ -18,7 +22,9 @@
     ['hinge', 'Test to failure', '10-storey examples with pushover to collapse and IDA (lumped hinges or fiber).'],
     ['win', 'Calmer panels', 'Explorer | Charts tabs, no automatic switching, a clear "no results yet" screen.'],
     ['text', 'Customizable dashboard', 'Panels, layout, colours and texts saved with the model.'],
-    ['play', 'Convergence everywhere', 'Iterations and residuals per step — live, in charts and in the dashboard.']
+    ['play', 'Convergence everywhere', 'Iterations and residuals per step — live, in charts and in the dashboard.'],
+    ['hinge', 'Concrete & confinement', 'Concrete06/07/CM/D, ASDConcrete1D …; Mander, ConfinedConcrete01 and FRP-jacket confinement.'],
+    ['play', 'Solver settings', 'Choose constraints, system, test, algorithm and the time-history integrator.']
   ];
   const older = [
     ['1.4', 'Response dashboard, convergence charts, square wall mesh, forces at every step, application logo.'],
@@ -47,7 +53,7 @@
         feat('Checked with real OpenSees', 'Every build runs OpenSees inside the program and compares against closed-form and test results.')),
       h('div', { class: 'spedu' }, 'This program is written for educational purposes only.'),
       h('button', { class: 'spgo', onclick: close }, 'Continue'),
-      h('div', { class: 'spnew' }, h('div', { class: 'spnh' }, h('b', {}, "What's new"), h('span', { class: 'spver' }, 'Version ' + OS.APP_VERSION)),
+      h('div', { class: 'spnew' }, h('div', { class: 'spnh' }, h('b', {}, "What's new"), h('span', { class: 'spver' }, 'Version ' + OS.APP_VERSION + ' · ', h('span', { id: 'spEngine' }, 'OpenSees 3.8 (OpenSeesPy, bundled)'))),
         h('div', { class: 'spcards' }, ...news.map(([i, t, d]) => h('div', { class: 'spc' }, h('div', { class: 'spi', html: ico[i] }), h('div', {}, h('b', {}, t), h('div', {}, d))))),
         tog, all),
       h('div', { class: 'spcred' },
