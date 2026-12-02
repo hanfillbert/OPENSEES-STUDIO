@@ -824,7 +824,7 @@ class Rec:
                 nmax = max(10, int(SNAP_MB * 1e6 / sz))
                 if self.n // self.every > nmax:
                     self.every = max(self.every, -(-self.n // nmax))
-                    log('  stored steps limited to about %d (snapshot %.2f MB, budget %d MB per case — Analysis Options)' % (self.n // self.every, sz / 1e6, SNAP_MB))
+                    log('  stored steps limited to about %d (snapshot %.2f MB, budget %d MB per case, see Analysis Options)' % (self.n // self.every, sz / 1e6, SNAP_MB))
 
     def out(self):
         o = {'snaps': self.snaps, 'mon': self.mon}
