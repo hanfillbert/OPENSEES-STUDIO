@@ -1,6 +1,7 @@
 # Changelog — OpenSees Studio
 
 ## 1.6 — 2026-12-02
+- **Run window:** the load cases to run are chosen directly in the Run window (tick boxes with All / None / Only nonlinear, number selected, parallel setting) — "Choose cases…" no longer closes the Run window. After the run the GUI names every selected case that has no results. In the earlier report only PUSH-COLLAPSE-X was ticked to run (the log shows one process with only that case), which is why NLTHA was missing.
 - **Fix: finished cases treated as failed.** A process now counts as finished when its results file exists (an OpenSees crash while the process shuts down could give a non-zero exit code after the results were saved, and the GUI dropped those cases); the runner leaves with exit code 0 right after saving.
 - **File › Open Run Results:** lists every run in the working folder with all its processes (state, exit code, result files and sizes, end of the log) and loads the merged results of all processes — the way to recover NLTHA results of a parallel run, and to see why a process stopped. Each run folder now has a status.json.
 - **Fix: NLTHA results could not be opened after a run.** Results files are now strict JSON (NaN / Infinity from a diverged step or an infinite residual norm are written as null — JavaScript cannot read them), the GUI also reads older files that contain them, and the stored steps are limited by size (see 1.5). Checked end-to-end: run → all cases (incl. NLTHA) load and display in Post-processing.

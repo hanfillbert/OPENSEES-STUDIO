@@ -723,7 +723,7 @@
   };
   D.runCases = () => {
     const m = M(); A().snapshot();
-    D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), null, '480px');
+    D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), [btn('Cancel', () => D.cancel()), btn('OK', () => D.close(), 'pri'), OS.Local && OS.Local.ok ? btn('OK & Run…', () => { D.close(); OS.Local.runDialog(); }) : null].filter(Boolean), '480px');
   };
 
   // ---------- stories & grids ----------

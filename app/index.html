@@ -3848,7 +3848,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
   };
   D.runCases = () => {
     const m = M(); A().snapshot();
-    D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), null, '480px');
+    D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), [btn('Cancel', () => D.cancel()), btn('OK', () => D.close(), 'pri'), OS.Local && OS.Local.ok ? btn('OK & Run…', () => { D.close(); OS.Local.runDialog(); }) : null].filter(Boolean), '480px');
   };
 
   // ---------- stories & grids ----------
@@ -5875,14 +5875,27 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
 
   L.runDialog = () => {
     const m = M(); let res; try { res = OS.makePython(m); } catch (e) { return OS.say('Could not build the model: ' + e.message); }
-    const cases = res.a.cases.filter(c => !(c.run === false || c.run === 'tidak'));
-    const o = { tests: true };
+    const o = { tests: true }, on = c => !(c.run === false || c.run === 'tidak');
+    // load cases to run: chosen right here (no separate window), saved with the model
+    const list = h('div', { style: { maxHeight: '260px', overflow: 'auto', border: '1px solid #d6dce5', borderRadius: '6px', padding: '4px 8px' } });
+    const info = h('div', { class: 'small muted' });
+    const drawList = () => { list.innerHTML = '';
+      m.cases.forEach(c => list.append(h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '2px 0' } },
+        h('input', { type: 'checkbox', checked: on(c), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; upd(); } }), h('span', {}, h('b', {}, c.name), ` — ${c.type}${c.prev ? ' (after ' + c.prev + ')' : ''}`))));
+      upd(); };
+    const upd = () => { const sel = m.cases.filter(on), heavy = sel.filter(c => ['TimeHistory', 'Pushover', 'IDA'].includes(c.type));
+      info.textContent = `${sel.length} of ${m.cases.length} cases selected · ${heavy.length} nonlinear (pushover / time history / IDA) · parallel processes on this PC: ${OS.pcSettings().parallel === 'Auto' ? 'Auto = ' + OS.autoParallel() : OS.pcSettings().parallel}`; };
+    OS.Dlg._commitOnX = true; // case choices are kept even when the window is closed with ×
     OS.Dlg.open('Run Analysis (local OpenSees)', h('div', {},
-      h('div', { class: 'okbox' }, `Model: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t. Cases: ${cases.map(c => c.name).join(', ') || '(none)'}`),
+      h('div', { class: 'okbox' }, `Model: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t.`),
       res.a.warnings.length ? h('div', { class: 'note' }, res.a.warnings.map(w => h('div', {}, '⚠ ' + w))) : '',
+      h('h4', {}, 'Load cases to run'), list,
+      h('div', { class: 'btns' }, btn('All', () => { m.cases.forEach(c => { if (c.type !== 'IDA') c.run = 'ya'; }); drawList(); }), btn('None', () => { m.cases.forEach(c => { c.run = 'tidak'; }); drawList(); }),
+        btn('Only nonlinear', () => { m.cases.forEach(c => { c.run = ['TimeHistory', 'Pushover', 'IDA', 'NonlinearStatic', 'Modal'].includes(c.type) && c.type !== 'IDA' ? 'ya' : 'tidak'; }); drawList(); })), info,
       OS.Dlg.form(o, [['tests', 'Test materials & sections with OpenSees (for the dialog overlays)', 'check']]),
-      h('div', { class: 'small muted' }, `OpenSees: ${(L.info.opensees || {}).ok ? L.info.opensees.version : 'not found'} · CPU ${L.info.cpu || '?'} · working folder ${L.info.home}`)),
-      [btn('Choose cases…', () => OS.Dlg.runCases()), btn('Export .py only', () => OS.Dlg.exportPy()), btn('Run', () => { OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests']); }, 'pri')], '640px');
+      h('div', { class: 'small muted' }, `OpenSees: ${(L.info.opensees || {}).ok ? L.info.opensees.version : 'not found'} · CPU ${L.info.cpu || '?'} · RAM ${L.info.ram || '?'} GB · working folder ${L.info.home}`)),
+      [btn('Export .py only', () => OS.Dlg.exportPy()), btn('Cancel', () => OS.Dlg.close()), btn('Run', () => { if (!m.cases.some(on)) return OS.say('Select at least one load case.'); OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests']); }, 'pri')], '680px');
+    drawList();
   };
 
   // Run → local execution when available, otherwise the export dialog
