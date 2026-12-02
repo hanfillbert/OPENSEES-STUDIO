@@ -124,8 +124,12 @@ class Job:
         self.group = group or time.strftime('%Y%m%d-%H%M%S')
         self.name = name or 'model'
         self.id = uuid.uuid4().hex[:10]
-        safe = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in (name or 'model'))[:60]
-        self.dir = os.path.join(RUNS, time.strftime('%Y%m%d-%H%M%S') + '_' + safe)
+        safe = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in (name or 'model'))
+        if len(safe) > 60:   # keep the end too: it holds the case name of a parallel process
+            safe = safe[:28] + '_' + safe[-31:]
+        # one folder per process: the job id makes it unique even when several processes of a run start in the same
+        # second with long, similar names (they used to share one folder and overwrite each other's results)
+        self.dir = os.path.join(RUNS, time.strftime('%Y%m%d-%H%M%S') + '_' + safe + '_' + self.id[:4])
         os.makedirs(self.dir, exist_ok=True)
         self.py = os.path.join(self.dir, safe + '.py')
         self.out = os.path.join(self.dir, safe + '_results.json')

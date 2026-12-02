@@ -5856,6 +5856,7 @@ OS.LOGOS = "iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAYAAAAzxN3aAAABUWlDQ1BJQ0MgUHJvZmls
         const bad = jobs.filter(j => j.last.state !== 'done');
         if (bad.length) OS.say(`Some analysis processes did not finish (${bad.map(j => j.label + ': ' + j.last.state).join('; ')}). Their cases are missing in the results — see the run log (Show details) for the reason, e.g. out of memory or a Python error. The other cases are loaded.`);
         try { const r = await merge(); A().loadResults(r, true);
+          const miss = run.filter(c => !r.cases[c.name]).map(c => c.name); if (miss.length) OS.say('These selected cases have no results: ' + miss.join(', ') + '. Open "Show details" in the run bar (log) or File › Open Run Results to see why.');
           if (jobs.length > 1) api('/api/save-result', { id: jobs[0].id, content: JSON.stringify(r) }).catch(() => {}); // merged file next to the main run (for Import Results)
           foot.prepend(btn('▶ Show results', () => A().setMode('post'), 'pri')); A().toast('Results ready — click “Post-processing” or “Show results”', 4000); } catch (e) { OS.say('Could not read results: ' + e.message); }
       }
