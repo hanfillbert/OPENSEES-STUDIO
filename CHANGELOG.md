@@ -1,5 +1,12 @@
 # Changelog — OpenSees Studio
 
+## 1.5 — 2026-12-02
+- Post-processing tab without results shows a "No analysis results yet" card (Run / Import / Back) instead of the run window.
+- Left panel in post-processing has tabs: Model Explorer | Charts — it never switches by itself; after a run the program stays where you are and offers "▶ Show results".
+- Response dashboard formats: Landscape 16:9, Story / Reels / TikTok 9:16 (safe zones kept free), Instagram feed 4:5, Square 1:1. Videos are recorded as MP4 when the system supports it (WebM otherwise); also for the view animation.
+- Real ground motions in app/contoh: El Centro 1940 N-S (USGS) and Chi-Chi 1999 CHY004-W (PEER RSN1181).
+- Examples: 10-storey RC shear-wall building — (A) lumped IMK plastic hinges, (B) fiber — with NLTHA El Centro and Chi-Chi, pushover to collapse and IDA cases. Section Tools IMK procedure available to scripts (OS.SecTools.imk).
+
 ## 1.4.1 — 2026-12-02
 - New application logo (sway-deformed portal with plastic hinges): exe icon, installer, start screen, title bar, favicon. Sources in brand/ (SVG + PNG 512/1024).
 

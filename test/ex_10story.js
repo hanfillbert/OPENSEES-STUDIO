@@ -39,7 +39,10 @@ function base(name) {
     { name: 'MODAL', type: 'Modal', nModes: 10 },
     { name: 'GRAV-NL', type: 'NonlinearStatic', loads: [{ pat: 'Dead', sf: 1 }, { pat: 'SIDL', sf: 1 }, { pat: 'Live', sf: 0.25 }], steps: 10 },
     { name: 'NLTHA-ElCentro-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 1, dt: 0.02, steps, damping: 0.05, tail: 5 },
-    { name: 'NLTHA-ChiChi-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM2.name, dir: 'X', scale: 3.5, dt: 0.02, steps: Math.round(120 / 0.02), damping: 0.05, tail: 5 }
+    { name: 'NLTHA-ChiChi-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM2.name, dir: 'X', scale: 3.5, dt: 0.02, steps: Math.round(120 / 0.02), damping: 0.05, tail: 5 },
+    // to failure: pushover to 5 % roof drift (first-mode pattern) and IDA (scaled records until drift > 10 % or non-convergence)
+    { name: 'PUSH-COLLAPSE-X', type: 'Pushover', prev: 'GRAV-NL', dir: 'X', pattern: 'Modal', target: 0.05, steps: 1000 },
+    { name: 'IDA-X', type: 'IDA', prev: 'GRAV-NL', dir: 'X', records: [GM.name, GM2.name], im: 'Sa', levels: '0.1 0.2 0.4 0.6 0.8 1.0 1.25 1.5 2.0', collapseDrift: 0.10, damping: 0.05, run: 'tidak' }
   ];
   M.combos = [];
   M.settings = Object.assign({}, M.settings, { meshSize: 10, intPts: 5, pdelta: true, loadSeg: 2, snaps: 300 });

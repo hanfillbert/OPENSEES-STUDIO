@@ -112,12 +112,12 @@
     const isTH = /TimeHistory|IDA/.test(r.caseType || ''), steps = r.snaps[n - 1].step || n;
     const hint = n < 60 ? `Only ${n} stored steps: motion between them is interpolated linearly.` + (isTH ? ' For time histories raise Analyze › Analysis Options › Stored steps (e.g. ' + Math.min(steps, 500) + ') and run again, otherwise the oscillation peaks between snapshots are lost.' : ' For more detail raise Stored steps (e.g. 100) and run again.') : `${n} stored steps.`;
     const frm = D.form(o, [['dur', 'Video duration', 'num', 's'], ['fps', 'Frame rate', 'select', [30, 60]], ['hold', 'Hold last frame', 'num', 's']]);
-    D.open('Export Animation (WebM)', h('div', {}, frm, h('div', { class: 'note' }, hint, ' Tip: set the view, deformation scale and contour first; keep the window visible while recording.')),
+    D.open('Export Animation (MP4 / WebM)', h('div', {}, frm, h('div', { class: 'note' }, hint, ' Tip: set the view, deformation scale and contour first; keep the window visible while recording.')),
       [h('button', { class: 'btn', onclick: () => D.close() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { D.close(); record(+o.dur || 8, +o.fps || 60, +o.hold || 0); } }, 'Record')], '480px');
     async function record(dur, fps, hold) {
       const st = Pp.st, frames = Math.max(2, Math.round(dur * fps)), raf = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
       const stream = cv.captureStream(0), track = stream.getVideoTracks()[0];
-      const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+      const mime = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6 }), chunks = [];
       rec.ondataavailable = e => e.data.size && chunks.push(e.data); rec.start();
       st.play = false; A().toast('Recording animation…', 2000);
@@ -126,7 +126,7 @@
       for (let f = 0; f < Math.round(hold * fps); f++) await frameAt(n - 1);
       await new Promise(res => { rec.onstop = res; rec.stop(); });
       st.tw = 0; Pp.cache = {}; Pp.refresh();
-      const blob = new Blob(chunks, { type: 'video/webm' }), url = URL.createObjectURL(blob), a = h('a', { href: url, download: (st.key || 'animation') + '.webm' });
+      const mp4 = /mp4/.test(mime), blob = new Blob(chunks, { type: mp4 ? 'video/mp4' : 'video/webm' }), url = URL.createObjectURL(blob), a = h('a', { href: url, download: (st.key || 'animation') + (mp4 ? '.mp4' : '.webm') });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
       A().toast('Animation saved (' + (blob.size / 1048576).toFixed(1) + ' MB)');
     }

@@ -114,61 +114,96 @@
     }
   }
 
-  // ---------- compose one frame (layout from the dashboard settings) ----------
+  // ---------- page formats (landscape for presentations; portrait / square for Instagram & TikTok) ----------
+  DS.FMT = { land: [1920, 1080, 'Landscape 16:9 (1920×1080) — YouTube / slides'], story: [1080, 1920, 'Story / Reels / TikTok 9:16 (1080×1920)'],
+    feed: [1080, 1350, 'Instagram feed 4:5 (1080×1350)'], square: [1080, 1080, 'Square 1:1 (1080×1080)'] };
+  // rectangles of every block for the chosen format
+  DS.layout = (o) => {
+    const [W, H] = DS.FMT[o.fmt] || DS.FMT.land, panels = (o.panels || []).filter(p => p && p !== 'none'), hasB = o.bottom && o.bottom !== 'none', L = { W, H, panels };
+    if (!DS.FMT[o.fmt] || o.fmt === 'land') {
+      const footH = hasB ? 260 : (o.showLogos ? 150 : 0), top = 70, mainH = H - top - footH - 10, w3 = o.show3D ? (panels.length ? Math.round(W * (+o.split || 0.6)) : W - 10) : 0;
+      L.title = { x: 26, y: 50, w: o.show3D && panels.length ? w3 - 40 : W - 60, size: 38 };
+      L.view = o.show3D ? { x: 10, y: top, w: w3 - 10, h: mainH } : null;
+      L.grid = panels.length ? { x: w3 + 6, y: 10, w: W - w3 - 16, h: mainH + 60 } : null;
+      const logoW = o.showLogos ? 410 : 0;
+      L.bottom = hasB ? { x: 10, y: H - footH, w: W - 20 - logoW, h: footH - 10 } : null;
+      L.logos = o.showLogos ? { x: W - logoW + 20, y: H - footH + 20, w: 360, h: 120, text: true } : null;
+      return L;
+    }
+    // portrait / square: title, 3D view, panel grid, bottom strip, logos — stacked; story keeps the top / bottom UI zones free
+    const safeT = o.fmt === 'story' ? 210 : 40, safeB = o.fmt === 'story' ? 230 : 30, pad = 28;
+    L.title = { x: pad, y: safeT + 44, w: W - 2 * pad, size: o.fmt === 'square' ? 40 : 46, wrap: true };
+    let y = safeT + (o.fmt === 'square' ? 70 : 120);
+    const logoH = o.showLogos ? (o.fmt === 'square' ? 70 : 96) : 0, bH = hasB ? (o.fmt === 'story' ? 300 : o.fmt === 'feed' ? 230 : 190) : 0;
+    const avail = H - y - safeB - logoH - bH - 12, nG = panels.length, cols = Math.max(1, Math.min(+o.cols || 2, nG || 1)), rows = Math.ceil(nG / cols);
+    const gH = nG ? Math.min(avail * (o.show3D ? (o.fmt === 'square' ? 0.42 : 0.46) : 1), rows * 380) : 0, vH = o.show3D ? avail - gH - (nG ? 8 : 0) : 0;
+    L.view = o.show3D ? { x: pad / 2, y, w: W - pad, h: vH } : null; y += vH + (nG && o.show3D ? 8 : 0);
+    L.grid = nG ? { x: pad / 2, y, w: W - pad, h: gH } : null; y += gH + (nG ? 8 : 0);
+    L.bottom = hasB ? { x: pad / 2, y, w: W - pad, h: bH } : null; y += bH + 4;
+    L.logos = o.showLogos ? { x: W - pad - logoH * 3, y, w: logoH * 3, h: logoH, text: false } : null;
+    return L;
+  };
+
+  // ---------- compose one frame ----------
   DS.compose = (cv, o) => {
     const g = cv.getContext('2d'), Pp = P(), r = Pp.cur(), st = Pp.st; if (!r) return;
+    const L = DS.layout(o), W0 = L.W, H0 = L.H; if (cv.width !== W0 || cv.height !== H0) { cv.width = W0; cv.height = H0; }
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = o.bg || '#ffffff'; g.fillRect(0, 0, W0, H0);
-    const hasBottom = o.bottom && o.bottom !== 'none', footH = hasBottom ? 260 : (o.showLogos ? 150 : 0), top = 70, mainH = H0 - top - footH - 10;
-    const np_ = (o.panels || []).filter(p => p && p !== 'none').length, tMax = o.show3D && np_ ? Math.round(W0 * (+o.split || 0.6)) - 40 : W0 - 60;
-    { let fs = 38; g.font = `bold ${fs}px Segoe UI, Arial, sans-serif`; while (fs > 16 && g.measureText(o.title).width > tMax) { fs -= 2; g.font = `bold ${fs}px Segoe UI, Arial, sans-serif`; } g.fillStyle = o.colTitle || '#16233a'; g.textAlign = 'left'; g.fillText(o.title, 26, 50); }
-    const panels = (o.panels || []).filter(p => p && p !== 'none'), w3 = o.show3D ? (panels.length ? Math.round(W0 * (+o.split || 0.6)) : W0 - 10) : 0;
-    if (o.show3D) {
-      const vc = (DS.view && DS.view.cv) || A().viewer.cv, bx = { x: 10, y: top, w: w3 - 10, h: mainH };
+    { // title (portrait: up to two lines)
+      const T = L.title; let fs = T.size; const set = () => { g.font = `bold ${fs}px Segoe UI, Arial, sans-serif`; }; set(); g.fillStyle = o.colTitle || '#16233a'; g.textAlign = 'left';
+      if (T.wrap && g.measureText(o.title).width > T.w) {
+        const words = String(o.title).split(' '); let l1 = ''; for (const w of words) { if (g.measureText((l1 + ' ' + w).trim()).width > T.w) break; l1 = (l1 + ' ' + w).trim(); }
+        let l2 = String(o.title).slice(l1.length).trim(); while (fs > 22 && g.measureText(l2).width > T.w) { fs -= 2; set(); }
+        g.fillText(l1, T.x, T.y); g.fillText(l2, T.x, T.y + fs * 1.2);
+      } else { while (fs > 16 && g.measureText(o.title).width > T.w) { fs -= 2; set(); } g.fillText(o.title, T.x, T.y); }
+    }
+    if (L.view) {
+      const vc = (DS.view && DS.view.cv) || A().viewer.cv, bx = L.view;
       if (vc && vc.width) { const s = Math.min(bx.w / vc.width, bx.h / vc.height), w = vc.width * s, hh = vc.height * s; g.drawImage(vc, bx.x + (bx.w - w) / 2, bx.y + (bx.h - hh) / 2, w, hh); }
-      if (o.caption) { g.fillStyle = o.colTitle || '#16233a'; g.font = 'bold 30px Segoe UI, Arial, sans-serif'; g.textAlign = 'left'; const ls = String(o.caption).split(/\\n|\n|\|/); ls.forEach((l, i) => g.fillText(l.trim(), 30, top + mainH - 20 - (ls.length - 1 - i) * 36)); }
+      if (o.caption) { const fs = o.fmt && o.fmt !== 'land' ? 34 : 30; g.fillStyle = o.colTitle || '#16233a'; g.font = `bold ${fs}px Segoe UI, Arial, sans-serif`; g.textAlign = 'left'; const ls = String(o.caption).split(/\\n|\n|\|/); ls.forEach((l, i) => g.fillText(l.trim(), bx.x + 20, bx.y + bx.h - 20 - (ls.length - 1 - i) * (fs + 6))); }
     }
     const sn = r.snaps && st.step >= 0 ? r.snaps[st.step] : null, s1 = sn && r.snaps[st.step + 1];
     const kf = sn ? sn.step + (st.tw && s1 ? (s1.step - sn.step) * st.tw : 0) : (r.mon ? r.mon.x.length - 1 : 0);
     const tt = r.mon && r.mon.x[Math.min(r.mon.x.length - 1, Math.round(kf))], stepTxt = sn ? `Step ${Math.round(kf)}${tt != null ? ' · ' + OS.fmt(tt) + (r.caseType === 'TimeHistory' ? ' s' : '') : ''}` : 'Final';
-    if (panels.length) {
-      const d = prep(r, o.dir), x0 = w3 + 6, W = W0 - x0 - 10, cols = Math.max(1, Math.min(+o.cols || 2, panels.length)), rows = Math.ceil(panels.length / cols);
-      const pw = (W - (cols - 1) * 6) / cols, ph = (mainH + 60 - (rows - 1) * 6) / rows;
+    if (L.grid) {
+      const panels = L.panels, d = prep(r, o.dir), G_ = L.grid, cols = Math.max(1, Math.min(+o.cols || 2, panels.length)), rows = Math.ceil(panels.length / cols);
+      const pw = (G_.w - (cols - 1) * 6) / cols, ph = (G_.h - (rows - 1) * 6) / rows;
       const lastProf = panels.map((p, i) => p.startsWith('prof:') ? i : -1).filter(i => i >= 0).pop();
-      panels.forEach((id, i) => panel(g, { x: x0 + (i % cols) * (pw + 6), y: 10 + Math.floor(i / cols) * (ph + 6), w: pw, h: ph }, r, d, kf, id, o, i === lastProf, stepTxt));
+      panels.forEach((id, i) => panel(g, { x: G_.x + (i % cols) * (pw + 6), y: G_.y + Math.floor(i / cols) * (ph + 6), w: pw, h: ph }, r, d, kf, id, o, i === lastProf, stepTxt));
     }
-    const logoW = o.showLogos ? 410 : 0;
-    if (hasBottom) xyPanel(g, { x: 10, y: H0 - footH, w: W0 - 20 - logoW, h: footH - 10 }, r, kf, o.bottom, o, true);
-    if (o.showLogos) {
-      const lx = W0 - logoW + 20, ly = H0 - footH + 20;
-      if (DS.logo && DS.logo.complete) g.drawImage(DS.logo, lx, ly, 360, 120);
+    if (L.bottom) xyPanel(g, L.bottom, r, kf, o.bottom, o, true);
+    if (L.logos) {
+      const lg = L.logos; if (DS.logo && DS.logo.complete) g.drawImage(DS.logo, lg.x, lg.y, lg.w, lg.h);
       g.fillStyle = '#5d6b7c'; g.font = '12px Segoe UI, Arial, sans-serif'; g.textAlign = 'left';
-      g.fillText('OpenSees Studio ' + (OS.APP_VERSION || ''), lx, ly + 150); g.fillText(`${r.caseType || ''} · ${st.key} · direction ${o.dir}`, lx, ly + 168);
-      if (o.credit) g.fillText(o.credit, lx, ly + 186);
+      if (lg.text) { g.fillText('OpenSees Studio ' + (OS.APP_VERSION || ''), lg.x, lg.y + 150); g.fillText(`${r.caseType || ''} · ${st.key} · direction ${o.dir}`, lg.x, lg.y + 168); if (o.credit) g.fillText(o.credit, lg.x, lg.y + 186); }
+      else { g.font = '15px Segoe UI, Arial, sans-serif'; g.fillText('OpenSees Studio ' + (OS.APP_VERSION || ''), 28, lg.y + lg.h / 2); if (o.credit) g.fillText(o.credit, 28, lg.y + lg.h / 2 + 20); }
     }
   };
 
   // ---------- window with playback and recording ----------
   DS.open = () => {
     const Pp = P(); if (!Pp || !Pp.R) return OS.say('Run an analysis first (or import results).');
+    if (A().mode !== 'post') A().setMode('post');
     const r = Pp.cur(); if (!r || !r.snaps || r.snaps.length < 2) return OS.say('Choose a nonlinear static, pushover or time-history case with stored steps (Analysis Options › Stored steps).');
     if (!DS.logo && OS.LOGOS) { DS.logo = new Image(); DS.logo.src = 'data:image/png;base64,' + OS.LOGOS; }
     // settings: defaults ← saved with the model (File › Save keeps your dashboard layout)
     const def = { title: (r.caseType === 'TimeHistory' ? 'Nonlinear Response History Analysis — ' : r.caseType === 'Pushover' ? 'Pushover Analysis — ' : 'Nonlinear Analysis — ') + (A().M.name || ''),
       caption: '', credit: '', dir: r.dir === 'Y' ? 'Y' : 'X', dur: 20, fps: 30, show3D: true, split: 0.6, cols: 2, showMin: true, showMax: true, showLogos: true,
       panels: ['prof:U', 'prof:D', 'prof:V', 'prof:O'], bottom: r.caseType === 'TimeHistory' ? 'xy:x:ag' : r.curve ? 'xy:roofUx:VX' : 'xy:x:VX', bottomTitle: r.caseType === 'TimeHistory' ? 'Ground Acceleration' : '',
-      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff' };
+      colMin: '#2b8a3e', colMax: '#c92a2a', colCur: '#3b5bdb', colCurve: '#c2255c', colPoint: '#e00000', colTitle: '#16233a', bg: '#ffffff', fmt: 'land' };
     const o = Object.assign({}, def, A().M.dashboard || {});
     if (!(A().M.dashboard || {}).title) o.title = def.title;
     const q = Pp.st.q && Pp.st.mode === 'contour' ? Pp.st.q : null; if (!o.caption && q && /CrR/.test(q)) o.caption = 'Tensile cracking | of RC members'; else if (!o.caption && q && /YR/.test(q)) o.caption = 'Rebar yielding';
+    o.fmtSel = (DS.FMT[o.fmt] || DS.FMT.land)[2];
     const save = () => { A().M.dashboard = OS.clone(o); };
     // a dedicated 3D view at the dashboard size (sharp, same camera direction and display settings as the main view)
     const host = h('div', { style: { position: 'fixed', left: '-12000px', top: '0', width: '1150px', height: '740px' } }, h('canvas')); document.body.append(host);
-    const sizeHost = () => { const np = (o.panels || []).filter(p => p && p !== 'none').length, w3 = o.show3D ? (np ? Math.round(W0 * (+o.split || 0.6)) : W0 - 10) : 400, footH = o.bottom && o.bottom !== 'none' ? 260 : (o.showLogos ? 150 : 0); host.style.width = Math.max(200, w3 - 10) + 'px'; host.style.height = Math.max(200, H0 - 80 - footH) + 'px'; };
+    const sizeHost = () => { const L_ = DS.layout(o), bx = L_.view || { w: 600, h: 400 }; const k = o.fmt && o.fmt !== 'land' ? 0.72 : 1; /* portrait: render smaller, so legend text comes out larger */ host.style.width = Math.max(200, Math.round(bx.w * k)) + 'px'; host.style.height = Math.max(200, Math.round(bx.h * k)) + 'px'; };
     sizeHost();
     const mv = A().viewer, v = DS.view = new OS.Viewer(host.firstChild, A()); v.dash = true; v.cam.yaw = mv.cam.yaw; v.cam.pitch = mv.cam.pitch; v.opts = Object.assign({}, mv.opts);
     if (mv.overlay) v.overlay = Object.assign(Object.create(mv.overlay), { pick: () => null }); v.resize(); v.fit(); v.dirty = false;
     const cleanup = () => { v.dead = true; host.remove(); DS.view = null; };
-    const cv = h('canvas', { width: W0, height: H0, style: { width: '100%', height: 'auto', display: 'block', background: '#fff', border: '1px solid #b9c2cf' } });
+    const cv = h('canvas', { width: 1920, height: 1080, style: { maxWidth: '100%', maxHeight: '62vh', display: 'block', margin: '0 auto', background: '#fff', border: '1px solid #b9c2cf' } });
     const n = r.snaps.length, st = Pp.st; let playing = false, raf = 0;
     const sl = h('input', { type: 'range', min: 0, max: (n - 1) * 100, value: st.step < 0 ? (n - 1) * 100 : st.step * 100, style: { flex: 1 }, oninput: () => { stop(); setP(+sl.value / 100); } });
     const setP = async (p) => { st.step = Math.min(n - 1, Math.floor(p)); st.tw = Math.min(1, p - st.step); Pp.cache = {}; Pp.refresh(); try { v.draw(); } catch (e) { /* first frame */ } await nf(); DS.compose(cv, o); };
@@ -180,13 +215,13 @@
     const playB = h('button', { class: 'btn pri', onclick: play }, '▶ Play');
     const record = async () => {
       stop(); if (!cv.captureStream || !G.MediaRecorder) return OS.say('Video recording is not supported here.');
-      const stream = cv.captureStream(0), track = stream.getVideoTracks()[0], mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+      const stream = cv.captureStream(0), track = stream.getVideoTracks()[0], mime = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12e6 }), chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data); rec.start();
       recB.disabled = true; const frames = Math.max(2, Math.round(o.dur * o.fps));
       for (let f = 0; f <= frames; f++) { sl.value = f / frames * (n - 1) * 100; await setP(f / frames * (n - 1)); track.requestFrame && track.requestFrame(); recB.textContent = `Recording ${Math.round(f / frames * 100)} %`; await new Promise(res => setTimeout(res, 1000 / o.fps)); }
       for (let f = 0; f < o.fps; f++) { track.requestFrame && track.requestFrame(); await new Promise(res => setTimeout(res, 1000 / o.fps)); }
       await new Promise(res => { rec.onstop = res; rec.stop(); }); recB.disabled = false; recB.textContent = '● Record video';
-      const blob = new Blob(chunks, { type: 'video/webm' }); A().download((A().M.name || 'dashboard').replace(/\W+/g, '_') + '_' + st.key + '_dashboard.webm', blob, 'video/webm');
+      const mp4 = /mp4/.test(mime), blob = new Blob(chunks, { type: mp4 ? 'video/mp4' : 'video/webm' }); A().download((A().M.name || 'dashboard').replace(/\W+/g, '_') + '_' + st.key + '_' + (o.fmt || 'land') + (mp4 ? '.mp4' : '.webm'), blob, mp4 ? 'video/mp4' : 'video/webm'); if (!mp4) A().toast('Saved as WebM (this system has no MP4 recorder). Instagram/TikTok need MP4: convert with HandBrake or upload via CapCut.', 6000);
     };
     const recB = h('button', { class: 'btn', onclick: record }, '● Record video');
     const png = h('button', { class: 'btn', onclick: () => cv.toBlob(b => A().download((A().M.name || 'dashboard').replace(/\W+/g, '_') + '_dashboard.png', b, 'image/png')) }, 'PNG');
@@ -208,9 +243,9 @@
     const colors = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } }, ...[['colMin', 'Minimum'], ['colMax', 'Maximum'], ['colCur', 'Current step'], ['colCurve', 'History curve'], ['colPoint', 'Moving point'], ['colTitle', 'Title'], ['bg', 'Background']].map(([k, l]) =>
       h('label', { class: 'small', style: { display: 'inline-flex', gap: '4px', alignItems: 'center' } }, h('input', { type: 'color', value: o[k], oninput: e => { o[k] = e.target.value; save(); DS.compose(cv, o); } }), l)));
     const frm = OS.Dlg.form(o, [['h_t', 'Text', 'hdr'], ['title', 'Title', 'text'], ['caption', 'Caption under the 3D view (| = new line)', 'text'], ['credit', 'Extra credit line', 'text'],
-      ['h_l', 'Layout', 'hdr'], ['show3D', 'Show the 3D view', 'check'], ['split', 'Width of the 3D view (fraction)', 'num'], ['cols', 'Panel columns', 'select', [1, 2, 3]], ['dir', 'Direction of the story profiles', 'select', ['X', 'Y']],
+      ['h_l', 'Layout', 'hdr'], ['fmtSel', 'Video / page format', 'select', Object.entries(DS.FMT).map(([k, v]) => v[2])], ['show3D', 'Show the 3D view', 'check'], ['split', 'Width of the 3D view (fraction)', 'num'], ['cols', 'Panel columns', 'select', [1, 2, 3]], ['dir', 'Direction of the story profiles', 'select', ['X', 'Y']],
       ['showMin', 'Show minimum envelope', 'check'], ['showMax', 'Show maximum envelope', 'check'], ['showLogos', 'Show logos and credits', 'check'],
-      ['h_p', 'Playback / video', 'hdr'], ['dur', 'Duration', 'num', 's'], ['fps', 'Video frame rate', 'select', [30, 60]]], () => { o.dur = +o.dur || 20; o.fps = +o.fps || 30; o.cols = +o.cols || 2; o.split = Math.max(0.3, Math.min(0.8, +o.split || 0.6)); redraw(); });
+      ['h_p', 'Playback / video', 'hdr'], ['dur', 'Duration', 'num', 's'], ['fps', 'Video frame rate', 'select', [30, 60]]], () => { const fk = Object.entries(DS.FMT).find(([k, v]) => v[2] === o.fmtSel); if (fk && fk[0] !== o.fmt) { o.fmt = fk[0]; if (o.fmt !== 'land' && (o.panels || []).length > 4) o.panels = o.panels.slice(0, 4); } o.dur = +o.dur || 20; o.fps = +o.fps || 30; o.cols = +o.cols || 2; o.split = Math.max(0.3, Math.min(0.8, +o.split || 0.6)); redraw(); });
     const bottomSel = selOf(o.bottom, v_ => { o.bottom = v_; redraw(); }), bottomTitle = h('input', { value: o.bottomTitle || '', placeholder: '(series name)', oninput: e => { o.bottomTitle = e.target.value; save(); DS.compose(cv, o); } });
     const settings = h('div', { class: 'cols2', style: { gridTemplateColumns: '1fr 1fr', marginTop: '6px' } },
       h('div', {}, frm, h('h4', {}, 'Colours'), colors, h('div', { class: 'btns', style: { marginTop: '8px' } },

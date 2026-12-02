@@ -1,7 +1,7 @@
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.4.1';
+  OS.APP_VERSION = '1.5';
   const S = OS.Splash = {};
   const feat = (t, d) => h('div', { class: 'spf' }, h('b', {}, t), h('div', {}, d));
   const ico = {
@@ -13,14 +13,15 @@
     text: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>'
   };
   const news = [
-    ['views', 'Response dashboard', '3D damage view, story profiles (min / max / current) and the ground motion in one recordable screen.'],
-    ['text', 'Customize everything', 'Choose the dashboard panels, layout, bottom strip, texts and colours; saved with the model.'],
-    ['curve', 'Convergence charts', 'Iterations and residual norm per step: Newton, other algorithm / substeps, or not converged.'],
-    ['win', 'Square wall mesh', 'MVLEM walls split vertically per story (auto: element height ≈ fiber width).'],
-    ['hinge', 'Forces at every step', 'N, V, T, M contours, stresses and force diagrams follow the step bar.'],
-    ['play', 'Moving point on charts', 'Charts stay whole; a red point follows the step / time.']
+    ['views', 'Instagram & TikTok formats', 'Dashboard videos in 9:16 (Story / Reels / TikTok), 4:5 feed, 1:1 or 16:9 — saved as MP4.'],
+    ['curve', 'Real earthquakes', 'El Centro 1940 and Chi-Chi 1999 records included, ready to use.'],
+    ['hinge', 'Test to failure', '10-storey examples with pushover to collapse and IDA (lumped hinges or fiber).'],
+    ['win', 'Calmer panels', 'Explorer | Charts tabs, no automatic switching, a clear "no results yet" screen.'],
+    ['text', 'Customizable dashboard', 'Panels, layout, colours and texts saved with the model.'],
+    ['play', 'Convergence everywhere', 'Iterations and residuals per step — live, in charts and in the dashboard.']
   ];
   const older = [
+    ['1.4', 'Response dashboard, convergence charts, square wall mesh, forces at every step, application logo.'],
     ['1.3', 'Start screen, run bar with live chart, multi-view post-processing, charts on the left, pop-up editors, unified load assignment, frame force and stress contours, time-history charts, compact toolbar.'],
     ['1.2.3', 'Plastic hinge yield fix (steel yield in the end section).'],
     ['1.2.2', 'Smooth animation export; duration and frame-rate options.'],
