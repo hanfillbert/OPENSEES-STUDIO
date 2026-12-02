@@ -252,9 +252,9 @@ def set_algorithm():
     ops.algorithm(*algo_args(SOLV.get('algorithm', 'Newton')))
 
 
-def set_test(max_iter=None):
+def set_test(max_iter=None, relax=1):
     n = int(max_iter if max_iter is not None else SOLV.get('maxIter', 50))
-    ops.test(SOLV.get('test', 'NormDispIncr'), float(SOLV.get('tol', 1e-6)), n, 0)
+    ops.test(SOLV.get('test', 'NormDispIncr'), float(SOLV.get('tol', 1e-6)) * relax, n, 0)
 
 
 def solver_common(max_iter=None):
@@ -326,6 +326,51 @@ def try_step(dt=None, substep_fn=None):
         ok = substep_fn()
     CONV.append(list(conv_info()) + [9 if ok == 0 else -1])
     return ok
+
+
+def step_algos(do):
+    """one (sub)step: the chosen algorithm first, then the fallbacks"""
+    ok = do()
+    if ok == 0:
+        return 0
+    for a in ALGOS[1:]:
+        ops.algorithm(*a)
+        ok = do()
+        if ok == 0:
+            set_algorithm()
+            return 0
+    set_algorithm()
+    return ok
+
+
+def adaptive_substeps(remaining, advance, divs):
+    """Finish a failed step with smaller sub-steps: divs = successive subdivisions of what is left (e.g. 5, 25, 125);
+    if all fail, the same again with the convergence tolerance relaxed 10x and 100x (restored afterwards).
+    remaining(): rest of the step (time or control displacement, signed); advance(h): analyse one sub-step of size h."""
+    total = remaining()
+    if abs(total) < 1e-14:
+        return 0
+    for relax in (1, 10, 100):
+        if relax > 1:
+            set_test(2 * int(SOLV.get('maxIter', 50)), relax)
+        for div in divs:
+            h0 = remaining() / div
+            if abs(h0) < 1e-14:
+                break
+            ok = 0
+            while abs(remaining()) > abs(h0) * 1e-6:
+                rem = remaining()
+                h = rem if abs(rem) < abs(h0) * 1.0001 else h0
+                ok = step_algos(lambda: advance(h))
+                if ok != 0:
+                    break
+            if ok == 0:
+                if relax > 1:
+                    set_test()
+                    log('  ! step completed with tolerance x%d' % relax)
+                return 0
+    set_test()
+    return -1
 
 
 _ts = [0]
@@ -1133,9 +1178,13 @@ def case_pushover(c):
             cur_du = incs[k]
             ops.integrator('DisplacementControl', cn, d + 1, cur_du)
 
+        u_goal = ops.nodeDisp(cn, d + 1) + cur_du
+
         def sub():
-            ops.integrator('DisplacementControl', cn, d + 1, cur_du / 5)
-            r = ops.analyze(5)
+            def adv(hh):
+                ops.integrator('DisplacementControl', cn, d + 1, hh)
+                return ops.analyze(1)
+            r = adaptive_substeps(lambda: u_goal - ops.nodeDisp(cn, d + 1), adv, (5, 25, 125))
             ops.integrator('DisplacementControl', cn, d + 1, cur_du)
             return r
         if try_step(substep_fn=sub) != 0:
@@ -1222,9 +1271,11 @@ def case_th(c):
     collapse = False
     rec = None if light else Rec(n, 'time (s)')
     for k in range(n):
+        t_goal = ops.getTime() + dt
+
         def sub():
             ns = max(1, int(SOLV.get('substeps', 4)))
-            return ops.analyze(ns, dt / ns)
+            return adaptive_substeps(lambda: t_goal - ops.getTime(), lambda hh: ops.analyze(1, hh), (ns, ns * 5, ns * 25))
         if try_step(dt=dt, substep_fn=sub) != 0:
             ok_all, msg = False, 'stopped at t=%.3f s (no convergence)' % ops.getTime()
             break

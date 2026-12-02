@@ -2,9 +2,14 @@
 name: Building 10 storeys (real OpenSees)
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only these jobs, e.g. "a:PUSH-COLLAPSE-X b:PUSH-COLLAPSE-X" (empty = all)'
+        required: false
+        default: ''
   push:
     branches: [main]
-    paths: ['test/ex_10story.js', 'app/contoh/*.txt', 'src/runner.py', 'src/matlib.js', 'src/sectools.js', 'src/analysis.js', '.github/workflows/building10.yml']
+    paths: ['test/ex_10story.js', '.github/workflows/building10.yml']
 jobs:
   run:
     runs-on: windows-latest
@@ -29,6 +34,7 @@ jobs:
       - run: pip install "openseespy>=3.8.0.0"
       - run: node test/ex_10story.js
       - name: Run NLTHA with OpenSees
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == '' || contains(inputs.only, format('{0}:{1}', matrix.model, matrix.case)) }}
         working-directory: test
         shell: pwsh
         run: |

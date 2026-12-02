@@ -428,6 +428,7 @@
 
   // backbone (envelope) of models without a JS cyclic port; drawn dashed in the dialog so the user sees the shape before running OpenSees
   Mat.backbone = (m) => {
+    if (m.type === 'Concrete') return Mat.concreteEnvelope(m);
     const g = (k, d) => +(m[k] ?? (Mat.schema[m.model] || []).find(x => x[0] === k)?.[2] ?? d);
     if (m.model === 'IMKPeakOriented') { // backbone: elastic Ke → yield My → cap Mc at θy+θp → residual after θpc → zero at θu
       const side = (sg, sfx) => { const Ke = g('Ke'), My = g('Fy_' + sfx), Mc = My * g('FmaxFy_' + sfx), ty = My / Ke, tc = ty + g('dp_' + sfx), Mr = My * g('FresFy_' + sfx), tr = tc + g('dpc_' + sfx) * (1 - Mr / Mc), tu = Math.max(g('du_' + sfx), tr);
@@ -449,6 +450,81 @@
     if (m.model === 'MultiLinear') { const d = Mat.uniax(m); const v = d.args, f = m.type === 'Uniaxial' ? 1 : 1000, pts = [[0, 0]];
       for (let i = 0; i + 1 < v.length; i += 2) pts.push([v[i], v[i + 1] / f]); const neg = pts.slice(1).map(([x, y]) => [-x, -y]).reverse(); const all = neg.concat(pts); return { x: all.map(q => q[0]), y: all.map(q => q[1]) }; }
     return null;
+  };
+
+  // ---------- concrete compression envelopes (MPa, compression negative) for the material preview ----------
+  // From the OpenSees arguments the app generates; formulas of the cited models (monotonic envelope only).
+  Mat.concreteEnvelope = (m) => {
+    if (m.type !== 'Concrete') return null;
+    const d = Mat.uniax(m, 1), a = (d.pre ? d.pre.args : d.args), sc = d.pre ? 1 : 1 / MPA, n_ = 120, out = [];
+    const fc = +m.fc, Ec = +m.E || 4700 * Math.sqrt(fc), ft = (m.ftRatio ?? 0.1) * fc;
+    let f;                                  // f(e) for e ≥ 0 = compressive strain magnitude → stress magnitude (MPa)
+    let emax = 0.01;
+    const kp = (ec, fcu, eu) => e => e <= ec ? fc * (2 * e / ec - (e / ec) ** 2) : e <= eu ? fc - (fc - fcu) * (e - ec) / (eu - ec) : fcu; // Kent–Park / Hognestad
+    switch (d.pre ? d.pre.type : d.type) {
+      case 'Concrete01': case 'Concrete02': case 'Concrete01WithSITC': { const ec = -a[1], fcu = -a[2] * sc, eu = -a[3]; f = kp(ec, fcu, eu); emax = Math.max(0.01, 2 * eu); break; }
+      case 'Concrete02IS': { const ec = -a[2], fcu = -a[3] * sc, eu = -a[4]; f = kp(ec, fcu, eu); emax = Math.max(0.01, 2 * eu); break; }
+      case 'Concrete04': { const ec = -a[1], eu = -a[2], n = Ec / (Ec - fc / ec); f = e => e > eu ? 0 : fc * (e / ec) * n / (n - 1 + (e / ec) ** n); emax = 2 * eu; break; } // Popovics (Mander)
+      case 'Concrete06': { const ec = -a[1], n = a[2], k = a[3]; f = e => { const x = e / ec; return fc * n * x / (n - 1 + x ** (x > 1 ? n * k : n)); }; break; } // Thorenfeldt
+      case 'Concrete07': case 'ConcreteCM': { // Tsai (Chang & Mander 1994), straight line after xcr−
+        const ec = -a[1], r = d.type === 'Concrete07' ? a[7] : a[3], xcr = d.type === 'Concrete07' ? a[6] : a[4], nn = Ec * ec / fc;
+        const y = x => nn * x / (1 + (nn - r / (r - 1)) * x + x ** r / (r - 1)), yc = y(xcr), dy = (y(xcr + 1e-4) - yc) / 1e-4;
+        f = e => { const x = e / ec; return fc * (x <= xcr ? y(x) : Math.max(0, yc + dy * (x - xcr))); }; break; }
+      case 'ConcreteD': { // GB 50010-2010 Annex C
+        const ec = -a[1], ac = a[5], rho = fc / (Ec * ec), n = Ec * ec / (Ec * ec - fc);
+        f = e => { const x = e / ec, dc = x <= 1 ? 1 - rho * n / (n - 1 + x ** n) : 1 - rho / (ac * (x - 1) ** 2 + x); return (1 - dc) * Ec * e; }; break; }
+      case 'FRPConfinedConcrete02': { // Teng et al. (2009) / Lam & Teng: parabola + straight line to (εcu, fcu)
+        const i = a.indexOf('-Ultimate'), ec0 = Math.abs(a[2]);
+        if (i > 0) { const fcu = -a[i + 1], ecu = -a[i + 2], E2 = (fcu - fc) / ecu, et = 2 * fc / (Ec - E2);
+          f = e => e <= et ? Ec * e - (Ec - E2) ** 2 / (4 * fc) * e * e : e <= ecu ? fc + E2 * e : 0; emax = 1.3 * ecu; }
+        else if (a.indexOf('-JacketC') < 0) f = e => e <= ec0 ? fc * (2 * e / ec0 - (e / ec0) ** 2) : fc;
+        else return null; // JacketC: ultimate point computed inside OpenSees
+        break; }
+      default: return null;
+    }
+    for (let i = n_; i >= 1; i--) { const e = emax * i / n_; out.push([-e, -f(e)]); }
+    out.push([0, 0]); const ecr = ft / Ec; out.push([ecr, ft], [6 * ecr, 0], [10 * ecr, 0]);
+    return { x: out.map(q => q[0]), y: out.map(q => q[1]) };
+  };
+
+  // ---------- parameter calculator: fills every argument of the chosen model from a few inputs ----------
+  // o: { fc, EcRule, ftRule, ec0Rule, ecuRule, wc } (concrete) or { grade, fy, fu, Es } (rebar / steel). Returns { set: {...}, notes: [...] }.
+  Mat.EcRules = ['SNI 2847 / ACI 318: 4700√f′c', 'ACI 318 with unit weight: 0.043·wc^1.5·√f′c', 'fib MC2010: 21500·((f′c+8)/10)^(1/3)'];
+  Mat.ftRules = ['Direct tension 0.33√f′c', 'Modulus of rupture 0.62√f′c (SNI 2847)', 'fib MC2010: 0.30·f′c^(2/3)'];
+  Mat.ec0Rules = ['0.002', 'Chang & Mander: f′c^¼ / 1153', 'fib MC2010 εc1'];
+  Mat.rebarGrades = { 'BJTS 280': [280, 350], 'BJTS 420A': [420, 525], 'BJTS 420B': [420, 525], 'BJTS 520': [520, 650], 'ASTM A615 Gr60': [414, 621], 'ASTM A706 Gr60': [414, 552], 'BJ 41 (structural steel)': [250, 410], 'Custom': null };
+  Mat.calc = (m, o) => {
+    const notes = [], set = {};
+    if (m.type === 'Concrete') {
+      const fc = +o.fc || +m.fc || 30, er = o.EcRule || Mat.EcRules[0], tr = o.ftRule || Mat.ftRules[0], zr = o.ec0Rule || Mat.ec0Rules[1];
+      const Ec = er === Mat.EcRules[1] ? 0.043 * Math.pow(+o.wc || 2400, 1.5) * Math.sqrt(fc) : er === Mat.EcRules[2] ? 21500 * Math.cbrt((fc + 8) / 10) : 4700 * Math.sqrt(fc);
+      const ft = tr === Mat.ftRules[1] ? 0.62 * Math.sqrt(fc) : tr === Mat.ftRules[2] ? 0.30 * Math.pow(fc, 2 / 3) : 0.33 * Math.sqrt(fc);
+      const ec0 = zr === Mat.ec0Rules[0] ? 0.002 : zr === Mat.ec0Rules[2] ? Math.min(0.0028, 0.0007 * Math.pow(fc + 8, 0.31)) : Math.pow(fc, 0.25) / 1153;
+      const ecu = +o.ecu || 0.0035, r = Math.max(1.1, fc / 5.2 - 1.9);
+      Object.assign(set, { fc, E: Math.round(Ec), ftRatio: +(ft / fc).toFixed(4), ec0: +ec0.toFixed(5), ecu, nu: 0.2, gamma: 24 });
+      notes.push(`Ec = ${Math.round(Ec)} MPa (${er})`, `ft = ${ft.toFixed(2)} MPa (${tr})`, `εc0 = ${ec0.toFixed(5)} (${zr})`, `εcu = ${ecu} (unconfined crushing / cover spalling)`);
+      switch (m.model) {
+        case 'Concrete01': case 'Concrete02': case 'Concrete02IS': case 'Concrete01WithSITC':
+          Object.assign(set, { fcuRatio: 0.2, lambda: 0.1, EtsRatio: 0.05 }); notes.push('fcu = 0.2 f′c at εcu; λ = 0.1; Ets = 0.05 E0 (Concrete02IS) — usual values (Yassin 1994)'); break;
+        case 'Concrete04': Object.assign(set, { et: +(2 * ft / Ec).toFixed(6), beta: 0.1 }); notes.push('εt = 2 ft/Ec, β = 0.1 (residual tension)'); break;
+        case 'Concrete06': { const n = 0.8 + fc / 17, k = fc > 20 ? 0.67 + fc / 62 : 1; Object.assign(set, { n6: +n.toFixed(3), k6: +k.toFixed(3), alpha1: 0.32, ecr: +(ft / Ec).toFixed(6), b6: 4, alpha2: 0.08 });
+          notes.push(`n = 0.8 + f′c/17 = ${n.toFixed(2)}, k = 0.67 + f′c/62 = ${k.toFixed(2)} (Collins & Mitchell); α1 = 0.32, b = 4, α2 = 0.08 (OpenSees example)`); break; }
+        case 'Concrete07': Object.assign(set, { et: +(2 * ft / Ec).toFixed(6), xp: 2, xn: 2.3, r7: +r.toFixed(3) }); notes.push(`r = f′c/5.2 − 1.9 = ${r.toFixed(2)} (Chang & Mander); xn = 2.3, xp = 2`); break;
+        case 'ConcreteCM': Object.assign(set, { rc: +r.toFixed(3), xcrn: 1.035, et: +(2 * ft / Ec).toFixed(6), rt: 1.2, xcrp: 10000, gapClose: 0 }); notes.push(`rc = ${r.toFixed(2)}, xcr− = 1.035, rt = 1.2, xcr+ = 10000 (tension stiffening) — Kolozvari et al. 2015`); break;
+        case 'ConcreteD': Object.assign(set, { epst: +(1.2 * ft / Ec).toFixed(6), alphac: +(0.157 * Math.pow(fc, 0.785) - 0.905).toFixed(3), alphat: +(0.312 * Math.pow(ft, 2)).toFixed(3), cesp: 0.25, etap: 1.15 });
+          notes.push('αc = 0.157 f′c^0.785 − 0.905, αt = 0.312 ft² (GB 50010-2010 Annex C); εt = 1.2 ft/Ec'); break;
+        case 'ASDConcrete1D': Object.assign(set, { lch: 0 }); notes.push('Envelope generated by OpenSees from E, f′c, ft'); break;
+        case 'FRPConfinedConcrete02': Object.assign(set, { ec0: 0.002, EtsRatio: 0.05 }); notes.push('Teng et al. (2009): εc0 = 0.002, Ets = 0.05 Ec; jacket data in the FRP fields'); break;
+      }
+      if (!['Concrete06', 'Concrete07', 'ConcreteCM'].includes(m.model)) delete set.n6;
+    } else if (m.type === 'Rebar' || m.type === 'Steel') {
+      const g = Mat.rebarGrades[o.grade], fy = g ? g[0] : (+o.fy || +m.fy || 420), fu = g ? g[1] : (+o.fu || 1.25 * fy), Es = +o.Es || 200000;
+      const esh = 0.01, eult = fy <= 300 ? 0.12 : 0.09, Esh = (fu - fy) / (eult - esh) * 0.5; // secant hardening ×0.5 (Mander-type curve is curved)
+      const b = +((fu - fy) / ((eult - fy / Es) * Es)).toFixed(4);
+      Object.assign(set, { fy, fu, E: Es, b, R0: 20, cR1: 0.925, cR2: 0.15, Esh: Math.round(Esh), eps_sh: esh, eps_ult: eult, fyn: fy, bn: b, gamma: 78.5, nu: 0.3 });
+      notes.push(`${o.grade || 'Custom'}: fy = ${fy}, fu = ${fu} MPa; Es = ${Es} MPa`, `b = (fu − fy)/((εu − εy)·Es) = ${b} (strain hardening ratio, Steel01/02/MPF)`, 'R0 = 20, cR1 = 0.925, cR2 = 0.15 (Menegotto–Pinto, Filippou et al. 1983)', `ReinforcingSteel: εsh = ${esh}, εult = ${eult}, Esh = ${Math.round(Esh)} MPa`);
+    }
+    return { set, notes };
   };
 
   // initial stiffness of a (force-deformation) material, used to split hinge rotation into elastic + plastic parts

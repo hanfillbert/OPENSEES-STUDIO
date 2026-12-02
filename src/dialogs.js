@@ -187,6 +187,22 @@
         const sd = {}; (OS.Mat.schema[o.model] || []).forEach(([k, , d]) => { if (k !== 'E' && k !== 'inner') sd[k] = d; }); if (o.model === 'MinMax' && !o.inner) { const c = M().materials.find(x => x.name !== o.name && x.model !== 'MinMax'); if (c) sd.inner = c.name; }
         let ch = false; Object.entries(Object.assign(sd, dflt[o.model] || {})).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (o.E === undefined) { o.E = isC(o) ? 25743 : isU(o) ? 1e4 : 200000; ch = true; } if (ch) setTimeout(redraw, 0);
         const p = o.proto = o.proto || OS.Mat.defaultProto(o);
+        // ---- parameter calculator: a few inputs → every argument of the chosen model (with the formulas used)
+        let calcBox = null;
+        if (isC(o) || isS(o)) {
+          const ci = o._calc = o._calc || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }
+            : { grade: 'BJTS 420B', fy: o.fy || 420, fu: o.fu || 525, Es: 200000 });
+          const out = h('div', { class: 'small', style: { marginTop: '4px' } });
+          const showNotes = (r) => { out.innerHTML = ''; r.notes.forEach(t => out.append(h('div', {}, '• ' + t))); };
+          const gen = () => { A().snapshot(); const r = OS.Mat.calc(o, ci); Object.assign(o, r.set); redraw(); setTimeout(() => A().toast('Parameters generated for ' + o.model), 50); };
+          const fields = isC(o) ? [['fc', "f'c (cylinder)", 'num', 'MPa'], ['EcRule', 'Ec', 'select', OS.Mat.EcRules], ['wc', 'Unit weight wc', 'num', 'kg/m³', x => x.EcRule === OS.Mat.EcRules[1]],
+            ['ftRule', 'Tensile strength ft', 'select', OS.Mat.ftRules], ['ec0Rule', "Strain at f'c (εc0)", 'select', OS.Mat.ec0Rules], ['ecu', 'Crushing strain εcu', 'num', '0.003 SNI · 0.0035 EC2']]
+            : [['grade', 'Grade', 'select', Object.keys(OS.Mat.rebarGrades)], ['fy', 'fy', 'num', 'MPa', x => x.grade === 'Custom'], ['fu', 'fu', 'num', 'MPa', x => x.grade === 'Custom'], ['Es', 'Es', 'num', 'MPa']];
+          calcBox = h('details', { open: true, style: { margin: '4px 0 8px', border: '1px solid var(--line, #ddd)', borderRadius: '6px', padding: '4px 8px' } },
+            h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Parameter calculator — generate all ' + o.model + ' arguments'),
+            D.form(ci, fields, () => showNotes(OS.Mat.calc(o, ci))), h('div', { class: 'btns' }, btn('Generate parameters', gen, 'pri')), out);
+          showNotes(OS.Mat.calc(o, ci));
+        }
         const box = h('div'); const cv = h('canvas', { class: 'prev', style: { height: '280px' } }); const rd = h('div', { class: 'small muted', style: { minHeight: '16px' } });
         const R = A().R, osc = R && R.tests && R.tests.materials && R.tests.materials[o.name];
         const run = () => {
@@ -204,7 +220,7 @@
         const fa = a => a.map(v => typeof v === 'number' ? +v.toPrecision(6) : typeof v === 'string' ? `'${v}'` : v).join(', ');
         const cmd = d.pre ? `ops.uniaxialMaterial('${d.pre.type}', tag0, ${fa(d.pre.args)})  # N, mm, MPa\nops.uniaxialMaterial('${d.type}', tag, tag0, ${fa(d.args)})  # MPa -> kN/m²`
           : `ops.uniaxialMaterial('${d.type}', tag, ${fa(d.args)})`;
-        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
+        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), calcBox, h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
           h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
           isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');
         setTimeout(run, 30);
