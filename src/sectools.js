@@ -49,6 +49,25 @@
     return { thp, thpc, McMy, lam, EIr, sn };
   };
 
+  // same procedure as Section Tools › 3 (fiber M–φ → bilinear → Haselton & Deierlein 2008 → IMK spring), usable from scripts.
+  // t: { nu: P/(Ag f'c), sTie (mm), legsX, L (member length, m), n (stiffness factor, 10), thu (rad), axis 'z'|'y' }
+  ST.imk = (Mdl, o, t) => {
+    const p = OS.secProps(o), mat = OS.matByName(Mdl, o.mat) || {}, fc = mat.fc || 30, rbm = OS.matByName(Mdl, o.rebarMat) || {};
+    const P = -(+t.nu) * p.A * fc * 1000, phiMax = 0.12 / ((o.h || o.d || o.D || 500) / 1000);
+    const mc = OS.Mat.momentCurvature(Mdl, o, P, t.axis || 'z', phiMax, 'mono', 1); if (!mc || mc.error) return { error: (mc && mc.error) || 'M–φ failed' };
+    const bl = ST.bilinearMC(mc.x, mc.y), EIg = ((t.axis || 'z') === 'z' ? p.I3 : p.I2) * (mat.E || 25000) * 1000;
+    const bars = OS.rebarBars(o), Asl = bars.reduce((a, b) => a + b[2], 0), dmm = (o.h || o.D || 500), bw = (o.b || o.D || 300);
+    const rhoSh = (+t.legsX || 2) * Math.PI * (o.tie || 10) ** 2 / 4 / (bw * +t.sTie);
+    const hz = ST.haselton({ nu: +t.nu, rhoSh, rho: Asl / (p.A * 1e6), fc, fy: rbm.fy || 420, s: +t.sTie, db: o.dia || 19, d: dmm - (o.cover || 40), LsH: +t.L / 2 / (dmm / 1000) });
+    const n = +t.n || 10, EI = hz.EIr * EIg, K0 = (n + 1) * 6 * EI / +t.L;
+    const asMem = (hz.McMy - 1) * bl.My / (hz.thp * 6 * EI / +t.L), asSpr = asMem / (1 + n * (1 - asMem)), L_ = hz.lam * (bl.My / (6 * EI / +t.L));
+    const thu = +t.thu || 0.2;
+    return { bl, hz, mat: { type: 'Uniaxial', model: 'ModIMKPeakOriented', E: +K0.toFixed(1), K0: +K0.toFixed(1), as_Plus: +asSpr.toFixed(5), as_Neg: +asSpr.toFixed(5), My_Plus: +bl.My.toFixed(2), My_Neg: -(+bl.My.toFixed(2)),
+      Lamda_S: +L_.toFixed(4), Lamda_C: +L_.toFixed(4), Lamda_A: +L_.toFixed(4), Lamda_K: +L_.toFixed(4), c_S: 1, c_C: 1, c_A: 1, c_K: 1, theta_p_Plus: +hz.thp.toFixed(5), theta_p_Neg: +hz.thp.toFixed(5),
+      theta_pc_Plus: +hz.thpc.toFixed(5), theta_pc_Neg: +hz.thpc.toFixed(5), Res_Pos: 0.2, Res_Neg: 0.2, theta_u_Plus: thu, theta_u_Neg: thu, D_Plus: 1, D_Neg: 1 },
+      mod: +(hz.EIr * (n + 1) / n).toFixed(4) };
+  };
+
   OS.Dlg.sectionTools = (o) => {
     const Mdl = M(), D = OS.Dlg, rc = ['RectRC', 'CircRC', 'PolyRC'].includes(o.shape);
     const p = OS.secProps(o), mat = OS.matByName(Mdl, o.mat) || {}, fc = mat.fc || 30;

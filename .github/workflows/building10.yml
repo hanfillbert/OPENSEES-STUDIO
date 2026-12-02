@@ -1,0 +1,33 @@
+# 10-storey shear-wall building, NLTHA El Centro 1940 N-S, run with the REAL OpenSeesPy (A: lumped hinges, B: fiber)
+name: Building 10 storeys (real OpenSees)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['test/ex_10story.js', 'app/contoh/ElCentro1940_NS.txt', '.github/workflows/building10.yml']
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: pip install "openseespy>=3.8.0.0"
+      - run: node test/ex_10story.js
+      - name: Run NLTHA with OpenSees
+        working-directory: test
+        shell: pwsh
+        run: |
+          $k = "${{ matrix.model }}"
+          python -u "b10${k}_val.py" "--out=b10${k}_res.json" | Select-String -NotMatch '^@@[PS]'
+          if (-not (Test-Path "b10${k}_res.json")) { throw "no results" }
+          python ..\tools\print_curves.py "b10${k}_res.json" | ForEach-Object { "[b10$k] $_" }
