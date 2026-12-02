@@ -1623,3 +1623,11 @@ def main():
 
 if __name__ == '__main__':
     main()
+    # results are on disk: leave at once with exit code 0. Destroying the OpenSees domain at interpreter shutdown can
+    # crash on Windows (non-zero exit code), which made the GUI treat a finished case as failed and drop its results.
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(0)

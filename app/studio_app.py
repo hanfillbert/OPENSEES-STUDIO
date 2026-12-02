@@ -166,7 +166,11 @@ class Job:
                     del self.log[:1000]
         self.rc = self.p.wait()
         if self.state == 'running':
-            self.state = 'done' if self.rc == 0 and os.path.exists(self.out) else 'failed'
+            # finished = the results file exists (the exit code alone is not reliable: OpenSees can crash while the
+            # process shuts down after the results were written)
+            self.state = 'done' if os.path.exists(self.out) and os.path.getsize(self.out) > 0 else 'failed'
+            if self.state == 'done' and self.rc not in (0, None):
+                self.log.append('  (process exit code %s after the results were saved - results kept)' % self.rc)
         self.write_status()
 
     def write_status(self):
