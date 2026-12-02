@@ -38,7 +38,7 @@ def geomTransf(tp,t,*v): assert len(v)==3 and tp in('Linear','PDelta','Corotatio
 def element(tp,t,*a):
     assert t not in S['ele']
     if tp=='elasticBeamColumn': assert len(a)==9 and a[8] in S['transf'] and all(x>0 for x in a[2:8]),a
-    elif tp in ('forceBeamColumn','dispBeamColumn'): assert len(a)==4 and a[2] in S['transf'] and a[3] in S['integ']
+    elif tp in ('forceBeamColumn','dispBeamColumn'): a=a[:4] if len(a)>4 and a[4]=='-iter' else a; assert len(a)==4 and a[2] in S['transf'] and a[3] in S['integ']
     elif tp.startswith('Shell') or tp=='ASDShellQ4': assert len(a)==(4 if tp in ('ShellDKGT','ShellNLDKGT') else 5) and a[-1] in S['secs'],(tp,a)
     elif tp in ('Truss','corotTruss'): assert len(a)==4 and a[2]>0 and a[3] in S['mats'],a
     elif tp=='MVLEM_3D':

@@ -177,7 +177,10 @@ def build(zmax=None):
                         it = len(integ) + 1
                         ops.beamIntegration('Lobatto', it, e['sec'], e['np'])
                         integ[key] = it
-                ops.element(tp, tag, nd[0], nd[1], tag, integ[key])
+                if tp == 'forceBeamColumn':   # element-level iterations (OpenSees default 10, 1e-12): more help when sections soften
+                    ops.element(tp, tag, nd[0], nd[1], tag, integ[key], '-iter', int(SOLV.get('eleIter', 30)), float(SOLV.get('eleTol', 1e-12)))
+                else:
+                    ops.element(tp, tag, nd[0], nd[1], tag, integ[key])
         elif tp in ('ShellMITC4', 'ShellDKGQ', 'ShellNLDKGQ', 'ShellDKGT', 'ShellNLDKGT', 'ASDShellQ4'):
             et = tp
             if e['sec'] in LAYERED_FALLBACK and tp in ('ShellDKGQ', 'ShellNLDKGQ', 'ASDShellQ4'):
@@ -214,7 +217,7 @@ def build(zmax=None):
 # ---------- solver settings (Analyze > Solver Settings); defaults = previous behaviour ----------
 SOLV = dict({'constraints': 'Transformation', 'numberer': 'RCM', 'system': 'Auto', 'test': 'NormDispIncr', 'tol': 1e-6,
              'maxIter': 50, 'algorithm': 'Newton', 'fallback': True, 'thIntegrator': 'Newmark', 'gamma': 0.5, 'beta': 0.25,
-             'alphaHHT': 0.9, 'rhoInf': 0.8, 'substeps': 4, 'penalty': 1e12}, **(m.get('settings', {}).get('solver') or {}))
+             'alphaHHT': 0.9, 'rhoInf': 0.8, 'substeps': 4, 'penalty': 1e12, 'eleIter': 30, 'eleTol': 1e-12}, **(m.get('settings', {}).get('solver') or {}))
 
 
 def set_system():

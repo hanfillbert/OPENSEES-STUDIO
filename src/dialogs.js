@@ -683,7 +683,7 @@
   D.solverSettings = () => {
     const s = M().settings; A().snapshot();
     s.solver = Object.assign({ constraints: 'Transformation', numberer: 'RCM', system: 'Auto', test: 'NormDispIncr', tol: 1e-6, maxIter: 50, algorithm: 'Newton', fallback: true,
-      thIntegrator: 'Newmark', gamma: 0.5, beta: 0.25, alphaHHT: 0.9, rhoInf: 0.8, substeps: 4, penalty: 1e12 }, s.solver || {});
+      thIntegrator: 'Newmark', gamma: 0.5, beta: 0.25, alphaHHT: 0.9, rhoInf: 0.8, substeps: 4, penalty: 1e12, eleIter: 30, eleTol: 1e-12 }, s.solver || {});
     const v = s.solver, th = o => o.solver.thIntegrator;
     const ret = h('div', {}, D.form(s, [
       ['hdr', 'Equation solving', 'hdr'],
@@ -700,7 +700,8 @@
       ['solver.gamma', 'Newmark γ', 'num', '0.5 = no numerical damping', o => th(o) === 'Newmark'], ['solver.beta', 'Newmark β', 'num', '0.25 average acc. · 1/6 linear acc.', o => th(o) === 'Newmark'],
       ['solver.alphaHHT', 'HHT α', 'num', '0.67–1.0 (1 = Newmark avg. acc.)', o => th(o) === 'HHT'],
       ['solver.rhoInf', 'ρ∞ spectral radius', 'num', '0–1; αM=(2−ρ)/(1+ρ), αF=1/(1+ρ)', o => th(o) === 'GeneralizedAlpha'],
-      ['solver.substeps', 'Substeps when a step fails', 'num', 'Δt / n']
+      ['solver.substeps', 'Substeps when a step fails', 'num', 'Δt / n'],
+      ['hdr', 'Elements', 'hdr'], ['solver.eleIter', 'forceBeamColumn: element iterations', 'num', 'OpenSees default 10'], ['solver.eleTol', 'forceBeamColumn: element tolerance', 'num', 'default 1e-12']
     ], () => {}), h('div', { class: 'note' },
       'Defaults reproduce the earlier behaviour. Notes: SPD/SYM systems need a symmetric stiffness — use them only for linear or symmetric problems; ',
       'EnergyIncr / NormUnbalance tolerances have different scales (e.g. 1e-8 / 1e-3 kN); HHT and Generalized-α add numerical damping of high modes, ',
