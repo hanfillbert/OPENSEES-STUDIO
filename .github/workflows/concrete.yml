@@ -1,11 +1,11 @@
 # Checks every concrete material of the library in the REAL OpenSeesPy:
 # 1) material level (testUniaxialMaterial: monotonic compression, tension, cycle)
 # 2) element level (1-storey frame, fiber columns/beams made of that concrete, gravity + pushover)
-name: Concrete materials (real OpenSees)
+name: Concrete materials + solver options (real OpenSees)
 on:
   push:
     branches: [main]
-    paths: ['src/matlib.js', 'src/analysis.js', 'src/runner.py', 'test/concrete_*.js', 'tools/test_concrete.py', '.github/workflows/concrete.yml']
+    paths: ['src/matlib.js', 'src/analysis.js', 'src/runner.py', 'test/concrete_*.js', 'tools/test_concrete.py', 'tools/test_solver.py', '.github/workflows/concrete.yml']
   workflow_dispatch:
 jobs:
   concrete:
@@ -20,7 +20,11 @@ jobs:
           node-version: '20'
       - run: pip install "openseespy>=3.8.0.0"
       - run: python -c "import openseespy.opensees as o; print('OpenSees', o.version())"
+      - name: Solver options
+        if: always()
+        run: python -u tools/test_solver.py
       - name: Material level
+        if: always()
         run: |
           node test/concrete_lib.js
           python -u tools/test_concrete.py test/concrete_cases.json

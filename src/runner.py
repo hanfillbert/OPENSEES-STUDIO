@@ -211,25 +211,83 @@ def build(zmax=None):
         ops.mass(t, ms * MDIR[0], ms * MDIR[1], ms * MDIR[2], 0.0, 0.0, 0.0)
 
 
+# ---------- solver settings (Analyze > Solver Settings); defaults = previous behaviour ----------
+SOLV = dict({'constraints': 'Transformation', 'numberer': 'RCM', 'system': 'Auto', 'test': 'NormDispIncr', 'tol': 1e-6,
+             'maxIter': 50, 'algorithm': 'Newton', 'fallback': True, 'thIntegrator': 'Newmark', 'gamma': 0.5, 'beta': 0.25,
+             'alphaHHT': 0.9, 'rhoInf': 0.8, 'substeps': 4, 'penalty': 1e12}, **(m.get('settings', {}).get('solver') or {}))
+
+
 def set_system():
-    for s in ('UmfPack', 'SparseGeneral', 'BandGeneral'):
+    sysn = SOLV.get('system', 'Auto')
+    order = ('UmfPack', 'SparseGeneral', 'BandGeneral') if sysn in ('Auto', '', None) else (sysn, 'UmfPack', 'BandGeneral')
+    for s in order:
         try:
             ops.system(s)
+            if sysn not in ('Auto', '', None) and s != sysn:
+                log('  ! system %s not available, using %s' % (sysn, s))
             return
         except Exception:
             pass
 
 
-ALGOS = [('Newton',), ('ModifiedNewton', '-initial'), ('KrylovNewton',), ('NewtonLineSearch', 0.8), ('BFGS',)]
+def set_constraints():
+    c = SOLV.get('constraints', 'Transformation')
+    if c == 'Penalty':
+        ops.constraints('Penalty', float(SOLV.get('penalty', 1e12)), float(SOLV.get('penalty', 1e12)))
+    elif c == 'Lagrange':
+        ops.constraints('Lagrange')
+    elif c == 'Plain':
+        ops.constraints('Plain')
+    else:
+        ops.constraints('Transformation')
+
+
+def algo_args(name):
+    return {'Newton': ('Newton',), 'NewtonInitial': ('Newton', '-initial'), 'ModifiedNewton': ('ModifiedNewton',),
+            'ModifiedNewtonInitial': ('ModifiedNewton', '-initial'), 'KrylovNewton': ('KrylovNewton',),
+            'NewtonLineSearch': ('NewtonLineSearch', 0.8), 'BFGS': ('BFGS',), 'Broyden': ('Broyden',)}.get(name, ('Newton',))
+
+
+def set_algorithm():
+    ops.algorithm(*algo_args(SOLV.get('algorithm', 'Newton')))
+
+
+def set_test(max_iter=None):
+    n = int(max_iter if max_iter is not None else SOLV.get('maxIter', 50))
+    ops.test(SOLV.get('test', 'NormDispIncr'), float(SOLV.get('tol', 1e-6)), n, 0)
+
+
+def solver_common(max_iter=None):
+    """constraints, numberer, system, test, algorithm as chosen in Solver Settings."""
+    set_constraints()
+    ops.numberer(SOLV.get('numberer', 'RCM'))
+    set_system()
+    set_test(max_iter)
+    set_algorithm()
+
+
+def set_th_integrator():
+    it = SOLV.get('thIntegrator', 'Newmark')
+    if it == 'HHT':
+        ops.integrator('HHT', float(SOLV.get('alphaHHT', 0.9)))
+    elif it == 'GeneralizedAlpha':
+        r = float(SOLV.get('rhoInf', 0.8))           # Chung & Hulbert (1993): alphaM = (2-r)/(1+r), alphaF = 1/(1+r)
+        ops.integrator('GeneralizedAlpha', (2.0 - r) / (1.0 + r), 1.0 / (1.0 + r))
+    elif it == 'TRBDF2':
+        ops.integrator('TRBDF2')
+    else:
+        ops.integrator('Newmark', float(SOLV.get('gamma', 0.5)), float(SOLV.get('beta', 0.25)))
+
+
+ALGOS = [algo_args(SOLV.get('algorithm', 'Newton'))] + [a for a in [('Newton',), ('ModifiedNewton', '-initial'), ('KrylovNewton',), ('NewtonLineSearch', 0.8), ('BFGS',)]
+                                                       if a != algo_args(SOLV.get('algorithm', 'Newton'))]
+if not SOLV.get('fallback', True):
+    ALGOS = ALGOS[:1]
 
 
 def static_setup(dlam):
     ops.wipeAnalysis()
-    ops.constraints('Transformation')
-    ops.numberer('RCM')
-    set_system()
-    ops.test('NormDispIncr', 1e-6, 50, 0)
-    ops.algorithm('Newton')
+    solver_common()
     ops.integrator('LoadControl', dlam)
     ops.analysis('Static')
 
@@ -261,9 +319,9 @@ def try_step(dt=None, substep_fn=None):
         ok = ops.analyze(1) if dt is None else ops.analyze(1, dt)
         if ok == 0:
             CONV.append(list(conv_info()) + [k])
-            ops.algorithm('Newton')
+            set_algorithm()
             return 0
-    ops.algorithm('Newton')
+    set_algorithm()
     if substep_fn:
         ok = substep_fn()
     CONV.append(list(conv_info()) + [9 if ok == 0 else -1])
@@ -1062,11 +1120,7 @@ def case_pushover(c):
         n = len(incs)
         log('  cyclic pushover: amplitudes', amps, 'x', ncyc, 'cycles,', n, 'steps')
     ops.wipeAnalysis()
-    ops.constraints('Transformation')
-    ops.numberer('RCM')
-    set_system()
-    ops.test('NormDispIncr', 1e-6, 100, 0)
-    ops.algorithm('Newton')
+    solver_common(max(100, int(SOLV.get('maxIter', 50))))
     ops.integrator('DisplacementControl', cn, d + 1, du)
     ops.analysis('Static')
     curve = {'disp': [0.0], 'shear': [0.0]}
@@ -1142,13 +1196,11 @@ def case_th(c):
     if len(comps) > 1:
         log('  multi-directional excitation:', ', '.join('%s×%.3g' % ('XYZ'[dd], fa / G) for dd, ff, fa in comps))
     ops.wipeAnalysis()
-    ops.constraints('Transformation')
-    ops.numberer('RCM')
-    set_system()
-    ops.test('NormDispIncr', 1e-6, 50, 0)
-    ops.algorithm('Newton')
-    ops.integrator('Newmark', 0.5, 0.25)
+    solver_common()
+    set_th_integrator()
     ops.analysis('Transient')
+    log('  solver: %s / %s / %s tol %g / %s%s / %s' % (SOLV['constraints'], SOLV['system'], SOLV['test'], float(SOLV['tol']), SOLV['algorithm'],
+        ' + fallbacks' if SOLV.get('fallback', True) else '', SOLV['thIntegrator']))
     dt = float(c.get('dt', f['dt']))
     n = int(c.get('steps', len(f['values'])))
     tail = float(c.get('tail', 0) or 0)          # free vibration after the record (for residual drift)
@@ -1171,7 +1223,8 @@ def case_th(c):
     rec = None if light else Rec(n, 'time (s)')
     for k in range(n):
         def sub():
-            return ops.analyze(4, dt / 4)
+            ns = max(1, int(SOLV.get('substeps', 4)))
+            return ops.analyze(ns, dt / ns)
         if try_step(dt=dt, substep_fn=sub) != 0:
             ok_all, msg = False, 'stopped at t=%.3f s (no convergence)' % ops.getTime()
             break

@@ -604,6 +604,34 @@
     const s = M().settings; A().snapshot();
     D.open('Analysis Options', D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'snapshots kept for post-processing (pushover/NLTHA/nonlinear static)'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), null, '560px');
   };
+  // Solver settings → M.settings.solver, read by the runner (constraints / numberer / system / test / algorithm / TH integrator)
+  D.solverSettings = () => {
+    const s = M().settings; A().snapshot();
+    s.solver = Object.assign({ constraints: 'Transformation', numberer: 'RCM', system: 'Auto', test: 'NormDispIncr', tol: 1e-6, maxIter: 50, algorithm: 'Newton', fallback: true,
+      thIntegrator: 'Newmark', gamma: 0.5, beta: 0.25, alphaHHT: 0.9, rhoInf: 0.8, substeps: 4, penalty: 1e12 }, s.solver || {});
+    const v = s.solver, th = o => o.solver.thIntegrator;
+    const ret = h('div', {}, D.form(s, [
+      ['hdr', 'Equation solving', 'hdr'],
+      ['solver.constraints', 'constraints (handler)', 'select', ['Transformation', 'Penalty', 'Lagrange', 'Plain']], ['solver.penalty', 'Penalty factor α', 'num', '', o => o.solver.constraints === 'Penalty'],
+      ['solver.numberer', 'numberer', 'select', ['RCM', 'AMD', 'Plain']],
+      ['solver.system', 'system (linear solver)', 'select', ['Auto', 'UmfPack', 'SparseGeneral', 'BandGeneral', 'BandSPD', 'ProfileSPD', 'SparseSYM', 'FullGeneral']],
+      ['hdr', 'Nonlinear iteration', 'hdr'],
+      ['solver.test', 'test (convergence criterion)', 'select', ['NormDispIncr', 'EnergyIncr', 'NormUnbalance', 'RelativeNormDispIncr', 'RelativeEnergyIncr', 'RelativeNormUnbalance']],
+      ['solver.tol', 'Tolerance', 'num'], ['solver.maxIter', 'Max iterations per step', 'num', '(pushover uses at least 100)'],
+      ['solver.algorithm', 'algorithm', 'select', ['Newton', 'NewtonInitial', 'ModifiedNewton', 'ModifiedNewtonInitial', 'KrylovNewton', 'NewtonLineSearch', 'BFGS', 'Broyden']],
+      ['solver.fallback', 'If a step fails, try the other algorithms (Newton, ModifiedNewton -initial, KrylovNewton, NewtonLineSearch, BFGS), then substeps', 'check'],
+      ['hdr', 'Time history (transient)', 'hdr'],
+      ['solver.thIntegrator', 'integrator', 'select', ['Newmark', 'HHT', 'GeneralizedAlpha', 'TRBDF2']],
+      ['solver.gamma', 'Newmark γ', 'num', '0.5 = no numerical damping', o => th(o) === 'Newmark'], ['solver.beta', 'Newmark β', 'num', '0.25 average acc. · 1/6 linear acc.', o => th(o) === 'Newmark'],
+      ['solver.alphaHHT', 'HHT α', 'num', '0.67–1.0 (1 = Newmark avg. acc.)', o => th(o) === 'HHT'],
+      ['solver.rhoInf', 'ρ∞ spectral radius', 'num', '0–1; αM=(2−ρ)/(1+ρ), αF=1/(1+ρ)', o => th(o) === 'GeneralizedAlpha'],
+      ['solver.substeps', 'Substeps when a step fails', 'num', 'Δt / n']
+    ], () => {}), h('div', { class: 'note' },
+      'Defaults reproduce the earlier behaviour. Notes: SPD/SYM systems need a symmetric stiffness — use them only for linear or symmetric problems; ',
+      'EnergyIncr / NormUnbalance tolerances have different scales (e.g. 1e-8 / 1e-3 kN); HHT and Generalized-α add numerical damping of high modes, ',
+      'useful for stiff wall/hinge models. The chosen settings are printed in the run log.'), h('div', { class: 'btns' }, btn('Reset to defaults', () => { delete s.solver; D.close && D.close(); D.solverSettings(); })));
+    void v; D.open('Solver Settings (OpenSees analysis objects)', ret, null, '640px');
+  };
   D.runCases = () => {
     const m = M(); A().snapshot();
     D.open('Load Cases to Run', h('div', {}, ...m.cases.map(c => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !(c.run === false || c.run === 'tidak'), onchange: e => { c.run = e.target.checked ? 'ya' : 'tidak'; } }), ` ${c.name} — ${c.type}`)))), null, '480px');
