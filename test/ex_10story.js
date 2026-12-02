@@ -8,6 +8,9 @@ require('../src/sectools.js');
 OS.RUNNER_PY = fs.readFileSync(__dirname + '/../src/runner.py', 'utf8');
 
 const rec = fs.readFileSync(__dirname + '/../app/contoh/ElCentro1940_NS.txt', 'utf8').split('\n').filter(l => l && l[0] !== '#').map(l => l.trim().split(/\s+/).map(Number));
+const rec2 = fs.readFileSync(__dirname + '/../app/contoh/ChiChi1999_CHY004-W.txt', 'utf8').split('\n').filter(l => l && l[0] !== '#').map(l => l.trim().split(/\s+/).map(Number)).filter(r => r[0] <= 120.0001);
+const GM2 = { name: 'ChiChi1999-CHY004-W', type: 'TH', dt: 0.01, units: 'g', values: rec2.map(r => r[1]),
+  note: 'Chi-Chi 1999, CHY004 W (PEER NGA-West2 RSN1181), resampled to 0.01 s, first 120 s; PGA 0.096 g (unscaled)' };
 const GM = { name: 'ElCentro1940-NS', type: 'TH', dt: 0.02, units: 'g', values: rec.map(r => r[1]),
   note: 'Imperial Valley 18 May 1940, El Centro Terminal Substation, N-S (USGS, public domain); PGA 0.349 g, 53.74 s' };
 
@@ -29,13 +32,14 @@ function base(name) {
   // walls: 300 mm, MVLEM_3D, 8 macro-fibers, boundary elements 0.15 Lw with 2.5 %, web 0.35 %; vertical divisions auto (square mesh)
   Object.assign(M.shellSections.find(s => s.kind === 'Wall'), { model: 'MVLEM', t: 300, mat: 'fc35', nf: 8, rhoV: 0.0035, rhoB: 0.025, bFrac: 0.15, confK: 1.2, rebarMat: 'BJTS420', nv: 0 });
   Object.assign(M.shellSections.find(s => s.name === 'SlabMembrane'), { t: 130, mat: 'fc35' });
-  M.functions = M.functions.filter(f => f.type !== 'TH').concat([GM]);
+  M.functions = M.functions.filter(f => f.type !== 'TH').concat([GM, GM2]);
   const steps = GM.values.length - 1;
   M.cases = [
     { name: 'DEAD', type: 'LinearStatic', loads: [{ pat: 'Dead', sf: 1 }, { pat: 'SIDL', sf: 1 }] },
     { name: 'MODAL', type: 'Modal', nModes: 10 },
     { name: 'GRAV-NL', type: 'NonlinearStatic', loads: [{ pat: 'Dead', sf: 1 }, { pat: 'SIDL', sf: 1 }, { pat: 'Live', sf: 0.25 }], steps: 10 },
-    { name: 'NLTHA-ElCentro-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 1, dt: 0.02, steps, damping: 0.05, tail: 5 }
+    { name: 'NLTHA-ElCentro-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 1, dt: 0.02, steps, damping: 0.05, tail: 5 },
+    { name: 'NLTHA-ChiChi-X', type: 'TimeHistory', prev: 'GRAV-NL', func: GM2.name, dir: 'X', scale: 3.5, dt: 0.02, steps: Math.round(120 / 0.02), damping: 0.05, tail: 5 }
   ];
   M.combos = [];
   M.settings = Object.assign({}, M.settings, { meshSize: 10, intPts: 5, pdelta: true, loadSeg: 2, snaps: 300 });

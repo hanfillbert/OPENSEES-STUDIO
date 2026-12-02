@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['test/ex_10story.js', 'app/contoh/ElCentro1940_NS.txt', '.github/workflows/building10.yml']
+    paths: ['test/ex_10story.js', 'app/contoh/*.txt', '.github/workflows/building10.yml']
 jobs:
   run:
     runs-on: windows-latest
@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         model: [a, b]
+        case: ['NLTHA-ChiChi-X']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +29,6 @@ jobs:
         shell: pwsh
         run: |
           $k = "${{ matrix.model }}"
-          python -u "b10${k}_val.py" "--out=b10${k}_res.json" | Select-String -NotMatch '^@@[PS]'
+          python -u "b10${k}_val.py" "--out=b10${k}_res.json" "--cases=MODAL,${{ matrix.case }}" | Select-String -NotMatch '^@@[PS]'
           if (-not (Test-Path "b10${k}_res.json")) { throw "no results" }
           python ..\tools\print_curves.py "b10${k}_res.json" | ForEach-Object { "[b10$k] $_" }
