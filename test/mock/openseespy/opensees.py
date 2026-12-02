@@ -9,7 +9,7 @@ def node(t,x,y,z): assert t not in S['nodes']; S['nodes'][t]=(x,y,z)
 def fix(t,*r): assert t in S['nodes'] and len(r)==6; S['fixed'].add(t)
 def uniaxialMaterial(tp,t,*a):
     need={'Elastic':1,'Concrete02':7,'Concrete01':4,'Steel02':6,'Steel01':3,'ElasticPP':(1,3),'ElasticPPGap':3,'ENT':1,'Hysteretic':(16,17,18),
-          'Concrete04':(5,7,8),'ReinforcingSteel':6,'SteelMPF':(8,12),'ModIMKPeakOriented':23,'Pinching4':(28,39),'BoucWen':9,'ViscousDamper':(3,9),'MultiLinear':None,'MinMax':5,'Fatigue':5,'ImpactMaterial':4}
+          'Concrete04':(5,7,8),'ReinforcingSteel':6,'SteelMPF':(8,12),'ModIMKPeakOriented':23,'IMKPeakOriented':23,'Pinching4':(28,39),'BoucWen':9,'ViscousDamper':(3,9),'MultiLinear':None,'MinMax':5,'Fatigue':5,'ImpactMaterial':4}
     n=need[tp]
     if tp=='MultiLinear': assert len(a)>=2 and len(a)%2==0,a
     elif tp=='MinMax': assert a[0] in S['mats'] and a[1]=='-min' and a[3]=='-max',a

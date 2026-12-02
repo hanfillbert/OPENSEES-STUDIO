@@ -15,7 +15,7 @@
     Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Elastic'],
     Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Elastic'],
     Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Elastic'],
-    Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],
+    Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],
   };
   // argument schemas for models whose arguments are passed straight through (order = OpenSees order).
   // s: true marks stress-like values that are entered in MPa for section materials (converted to kN/m²).
@@ -24,6 +24,11 @@
     Concrete04: [['fc', "f'c (positif)", 30, 1], ['ec0', 'εc at peak', 0.002], ['ecu', 'εcu', 0.004], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt ultimate tension', 0.0002], ['beta', 'beta (residual tension)', 0.1]],
     ReinforcingSteel: [['fy', 'fy', 420, 1], ['fu', 'fu', 525, 1], ['E', 'Es', 200000, 1], ['Esh', 'Esh', 4000, 1], ['eps_sh', 'εsh (onset of hardening)', 0.01], ['eps_ult', 'εult', 0.1]],
     SteelMPF: [['fy', 'fy+', 420, 1], ['fyn', 'fy− (positif)', 420, 1], ['E', 'E0', 200000, 1], ['b', 'b+', 0.01], ['bn', 'b−', 0.01], ['R0', 'R0', 20], ['cR1', 'cR1', 0.925], ['cR2', 'cR2', 0.15]],
+    // OpenSees ≥ 3.6: uniaxialMaterial IMKPeakOriented $tag $Ke $dp+ $dpc+ $du+ $Fy+ $FmaxFy+ $FresFy+ $dp− $dpc− $du− $Fy− $FmaxFy− $FresFy− $ΛS $ΛC $ΛA $ΛK $cS $cC $cA $cK $D+ $D− (all positive)
+    IMKPeakOriented: [['Ke', 'Ke elastic stiffness', 50000], ['dp_pos', 'θp+ pre-capping plastic rotation', 0.03], ['dpc_pos', 'θpc+ post-capping rotation', 0.1], ['du_pos', 'θu+ ultimate rotation', 0.2],
+      ['Fy_pos', 'My+ (positive)', 300], ['FmaxFy_pos', 'Mc/My +', 1.1], ['FresFy_pos', 'Mres/My +', 0.2], ['dp_neg', 'θp−', 0.03], ['dpc_neg', 'θpc−', 0.1], ['du_neg', 'θu−', 0.2],
+      ['Fy_neg', 'My− (enter positive)', 300], ['FmaxFy_neg', 'Mc/My −', 1.1], ['FresFy_neg', 'Mres/My −', 0.2], ['Lamda_S', 'ΛS', 1], ['Lamda_C', 'ΛC', 1], ['Lamda_A', 'ΛA', 1], ['Lamda_K', 'ΛK', 1],
+      ['c_S', 'cS', 1], ['c_C', 'cC', 1], ['c_A', 'cA', 1], ['c_K', 'cK', 1], ['D_pos', 'D+', 1], ['D_neg', 'D−', 1]],
     ModIMKPeakOriented: [['K0', 'K0 elastic stiffness', 50000], ['as_Plus', 'as+ (hardening)', 0.03], ['as_Neg', 'as−', 0.03], ['My_Plus', 'My+', 300], ['My_Neg', 'My− (negatif)', -300],
       ['Lamda_S', 'Λs', 1000], ['Lamda_C', 'Λc', 1000], ['Lamda_A', 'Λa', 1000], ['Lamda_K', 'Λk', 1000], ['c_S', 'cS', 1], ['c_C', 'cC', 1], ['c_A', 'cA', 1], ['c_K', 'cK', 1],
       ['theta_p_Plus', 'θp+', 0.03], ['theta_p_Neg', 'θp−', 0.03], ['theta_pc_Plus', 'θpc+', 0.1], ['theta_pc_Neg', 'θpc−', 0.1], ['Res_Pos', 'residual+', 0.2], ['Res_Neg', 'residual−', 0.2],
@@ -52,7 +57,8 @@
     Concrete04: 'Popovics concrete with exponential tension. Suits a Mander-confined core.',
     ReinforcingSteel: 'Chang & Mander rebar: yield plateau, strain hardening to fu, Bauschinger effect. Buckling/fatigue options not used.',
     SteelMPF: 'Menegotto-Pinto (Filippou) with separate tension and compression parameters.',
-    ModIMKPeakOriented: 'Modified Ibarra-Medina-Krawinkler plastic hinge (Lignos-Krawinkler): capping, post-capping, residual and cyclic deterioration. For beam/column moment hinges (M–θ).',
+    IMKPeakOriented: 'Ibarra-Medina-Krawinkler plastic hinge, peak-oriented (current OpenSees version): capping, post-capping, residual and cyclic deterioration (reference energy = Λ·My). All values positive. For beam/column moment hinges (M–θ).',
+    ModIMKPeakOriented: 'OLD version of the IMK hinge — OpenSees 3.8 says it has been replaced; prefer IMKPeakOriented (kept so old models still run).',
     Pinching4: 'Four-point pinching model with stiffness and strength degradation. Suits joints, masonry and shear.',
     BoucWen: 'Smooth Bouc-Wen hysteresis (isolators, hysteretic dampers).',
     MultiLinear: 'Multilinear backbone (symmetric) with elastic unloading.',
@@ -74,6 +80,7 @@
       case 'Concrete04': { const fc = m.fc * f; return { type: 'Concrete04', args: [-fc, -(m.ec0 || 0.002), -(m.ecu || 0.004), m.E * f, (m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.0002), +(m.beta ?? 0.1)] }; }
       case 'ReinforcingSteel': return { type: 'ReinforcingSteel', args: [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)] };
       case 'SteelMPF': return { type: 'SteelMPF', args: [m.fy * f, (m.fyn || m.fy) * f, m.E * f, m.b ?? 0.01, m.bn ?? m.b ?? 0.01, m.R0 ?? 20, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };
+      case 'IMKPeakOriented': return { type: 'IMKPeakOriented', args: Mat.schema.IMKPeakOriented.map(([k, , d]) => Math.abs(+(m[k] ?? d))) };
       case 'ModIMKPeakOriented': return { type: 'ModIMKPeakOriented', args: Mat.schema.ModIMKPeakOriented.map(([k, , d]) => +(m[k] ?? d)) };
       case 'Pinching4': { const sc = Mat.schema.Pinching4; return { type: 'Pinching4', args: sc.filter(([k]) => k !== 'dmgType').map(([k, , d]) => +(m[k] ?? d)).concat([m.dmgType === 'cycle' ? 'cycle' : 'energy']) }; }
       case 'BoucWen': return { type: 'BoucWen', args: Mat.schema.BoucWen.map(([k, , d]) => +(m[k] ?? d)) };
@@ -304,6 +311,12 @@
   // backbone (envelope) of models without a JS cyclic port; drawn dashed in the dialog so the user sees the shape before running OpenSees
   Mat.backbone = (m) => {
     const g = (k, d) => +(m[k] ?? (Mat.schema[m.model] || []).find(x => x[0] === k)?.[2] ?? d);
+    if (m.model === 'IMKPeakOriented') { // backbone: elastic Ke → yield My → cap Mc at θy+θp → residual after θpc → zero at θu
+      const side = (sg, sfx) => { const Ke = g('Ke'), My = g('Fy_' + sfx), Mc = My * g('FmaxFy_' + sfx), ty = My / Ke, tc = ty + g('dp_' + sfx), Mr = My * g('FresFy_' + sfx), tr = tc + g('dpc_' + sfx) * (1 - Mr / Mc), tu = Math.max(g('du_' + sfx), tr);
+        return [[0, 0], [ty, My], [tc, Mc], [tr, Mr], [tu, Mr], [tu * 1.0001, 0]].map(([x, y]) => [sg * x, sg * y]); };
+      const p = side(1, 'pos'), n = side(-1, 'neg');
+      return { x: n.reverse().map(q => q[0]).concat(p.slice(1).map(q => q[0])), y: n.map(q => q[1]).concat(p.slice(1).map(q => q[1])) };
+    }
     if (m.model === 'ModIMKPeakOriented') {
       const side = (sg, My, as, tp, tpc, res, tu) => { const K0 = g('K0'), ty = My / K0, Mc = My + as * K0 * tp, tc = ty + tp, tr = tc + tpc * (1 - res * My / Mc);
         return [[0, 0], [ty, My], [tc, Mc], [tr, res * My], [Math.max(tu, tr), res * My], [Math.max(tu, tr) * 1.0001, 0]].map(([x, y]) => [sg * x, sg * y]); };
@@ -324,7 +337,7 @@
   Mat.k0 = (m) => {
     if (!m) return 0; const d = Mat.uniax(m), a = d.args, f = m.type === 'Uniaxial' ? 1 : 1000;
     switch (d.type) {
-      case 'ModIMKPeakOriented': return a[0];
+      case 'ModIMKPeakOriented': case 'IMKPeakOriented': return a[0];
       case 'Hysteretic': return a[0] / (a[1] || 1);
       case 'Pinching4': return a[0] / (a[1] || 1);
       case 'MultiLinear': return a[1] / (a[0] || 1);

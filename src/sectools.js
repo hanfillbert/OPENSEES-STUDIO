@@ -62,9 +62,11 @@
     const n = +t.n || 10, EI = hz.EIr * EIg, K0 = (n + 1) * 6 * EI / +t.L;
     const asMem = (hz.McMy - 1) * bl.My / (hz.thp * 6 * EI / +t.L), asSpr = asMem / (1 + n * (1 - asMem)), L_ = hz.lam * (bl.My / (6 * EI / +t.L));
     const thu = +t.thu || 0.2;
-    return { bl, hz, mat: { type: 'Uniaxial', model: 'ModIMKPeakOriented', E: +K0.toFixed(1), K0: +K0.toFixed(1), as_Plus: +asSpr.toFixed(5), as_Neg: +asSpr.toFixed(5), My_Plus: +bl.My.toFixed(2), My_Neg: -(+bl.My.toFixed(2)),
-      Lamda_S: +L_.toFixed(4), Lamda_C: +L_.toFixed(4), Lamda_A: +L_.toFixed(4), Lamda_K: +L_.toFixed(4), c_S: 1, c_C: 1, c_A: 1, c_K: 1, theta_p_Plus: +hz.thp.toFixed(5), theta_p_Neg: +hz.thp.toFixed(5),
-      theta_pc_Plus: +hz.thpc.toFixed(5), theta_pc_Neg: +hz.thpc.toFixed(5), Res_Pos: 0.2, Res_Neg: 0.2, theta_u_Plus: thu, theta_u_Neg: thu, D_Plus: 1, D_Neg: 1 },
+    // IMKPeakOriented (current OpenSees): spring stiffness Ke = (n+1)·6EI/L, plastic rotations θp, θpc from Haselton; Mc/My; residual 0.2·My
+    const Lm = +L_.toFixed(4);
+    return { bl, hz, mat: { type: 'Uniaxial', model: 'IMKPeakOriented', E: +K0.toFixed(1), Ke: +K0.toFixed(1), dp_pos: +hz.thp.toFixed(5), dpc_pos: +hz.thpc.toFixed(5), du_pos: thu, Fy_pos: +bl.My.toFixed(2), FmaxFy_pos: +hz.McMy.toFixed(4), FresFy_pos: 0.2,
+      dp_neg: +hz.thp.toFixed(5), dpc_neg: +hz.thpc.toFixed(5), du_neg: thu, Fy_neg: +bl.My.toFixed(2), FmaxFy_neg: +hz.McMy.toFixed(4), FresFy_neg: 0.2,
+      Lamda_S: Lm, Lamda_C: Lm, Lamda_A: Lm, Lamda_K: Lm, c_S: 1, c_C: 1, c_A: 1, c_K: 1, D_pos: 1, D_neg: 1 }, asSpr,
       mod: +(hz.EIr * (n + 1) / n).toFixed(4) };
   };
 
@@ -103,9 +105,9 @@
           h('table', { class: 't' }, ...[['ν = P/(Ag f′c)', (+t.nu).toFixed(3)], ['ρsh (loading direction)', rhoSh.toFixed(4)], ['sn = (s/db)√(fy/100)', hz.sn.toFixed(2)], ['EIy/EIg', hz.EIr.toFixed(3)], ['Mc/My', hz.McMy.toFixed(3)], ['θp (cap, plastis)', hz.thp.toFixed(4) + ' rad'], ['θpc', hz.thpc.toFixed(4) + ' rad'], ['λ (normalised energy)', hz.lam.toFixed(1)], ['K0 spring = (n+1)·6EIy/L', K0.toFixed(0) + ' kNm/rad'], ['as pegas (dikoreksi n)', asSpr.toFixed(4)], ['Λ = λ·θy', L_.toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
           h('div', { class: 'small muted' }, `Equations: θcap,pl = 0.12(1+0.55asl)(0.16)^ν(0.02+40ρsh)^0.43(0.54)^(0.01f′c)(0.66)^(0.1sn)(2.27)^(10ρ); θpc = 0.76(0.031)^ν(0.02+40ρsh)^1.02 ≤ 0.10; Mc/My = 1.25(0.89)^ν(0.91)^(0.01f′c); λ = 170.7(0.27)^ν(0.10)^(s/d); EIy/EIg = −0.07+0.59ν+0.07Ls/H (0.2–0.6). MPa units, asl = 1, ρ = total longitudinal ratio. My from the bilinear M–φ above. The elastic element uses EI·(n+1)/n so the member stiffness stays EIy. Check against PEER report 2007/08 before assessment use.`),
           btn('Create the IMK material & use lumped hinges on this section', () => {
-            const nm = 'IMK_' + o.name; let m_ = Mdl.materials.find(x => x.name === nm); if (!m_) { m_ = { name: nm, type: 'Uniaxial', model: 'ModIMKPeakOriented', E: K0 }; Mdl.materials.push(m_); }
-            Object.assign(m_, { K0: +K0.toFixed(1), as_Plus: +asSpr.toFixed(5), as_Neg: +asSpr.toFixed(5), My_Plus: +bl.My.toFixed(2), My_Neg: -(+bl.My.toFixed(2)), Lamda_S: +L_.toFixed(4), Lamda_C: +L_.toFixed(4), Lamda_A: +L_.toFixed(4), Lamda_K: +L_.toFixed(4), c_S: 1, c_C: 1, c_A: 1, c_K: 1, theta_p_Plus: +hz.thp.toFixed(5), theta_p_Neg: +hz.thp.toFixed(5), theta_pc_Plus: +hz.thpc.toFixed(5), theta_pc_Neg: +hz.thpc.toFixed(5), Res_Pos: 0.2, Res_Neg: 0.2, theta_u_Plus: +t.thu, theta_u_Neg: +t.thu, D_Plus: 1, D_Neg: 1 });
-            o.behavior = 'Hinge'; o.hingeMat = nm; o.mod = o.mod || {}; o.mod.I3 = o.mod.I2 = +(hz.EIr * (n + 1) / n).toFixed(4);
+            const nm = 'IMK_' + o.name, rr = ST.imk(Mdl, o, t); if (rr.error) return OS.say(rr.error);
+            Mdl.materials = Mdl.materials.filter(x => x.name !== nm); Mdl.materials.push(Object.assign({ name: nm }, rr.mat));
+            o.behavior = 'Hinge'; o.hingeMat = nm; o.mod = o.mod || {}; o.mod.I3 = o.mod.I2 = rr.mod;
             A().changed(); A().toast('Material ' + nm + ' created; the section now uses lumped hinges'); void prm;
           }, 'pri'));
       }

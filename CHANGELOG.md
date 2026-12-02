@@ -1,6 +1,8 @@
 # Changelog — OpenSees Studio
 
 ## 1.5 — 2026-12-02
+- **Fix (NLTHA with lumped hinges):** Rayleigh stiffness-proportional damping is no longer applied to zeroLength springs (Zareian & Medina 2010); it produced spurious damping moments and a false collapse.
+- **New hinge material IMKPeakOriented** (current OpenSees format, all parameters positive). OpenSees 3.8 reports ModIMKPeakOriented as replaced; Section Tools now creates IMKPeakOriented. Old models with ModIMKPeakOriented still run.
 - Post-processing tab without results shows a "No analysis results yet" card (Run / Import / Back) instead of the run window.
 - Left panel in post-processing has tabs: Model Explorer | Charts — it never switches by itself; after a run the program stays where you are and offers "▶ Show results".
 - Response dashboard formats: Landscape 16:9, Story / Reels / TikTok 9:16 (safe zones kept free), Instagram feed 4:5, Square 1:1. Videos are recorded as MP4 when the system supports it (WebM otherwise); also for the view animation.
