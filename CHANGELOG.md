@@ -1,6 +1,8 @@
 # Changelog — OpenSees Studio
 
 ## 1.5 — 2026-12-02
+- **Concrete library extended** (Define › Materials, type Concrete): Concrete06 (Thorenfeldt), Concrete07 (Chang–Mander, simplified cycles), ConcreteCM (Chang–Mander, full cycles), ConcreteD (damage-plasticity), FRPConfinedConcrete02 (FRP jacket / given ultimate point / unconfined), Concrete02IS (Concrete02 with free E0), Concrete01WithSITC (crack closure), ASDConcrete1D (plastic-damage, optional regularization). Arguments follow the OpenSeesPy documentation, compression entered positive in the dialog and sent negative to OpenSees; empty "auto" fields use Collins/Chang–Mander formulas from f′c. The core confinement factor K of fiber sections also applies to the new models (except FRP, whose confinement comes from the jacket). FRPConfinedConcrete02 is built in MPa (its plastic-strain formula needs MPa) and scaled to kN/m² with a Multiplier wrapper.
+- CI "Concrete materials (real OpenSees)": every concrete model is tested in the real OpenSees at material level (monotonic, tension, cycle) and in a fiber frame pushover.
 - **Fix (NLTHA with lumped hinges):** Rayleigh stiffness-proportional damping is no longer applied to zeroLength springs (Zareian & Medina 2010); it produced spurious damping moments and a false collapse.
 - **New hinge material IMKPeakOriented** (current OpenSees format, all parameters positive). OpenSees 3.8 reports ModIMKPeakOriented as replaced; Section Tools now creates IMKPeakOriented. Old models with ModIMKPeakOriented still run.
 - Post-processing tab without results shows a "No analysis results yet" card (Run / Import / Back) instead of the run window.

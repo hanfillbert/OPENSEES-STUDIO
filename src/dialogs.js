@@ -176,6 +176,7 @@
         .concat(...Object.entries(OS.Mat.schema).map(([md, sc]) => [['hdr', 'Arguments of ' + md + ' (order as in the OpenSees documentation)', 'hdr', null, mdl(md)]].concat(sc.filter(([k]) => k !== 'E').map(([k, lab, d, st]) =>
           k === 'inner' ? [k, lab, 'select', o => M().materials.filter(x => x.name !== o.name && x.model !== 'MinMax').map(x => x.name), mdl(md)]
           : k === 'dmgType' ? [k, lab, 'select', ['energy', 'cycle'], mdl(md)]
+          : k === 'frpMode' ? [k, lab, 'select', ['JacketC', 'Ultimate', 'None'], mdl(md)]
           : k === 'pts' ? [k, lab, 'text', null, mdl(md)]
           : [k, lab, 'num', st ? UN : '', mdl(md)])))),
       extra: (o, redraw) => {
@@ -200,7 +201,9 @@
         };
         const pf = D.form(p, [['mode', 'Protocol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? 'deformasi' : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
         const d = OS.Mat.uniax(o);
-        const cmd = `ops.uniaxialMaterial('${d.type}', tag, ${d.args.map(v => typeof v === 'number' ? +v.toPrecision(6) : v).join(', ')})`;
+        const fa = a => a.map(v => typeof v === 'number' ? +v.toPrecision(6) : typeof v === 'string' ? `'${v}'` : v).join(', ');
+        const cmd = d.pre ? `ops.uniaxialMaterial('${d.pre.type}', tag0, ${fa(d.pre.args)})  # N, mm, MPa\nops.uniaxialMaterial('${d.type}', tag, tag0, ${fa(d.args)})  # MPa -> kN/m²`
+          : `ops.uniaxialMaterial('${d.type}', tag, ${fa(d.args)})`;
         box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
           h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
           isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');

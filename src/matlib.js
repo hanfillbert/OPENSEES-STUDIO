@@ -12,7 +12,7 @@
 
   // ---------- catalogue (what the Define › Material dialog offers) ----------
   Mat.models = {
-    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Elastic'],
+    Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'FRPConfinedConcrete02', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
     Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Elastic'],
     Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Elastic'],
     Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],
@@ -21,6 +21,22 @@
   // s: true marks stress-like values that are entered in MPa for section materials (converted to kN/m²).
   // Sources: OpenSeesPy documentation pages of each material.
   Mat.schema = {
+    // f'c and Ec are taken from the material (MPa, positive); 0 in an "auto" field = value from the formula in its label
+    Concrete06: [['fc', "f'c (positive)", 30, 1], ['ec0', 'ε0 at peak (positive)', 0.002], ['n6', 'n shape (0 = auto 0.8 + f′c/17, Thorenfeldt/Collins)', 0], ['k6', 'k post-peak (0 = auto: 1 or 0.67 + f′c/62)', 0],
+      ['alpha1', 'α1 compressive plastic strain', 0.32], ['ftRatio', "ft / f'c", 0.1], ['ecr', 'εcr at ft (0 = ft/Ec)', 0], ['b6', 'b tension stiffening exponent', 4], ['alpha2', 'α2 tensile plastic strain', 0.08]],
+    Concrete07: [['fc', "f'c (positive)", 30, 1], ['ec0', 'εc at peak (0 = auto f′c^¼/1153, Chang–Mander)', 0], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt at ft (0 = 2·ft/Ec)', 0],
+      ['xp', 'xp (tension straight-line start)', 2], ['xn', 'xn (compression straight-line start)', 2.3], ['r7', 'r descending (0 = auto f′c/5.2 − 1.9)', 0]],
+    ConcreteCM: [['fc', "f'c (positive)", 30, 1], ['ec0', "ε'c at peak (0 = auto f′c^¼/1153)", 0], ['E', 'Ec', 25743, 1], ['rc', 'rc Tsai compression (0 = auto f′c/5.2 − 1.9)', 0], ['xcrn', 'xcr− (compression)', 1.035],
+      ['ftRatio', "ft / f'c", 0.1], ['et', 'εt at ft (0 = 2·ft/Ec)', 0], ['rt', 'rt Tsai tension', 1.2], ['xcrp', 'xcr+ (10000 = tension stiffening)', 10000], ['gapClose', 'GapClose (0 or 1)', 0]],
+    ConcreteD: [['fc', "f'c (positive)", 30, 1], ['ec0', 'εc at peak (positive)', 0.002], ['ftRatio', "ft / f'c", 0.1], ['epst', 'εt at ft (0 = 1.2·ft/Ec; ft/εt must be < Ec)', 0], ['E', 'Ec', 25743, 1],
+      ['alphac', 'αc compressive descending', 1.0], ['alphat', 'αt tensile descending', 1.0], ['cesp', 'cesp plastic (0.2–0.3)', 0.25], ['etap', 'ηp plastic (1.0–1.3)', 1.15]],
+    Concrete02IS: [['fc', "f'c (positive)", 30, 1], ['E', 'E0 initial stiffness (free, unlike Concrete02)', 25743, 1], ['ec0', "εc0 at f'c", 0.002], ['fcuRatio', "fcu / f'c (residual)", 0.2], ['ecu', 'εcu (crushing)', 0.0035],
+      ['lambda', 'λ (unloading ratio)', 0.1], ['ftRatio', "ft / f'c", 0.1], ['EtsRatio', 'Ets / E0 (tension softening)', 0.05]],
+    Concrete01WithSITC: [['fc', "f'c (positive)", 30, 1], ['ec0', "εc0 at f'c", 0.002], ['fcuRatio', "fcu / f'c (residual)", 0.2], ['ecu', 'εcu (crushing)', 0.0035], ['endStrainSITC', 'end strain of SITC (crack closure)', 0.01]],
+    ASDConcrete1D: [['fc', "f'c (positive)", 30, 1], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['lch', 'characteristic length for regularization, mm (0 = off)', 0]],
+    FRPConfinedConcrete02: [['fc', "f'c0 unconfined (positive)", 30, 1], ['E', 'Ec', 25743, 1], ['ec0', 'εc0 (≈ 0.002)', 0.002], ['frpMode', 'Input: JacketC (circular FRP jacket) | Ultimate (fcu, εcu) | None', 'JacketC'],
+      ['tfrp', 'FRP thickness t (mm)', 1.0], ['Efrp', 'FRP modulus Efrp (MPa)', 230000], ['erup', 'hoop rupture strain εh,rup', 0.009], ['Rcol', 'column radius R (mm)', 250],
+      ['fcu', "fcu ultimate (MPa, positive; Ultimate mode)", 50], ['ecu', 'εcu ultimate (Ultimate mode)', 0.015], ['ftRatio', "ft / f'c", 0.1], ['EtsRatio', 'Ets / Ec (tension softening)', 0.05]],
     Concrete04: [['fc', "f'c (positif)", 30, 1], ['ec0', 'εc at peak', 0.002], ['ecu', 'εcu', 0.004], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt ultimate tension', 0.0002], ['beta', 'beta (residual tension)', 0.1]],
     ReinforcingSteel: [['fy', 'fy', 420, 1], ['fu', 'fu', 525, 1], ['E', 'Es', 200000, 1], ['Esh', 'Esh', 4000, 1], ['eps_sh', 'εsh (onset of hardening)', 0.01], ['eps_ult', 'εult', 0.1]],
     SteelMPF: [['fy', 'fy+', 420, 1], ['fyn', 'fy− (positif)', 420, 1], ['E', 'E0', 200000, 1], ['b', 'b+', 0.01], ['bn', 'b−', 0.01], ['R0', 'R0', 20], ['cR1', 'cR1', 0.925], ['cR2', 'cR2', 0.15]],
@@ -58,6 +74,14 @@
     ReinforcingSteel: 'Chang & Mander rebar: yield plateau, strain hardening to fu, Bauschinger effect. Buckling/fatigue options not used.',
     SteelMPF: 'Menegotto-Pinto (Filippou) with separate tension and compression parameters.',
     IMKPeakOriented: 'Ibarra-Medina-Krawinkler plastic hinge, peak-oriented (current OpenSees version): capping, post-capping, residual and cyclic deterioration (reference energy = Λ·My). All values positive. For beam/column moment hinges (M–θ).',
+    Concrete06: 'Thorenfeldt-type compression curve (Popovics family) with plastic strains in compression and tension and a tension-stiffening branch (exponent b).',
+    Concrete07: 'Chang & Mander (1994) concrete with a simplified hysteretic rule; explicit tension branch (xp) and compression straight-line descent (xn).',
+    ConcreteCM: 'Chang & Mander (1994) concrete with full cyclic rules (Tsai envelope, gap closure) — the concrete of MVLEM / SFI-MVLEM wall studies.',
+    ConcreteD: 'Damage-plasticity concrete (Chinese code GB 50010 type envelope): compressive / tensile descending parameters and plastic parameters cesp, ηp.',
+    FRPConfinedConcrete02: 'FRP-confined concrete (Teng et al. 2009): JacketC computes the ultimate point from a circular FRP jacket; Ultimate takes fcu, εcu directly; None = unconfined.',
+    Concrete02IS: 'Concrete02 with a user-defined initial stiffness E0 (Concrete02 forces E0 = 2f′c/εc0).',
+    Concrete01WithSITC: 'Concrete01 with Stuff-In-The-Cracks: crack closure stiffening up to endStrainSITC (useful for walls and bridge piers under cycles).',
+    ASDConcrete1D: 'Plastic-damage concrete (ASDEA, Petracca et al.) with an automatic envelope from f′c and ft, optional mesh regularization; very robust (IMPL-EX capable).',
     ModIMKPeakOriented: 'OLD version of the IMK hinge — OpenSees 3.8 says it has been replaced; prefer IMKPeakOriented (kept so old models still run).',
     Pinching4: 'Four-point pinching model with stiffness and strength degradation. Suits joints, masonry and shear.',
     BoucWen: 'Smooth Bouc-Wen hysteresis (isolators, hysteretic dampers).',
@@ -77,6 +101,31 @@
       case 'Steel01': return { type: 'Steel01', args: [m.fy * f, m.E * f, m.b ?? 0.01] };
       case 'Steel02': return { type: 'Steel02', args: [m.fy * f, m.E * f, m.b ?? 0.01, m.R0 ?? 18, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };
       case 'Hysteretic': return { type: 'Hysteretic', args: ['s1p', 'e1p', 's2p', 'e2p', 's3p', 'e3p', 's1n', 'e1n', 's2n', 'e2n', 's3n', 'e3n'].map(k => (/^s/.test(k) ? f : 1) * (+m[k] || 0)).concat([+(m.pinchX ?? 1), +(m.pinchY ?? 1), +m.damage1 || 0, +m.damage2 || 0, +m.beta || 0]) };
+      // --- concrete models added in 1.5 (signatures from the OpenSeesPy documentation; compression negative) ---
+      // confinement factor K (core fibers) scales f'c and the peak strain like for Concrete01/02
+      case 'Concrete06': { const fcM = +m.fc, fc = K * fcM * f, ec = (+m.ec0 || 0.002) * (1 + 5 * (K - 1)), n = +m.n6 || (0.8 + fcM / 17), k = +m.k6 || (fcM > 20 ? 0.67 + fcM / 62 : 1);
+        const ft = (m.ftRatio ?? 0.1) * fcM * f, ecr = +m.ecr || ft / (m.E * f);
+        return { type: 'Concrete06', args: [-fc, -ec, n, k, +(m.alpha1 ?? 0.32), ft, ecr, +(m.b6 ?? 4), +(m.alpha2 ?? 0.08)] }; }
+      case 'Concrete07': { const fcM = +m.fc, fc = K * fcM * f, ec = (+m.ec0 || Math.pow(fcM, 0.25) / 1153) * (1 + 5 * (K - 1)), ft = (m.ftRatio ?? 0.1) * fcM * f, Ec = m.E * f;
+        return { type: 'Concrete07', args: [-fc, -ec, Ec, ft, +m.et || 2 * ft / Ec, +(m.xp ?? 2), +(m.xn ?? 2.3), +m.r7 || Math.max(1.1, fcM / 5.2 - 1.9)] }; }
+      case 'ConcreteCM': { const fcM = +m.fc, fc = K * fcM * f, ec = (+m.ec0 || Math.pow(fcM, 0.25) / 1153) * (1 + 5 * (K - 1)), ft = (m.ftRatio ?? 0.1) * fcM * f, Ec = m.E * f;
+        const a = [-fc, -ec, Ec, +m.rc || Math.max(1.1, fcM / 5.2 - 1.9), +(m.xcrn ?? 1.035), ft, +m.et || 2 * ft / Ec, +(m.rt ?? 1.2), +(m.xcrp ?? 10000)];
+        return { type: 'ConcreteCM', args: +m.gapClose ? a.concat(['-GapClose', 1]) : a }; }
+      case 'ConcreteD': { const fcM = +m.fc, fc = K * fcM * f, ec = (+m.ec0 || 0.002) * (1 + 5 * (K - 1)), ft = (m.ftRatio ?? 0.1) * fcM * f, Ec = m.E * f;
+        return { type: 'ConcreteD', args: [-fc, -ec, ft, +m.epst || 1.2 * ft / Ec, Ec, +(m.alphac ?? 1), +(m.alphat ?? 1), +(m.cesp ?? 0.25), +(m.etap ?? 1.15)] }; }
+      case 'Concrete02IS': { const fc = K * m.fc * f, ec = (+m.ec0 || 0.002) * (1 + 5 * (K - 1)), eu = K > 1 ? Math.max(0.012, 3 * (+m.ecu || 0.0035)) : (+m.ecu || 0.0035), E0 = m.E * f, ft = (m.ftRatio ?? 0.1) * m.fc * f;
+        return { type: 'Concrete02IS', args: [E0, -fc, -ec, -(m.fcuRatio ?? 0.2) * fc, -eu, +(m.lambda ?? 0.1), ft, (m.EtsRatio ?? 0.05) * E0] }; }
+      case 'Concrete01WithSITC': { const fc = K * m.fc * f, ec = (+m.ec0 || 0.002) * (1 + 5 * (K - 1)), eu = K > 1 ? Math.max(0.012, 3 * (+m.ecu || 0.0035)) : (+m.ecu || 0.0035);
+        return { type: 'Concrete01WithSITC', args: [-fc, -ec, -(m.fcuRatio ?? 0.2) * fc, -eu, +(m.endStrainSITC ?? 0.01)] }; }
+      case 'ASDConcrete1D': { // plastic-damage (Petracca et al.); envelope generated by OpenSees from fc, ft; lch in mm -> m
+        const a = [m.E * f, '-fc', K * m.fc * f, '-ft', (m.ftRatio ?? 0.1) * m.fc * f]; return { type: 'ASDConcrete1D', args: +m.lch ? a.concat(['-autoRegularization', +m.lch / 1000]) : a }; }
+      case 'FRPConfinedConcrete02': { // confinement comes from the FRP jacket (K not applied).
+        // Its plastic-strain formula uses f'c in MPa (Unit flag 1 = N, mm, MPa), so the material is built in MPa/mm and
+        // wrapped in a Multiplier (×1000) to give kN/m² stresses; strains are unchanged.
+        const fc = +m.fc, Ec = +m.E, ft = (m.ftRatio ?? 0.1) * fc, Ets = (m.EtsRatio ?? 0.05) * Ec, mode = m.frpMode || 'JacketC';
+        const mid = mode === 'JacketC' ? ['-JacketC', +m.tfrp || 1, +m.Efrp || 230000, +(m.erup ?? 0.009), +m.Rcol || 250] : mode === 'Ultimate' ? ['-Ultimate', -(+m.fcu || 50), +(m.ecu ?? 0.015)] : [];
+        const pre = { type: 'FRPConfinedConcrete02', args: [-fc, Ec, +(m.ec0 ?? 0.002)].concat(mid, [ft, Ets, 1]) };
+        return f === 1 ? pre : { type: 'Multiplier', args: [f], pre }; }
       case 'Concrete04': { const fc = m.fc * f; return { type: 'Concrete04', args: [-fc, -(m.ec0 || 0.002), -(m.ecu || 0.004), m.E * f, (m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.0002), +(m.beta ?? 0.1)] }; }
       case 'ReinforcingSteel': return { type: 'ReinforcingSteel', args: [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)] };
       case 'SteelMPF': return { type: 'SteelMPF', args: [m.fy * f, (m.fyn || m.fy) * f, m.E * f, m.b ?? 0.01, m.bn ?? m.b ?? 0.01, m.R0 ?? 20, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };

@@ -65,6 +65,7 @@
         if (!im || im === mat) { warnings.push(`Material ${mat.name}: wrapped material '${d.inner}' not found, Elastic used.`); return (matCache[key] = umat('Elastic', [1])); }
         return (matCache[key] = umat(d.type, [concreteMat(im, conf)].concat(d.args)));
       }
+      if (d.pre) return (matCache[key] = umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args))); // wrapper of a material built in other units (Multiplier)
       return (matCache[key] = umat(d.type, d.args));
     };
     const steelMat = (mat) => concreteMat(mat, 1);

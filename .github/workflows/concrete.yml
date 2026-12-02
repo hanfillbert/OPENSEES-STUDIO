@@ -1,0 +1,38 @@
+# Checks every concrete material of the library in the REAL OpenSeesPy:
+# 1) material level (testUniaxialMaterial: monotonic compression, tension, cycle)
+# 2) element level (1-storey frame, fiber columns/beams made of that concrete, gravity + pushover)
+name: Concrete materials (real OpenSees)
+on:
+  push:
+    branches: [main]
+    paths: ['src/matlib.js', 'src/analysis.js', 'src/runner.py', 'test/concrete_*.js', 'tools/test_concrete.py', '.github/workflows/concrete.yml']
+  workflow_dispatch:
+jobs:
+  concrete:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: pip install "openseespy>=3.8.0.0"
+      - run: python -c "import openseespy.opensees as o; print('OpenSees', o.version())"
+      - name: Material level
+        run: |
+          node test/concrete_lib.js
+          python -u tools/test_concrete.py test/concrete_cases.json
+      - name: Element level (fiber frame + pushover)
+        if: always()
+        shell: pwsh
+        run: |
+          node test/concrete_frame.js
+          $bad = 0
+          foreach ($f in Get-Content test/cf_list.txt) {
+            python -u "test/$f.py" "--out=test/${f}_res.json" | Select-String -NotMatch '^@@' | Select-Object -Last 3 | ForEach-Object { "[$f] $_" }
+            if (-not (Test-Path "test/${f}_res.json")) { "[$f] NO RESULTS"; $bad++ ; continue }
+            python tools/print_curves.py "test/${f}_res.json" | Select-String '^CASE|^PERIODS' | ForEach-Object { "[$f] $_" }
+          }
+          if ($bad) { throw "$bad model(s) failed" }
