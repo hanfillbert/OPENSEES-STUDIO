@@ -178,9 +178,9 @@ def build(zmax=None):
                         ops.beamIntegration('Lobatto', it, e['sec'], e['np'])
                         integ[key] = it
                 ops.element(tp, tag, nd[0], nd[1], tag, integ[key])
-        elif tp in ('ShellMITC4', 'ShellDKGQ', 'ShellNLDKGQ', 'ShellDKGT', 'ShellNLDKGT'):
+        elif tp in ('ShellMITC4', 'ShellDKGQ', 'ShellNLDKGQ', 'ShellDKGT', 'ShellNLDKGT', 'ASDShellQ4'):
             et = tp
-            if e['sec'] in LAYERED_FALLBACK and tp in ('ShellDKGQ', 'ShellNLDKGQ'):
+            if e['sec'] in LAYERED_FALLBACK and tp in ('ShellDKGQ', 'ShellNLDKGQ', 'ASDShellQ4'):
                 et = 'ShellMITC4'
             ops.element(et, tag, *nd, e['sec'])
         elif tp in ('Truss', 'corotTruss'):

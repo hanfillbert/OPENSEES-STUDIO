@@ -69,9 +69,15 @@ const B_ = base('Gedung 10 lantai - shear wall - fiber - El Centro');
 B_.frameSections.forEach(s => { if (['K700', 'K600', 'B400x700'].includes(s.name)) Object.assign(s, { behavior: 'Fiber', hingeType: 'Auto' }); });
 B_.notes = 'Exercise: same building; beams/columns as fiber forceBeamColumn elements (5 IP, Concrete02 confined/cover, Steel02). NLTHA El Centro 1940 N-S (unscaled). Units kN-m-s.';
 
-for (const [k, M] of [['a', A_], ['b', B_]]) {
+// C / D — same buildings, walls as nonlinear layered shells (ASDShellQ4 + LayeredShell, ASDConcrete3D) instead of MVLEM_3D
+const shellWalls = (M0, title) => { const M = JSON.parse(JSON.stringify(M0)); M.name = title;
+  Object.assign(M.shellSections.find(s => s.kind === 'Wall'), { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D', rhoV: 0.0035, rhoH: 0.0035, rhoB: 0.025, bFrac: 0.15, confK: 1.2, nCore: 4 });
+  M.settings.meshSize = 1.0; M.notes = M0.notes.replace('MVLEM_3D', 'layered shells ASDShellQ4 + ASDConcrete3D, boundary zones 0.15 Lw with 2.5 %'); return M; };
+const C_ = shellWalls(A_, 'Gedung 10 lantai - shear wall SHELL - sendi plastis'), D_ = shellWalls(B_, 'Gedung 10 lantai - shear wall SHELL - fiber');
+const outName = { a: 'SendiPlastis', b: 'Fiber', c: 'SendiPlastis_DindingShell', d: 'Fiber_DindingShell' };
+for (const [k, M] of [['a', A_], ['b', B_], ['c', C_], ['d', D_]]) {
   const an = OS.buildAnalysis(M);
-  console.log(k, JSON.stringify(an.stats), an.warnings.length ? an.warnings.slice(0, 5) : 'no warnings', 'hinges', an.hinges.length, 'mvlem', an.mvlem.length);
-  fs.writeFileSync(`${__dirname}/../app/contoh/Gedung10_${k === 'a' ? 'SendiPlastis' : 'Fiber'}_ElCentro.oss.json`, JSON.stringify(M, null, 1));
+  console.log(k, JSON.stringify(an.stats), an.warnings.length ? an.warnings.slice(0, 5) : 'no warnings', 'hinges', an.hinges.length, 'mvlem', an.mvlem.length, 'shells', an.shells.length, 'BE sections', an.sections.filter(x => /-BE$/.test(x.name)).length);
+  fs.writeFileSync(`${__dirname}/../app/contoh/Gedung10_${outName[k]}_ElCentro.oss.json`, JSON.stringify(M, null, 1));
   fs.writeFileSync(`${__dirname}/b10${k}_val.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(an)));
 }

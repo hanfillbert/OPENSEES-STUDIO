@@ -176,21 +176,34 @@
       if (s.model === 'Membrane') { shellInfo[name] = info; return info; }
       const tag = ++sTag;
       if (s.model === 'ShellLayered') {
-        const tc = A.nd.length + 1, tcp = tc + 1;
-        A.nd.push({ tag: tc, type: 'PlasticDamageConcretePlaneStress', args: [E, nu, (mat.ftRatio || 0.1) * mat.fc * MPA, mat.fc * MPA] });
-        A.nd.push({ tag: tcp, type: 'PlateFromPlaneStress', args: [tc, E / (2 * (1 + nu))] });
-        const rb = steelMat(getMat(s.rebarMat || 'BJTS420'));
-        const tv = tcp + 2, th = tcp + 3;
-        A.nd.push({ tag: tcp + 1, type: 'ElasticIsotropic', args: [E, nu] });
-        A.nd.push({ tag: tv, type: 'PlateRebar', args: [rb, 90] });
-        A.nd.push({ tag: th, type: 'PlateRebar', args: [rb, 0] });
-        const rv = (s.rhoV || 0.0025) * t / 2, rh = (s.rhoH || 0.0025) * t / 2;
-        const cover = Math.min(0.04, t * 0.15), core = t - 2 * cover - 2 * (rv + rh);
-        const n = 4, layers = [[tcp, cover], [th, rh], [tv, rv]];
-        for (let i = 0; i < n; i++) layers.push([tcp, core / n]);
-        layers.push([tv, rv], [th, rh], [tcp, cover]);
-        A.sections.push({ tag, name, type: 'LayeredShell', layers, fallback: { E: E * (s.mod || 1), nu, h: t } });
-        info.ele = 'ShellDKGQ';
+        // Nonlinear RC wall / slab: LayeredShell = cover + rebar layers (PlateRebar 0°/90°) + concrete core layers.
+        // Concrete law: 'ASDConcrete3D' (Petracca et al., plastic-damage, wrapped by PlateFiber) — recommended — or the
+        // classic 'PlasticDamageConcretePlaneStress' (wrapped by PlateFromPlaneStress). Element: ASDShellQ4 (recommended),
+        // ShellDKGQ, ShellNLDKGQ or ShellMITC4. Boundary zones (bFrac of the wall length at each end) get their own section
+        // with ρB and the confined concrete (confK). Units kN, m.
+        const law = s.ndModel || 'ASDConcrete3D', rb = steelMat(getMat(s.rebarMat || 'BJTS420'));
+        const ndAdd = (type, args) => { const tg = A.nd.length + 1; A.nd.push({ tag: tg, type, args }); return tg; };
+        const concrete = (K) => {
+          const fcK = K * mat.fc * MPA, ftK = (mat.ftRatio || 0.1) * mat.fc * MPA;
+          if (law === 'ASDConcrete3D') {
+            const a3 = [E, nu, '-fc', fcK, '-ft', ftK]; if (s.ndImplex) a3.push('-implex'); if (+s.ndCrackPlanes) a3.push('-crackPlanes', 4, 4, 45.0);
+            return ndAdd('PlateFiber', [ndAdd('ASDConcrete3D', a3)]);
+          }
+          return ndAdd('PlateFromPlaneStress', [ndAdd('PlasticDamageConcretePlaneStress', [E, nu, ftK, fcK]), E / (2 * (1 + nu))]);
+        };
+        const rV = ndAdd('PlateRebar', [rb, 90]), rH = ndAdd('PlateRebar', [rb, 0]);
+        const layered = (rhoV, rhoH, K) => {
+          const cC = concrete(K), cCov = K > 1 ? concrete(1) : cC, tg = ++sTag;
+          const rv = rhoV * t / 2, rh = rhoH * t / 2, cover = Math.min(0.04, t * 0.15), core = t - 2 * cover - 2 * (rv + rh), n = Math.max(2, +s.nCore || 4);
+          const layers = [[cCov, cover], [rH, rh], [rV, rv]]; for (let i = 0; i < n; i++) layers.push([cC, core / n]); layers.push([rV, rv], [rH, rh], [cCov, cover]);
+          A.sections.push({ tag: tg, name: name + (K > 1 ? '-BE' : ''), type: 'LayeredShell', layers, fallback: { E: E * (s.mod || 1), nu, h: t } });
+          return tg;
+        };
+        info.ele = s.shellEle || 'ASDShellQ4';
+        const web = layered(+(s.rhoV ?? 0.0025), +(s.rhoH ?? 0.0025), 1);
+        info.tagBE = +(s.rhoB || 0) > 0 && +(s.bFrac || 0) > 0 && s.kind === 'Wall' ? layered(+s.rhoB, +(s.rhoH ?? 0.0025), +(s.confK || 1)) : null;
+        info.bFrac = +(s.bFrac || 0);
+        info.tag = web; shellInfo[name] = info; return info;
       } else {
         A.sections.push({ tag, name, type: 'ElasticMembranePlateSection', args: [E * (s.mod || 1), nu, t, 0] });
         info.ele = 'ShellMITC4';
@@ -477,7 +490,14 @@
       info.eles = [];
       info.cells.forEach(ns => {
         const tag = ++eTag, tri = ns.length === 3;
-        A.elements.push({ tag, type: tri ? 'ShellDKGT' : si.ele, nodes: ns, sec: si.tag });
+        let secTag = si.tag;
+        if (si.tagBE && info.corners) { // wall boundary zone: cell centroid within bFrac·Lw of either end of the wall base
+          const cz = info.corners.map(t => coord[t]), zmin = Math.min(...cz.map(c => c[2])), base = cz.filter(c => c[2] < zmin + 1e-6);
+          if (base.length >= 2) { const p0 = base[0], p1 = base[base.length - 1], ax = V.sub(p1, p0), Lw = V.len(ax), u = V.mul(ax, 1 / Lw);
+            const cen = ns.map(t => coord[t]).reduce((q, c) => q.map((x, i) => x + c[i] / ns.length), [0, 0, 0]), xi = V.dot(V.sub(cen, p0), u);
+            if (xi < si.bFrac * Lw || xi > (1 - si.bFrac) * Lw) secTag = si.tagBE; }
+        }
+        A.elements.push({ tag, type: tri ? 'ShellDKGT' : si.ele, nodes: ns, sec: secTag });
         const c = ns.map(t => coord[t]);
         const area = tri ? 0.5 * V.len(V.cross(V.sub(c[1], c[0]), V.sub(c[2], c[0]))) : 0.5 * V.len(V.cross(V.sub(c[2], c[0]), V.sub(c[3], c[1])));
         A.shells.push({ tag, aid: ar.id, nodes: ns, kind: ar.kind, t: si.t, E: si.E, nu: si.nu, ft: si.ft, fc: si.fc, layered: si.layered, fy: si.fy, Es: si.Es, Le: +Math.sqrt(area).toFixed(4) });
