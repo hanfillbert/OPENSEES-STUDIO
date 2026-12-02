@@ -73,6 +73,7 @@ STORIES = m['stories']
 LAYERED_FALLBACK = set()
 FLEN = {f['tag']: f['L'] for f in m['frames']}
 ELW = {}  # element tag -> accumulated [wy, wz, wx] of applied beamUniform loads
+ZL_TAGS = []  # zeroLength springs (lumped hinges, releases, links): no stiffness-proportional damping
 NST = 5   # stations along each frame element for force diagrams
 SECPOST = m.get('secPost', {})
 FIBER = {e['tag']: e['np'] for e in m['elements'] if e['type'] in ('forceBeamColumn', 'dispBeamColumn')}
@@ -139,6 +140,7 @@ def build(zmax=None):
     """Create the OpenSees domain. zmax: only the part of the structure up to that elevation (staged construction)."""
     ELW.clear()
     HYIELD.clear()
+    del ZL_TAGS[:]
     ops.wipe()
     ops.model('basic', '-ndm', 3, '-ndf', 6)
     keep = None if zmax is None else set(t for t, x, y, z in m['nodes'] if z <= zmax + 1e-6)
@@ -191,6 +193,7 @@ def build(zmax=None):
             ops.element(tp, tag, nd[0], nd[1], *e['args'], '-P', e['P'], '-T', e['T'], '-My', e['My'], '-Mz', e['Mz'], '-orient', *e['orient'])
         elif tp in ('zeroLength', 'twoNodeLink'):
             ops.element(tp, tag, nd[0], nd[1], '-mat', *e['mats'], '-dir', *e['dirs'])
+            ZL_TAGS.append(tag)
     try:
         n_ok = len(ops.getEleTags())
         if n_ok != len(m['elements']) and not BUILD_CHECK and zmax is None:
@@ -1098,6 +1101,17 @@ def case_pushover(c):
     return out
 
 
+def rayleigh_springs_off():
+    """Zareian & Medina (2010): no stiffness-proportional damping in zeroLength springs (lumped hinges, releases,
+    links) — their very high initial / rigid stiffness would create spurious damping moments."""
+    if ZL_TAGS:
+        try:
+            ops.region(900001, '-ele', *ZL_TAGS, '-rayleigh', 0.0, 0.0, 0.0, 0.0)
+            log('  damping: stiffness-proportional part removed from %d zeroLength springs' % len(ZL_TAGS))
+        except Exception as ex:
+            log('  ! region -rayleigh not applied:', ex)
+
+
 def case_th(c):
     build()
     if c.get('prev'):
@@ -1109,6 +1123,7 @@ def case_th(c):
     w1, w2 = math.sqrt(lam[0]), math.sqrt(lam[1] if len(lam) > 1 else lam[0] * 9)
     a0, a1 = 2 * z * w1 * w2 / (w1 + w2), 2 * z / (w1 + w2)
     ops.rayleigh(a0, 0.0, 0.0, a1)
+    rayleigh_springs_off()
     fac = float(c.get('scale', 1.0)) * (G if f.get('units', 'g') == 'g' else 1.0)
     # components: the main record + optional extra directions (bidirectional / vertical excitation)
     comps = [(d, f, fac)]
