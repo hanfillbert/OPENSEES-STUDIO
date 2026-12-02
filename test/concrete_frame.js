@@ -41,4 +41,17 @@ for (const [tag, base, ov] of [['C04_ft0', 'Concrete04', { ftRatio: 0 }], ['C04_
   console.log(f, JSON.stringify(a.uniax.filter(u => u.type === base).map(u => u.args)));
   fs.writeFileSync(`${__dirname}/${f}.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
 }
+// shear walls: 3-storey 1x1 bay frame with perimeter walls — MVLEM_3D vs layered shells (ASDConcrete3D / PlasticDamage)
+for (const [tag, ov] of [['MVLEM', { model: 'MVLEM', nf: 8, nv: 0 }], ['ShellASD', { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D' }],
+  ['ShellASDimplex', { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D', ndImplex: true }], ['ShellPDC', { model: 'ShellLayered', shellEle: 'ShellDKGQ', ndModel: 'PlasticDamageConcretePlaneStress' }]]) {
+  const M = OS.templateModel({ nx: 1, ny: 1, ns: 3, walls: 'perimeter', slab: 'SlabMembrane' });
+  const w = M.shellSections.find(x => x.kind === 'Wall');
+  Object.assign(w, { t: 250, mat: 'fc30', rebarMat: 'BJTS420', rhoV: 0.003, rhoH: 0.003, rhoB: 0.02, bFrac: 0.15, confK: 1.2 }, ov);
+  M.settings.meshSize = 1.0;
+  M.cases = M.cases.filter(c => c.type !== 'TimeHistory' && c.name !== 'PUSH-X');
+  M.cases.push({ name: 'PUSH-X', type: 'Pushover', prev: 'GRAV-NL', dir: 'X', target: 0.01, steps: 200, pattern: 'Uniform' });
+  const a = OS.buildAnalysis(M); const f = `cf_wall_${tag}`; names.push(f);
+  console.log(f, a.warnings.slice(0, 3), 'walls', M.areas.filter(x => x.kind === 'Wall').length, 'shells', a.shells.length, 'mvlem', a.mvlem.length);
+  fs.writeFileSync(`${__dirname}/${f}.py`, OS.RUNNER_PY.replace('__MODEL_JSON__', () => JSON.stringify(a)));
+}
 fs.writeFileSync(`${__dirname}/cf_list.txt`, names.join('\n'));

@@ -35,7 +35,9 @@ jobs:
           node test/concrete_frame.js
           $bad = 0
           foreach ($f in Get-Content test/cf_list.txt) {
-            python -u "test/$f.py" "--out=test/${f}_res.json" | Select-String -NotMatch '^@@' | Select-Object -Last 3 | ForEach-Object { "[$f] $_" }
+            $o = python -u "test/$f.py" "--out=test/${f}_res.json" | Select-String -NotMatch '^@@'
+            $o | Select-String -SimpleMatch ' ! ' | Select-Object -First 5 | ForEach-Object { "[$f] $_" }
+            $o | Select-Object -Last 3 | ForEach-Object { "[$f] $_" }
             if (-not (Test-Path "test/${f}_res.json")) { "[$f] NO RESULTS"; $bad++ ; continue }
             python tools/print_curves.py "test/${f}_res.json" | Select-String '^CASE|^PERIODS' | ForEach-Object { "[$f] $_" }
           }
