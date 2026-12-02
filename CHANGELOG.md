@@ -1,5 +1,8 @@
 # Changelog — OpenSees Studio
 
+## 1.4.1 — 2026-12-02
+- New application logo (sway-deformed portal with plastic hinges): exe icon, installer, start screen, title bar, favicon. Sources in brand/ (SVG + PNG 512/1024).
+
 ## 1.4 — 2026-12-02
 - New contours for frames: axial N, shears V2/V3, torsion, moments M2/M3 and extreme-fibre stress (elastic estimate N/A ± M/S, MPa). Internal forces are stored with every step snapshot, so these contours and the force diagrams follow the step bar and playback.
 - Response dashboard (Analyze menu or "▶ Response dashboard" in the results panel): 3D view with the current contour / damage levels, four story profiles (displacement, inter-story drift, story shear, overturning moment — minimum, maximum, current step) and the ground-acceleration (or capacity) history with a moving point. Play, PNG, and one-click video recording of the whole dashboard.

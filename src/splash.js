@@ -1,7 +1,7 @@
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.4';
+  OS.APP_VERSION = '1.4.1';
   const S = OS.Splash = {};
   const feat = (t, d) => h('div', { class: 'spf' }, h('b', {}, t), h('div', {}, d));
   const ico = {
@@ -36,7 +36,7 @@
     const all = h('div', { class: 'spall', style: { display: 'none' } }, ...older.map(([v, t]) => h('div', {}, h('b', {}, 'v' + v + ' '), t)));
     const tog = h('a', { href: '#', onclick: (e) => { e.preventDefault(); const o = all.style.display === 'none'; all.style.display = o ? '' : 'none'; tog.textContent = (o ? '▼' : '▶') + ' All updates'; } }, '▶ All updates');
     const el = h('div', { id: 'splash' }, h('div', { class: 'spin' },
-      h('div', { class: 'splogo' }, h('div', { class: 'spmark', html: '<svg viewBox="0 0 64 64"><path d="M10 56V14M54 56V14M10 14h44M10 35h44M10 14l44 21M54 14L10 35" fill="none" stroke="#1d2530" stroke-width="5" stroke-linecap="square"/><path d="M4 58h56" stroke="#1d2530" stroke-width="4"/></svg>' }), h('span', {}, 'OpenSees', h('em', {}, ' Studio'))),
+      h('div', { class: 'splogo' }, h('div', { class: 'spmark', html: OS.LOGO_SVG || '' }), h('span', {}, 'OpenSees', h('em', {}, ' Studio'))),
       h('h2', {}, 'From grid lines to collapse, one step at a time.'),
       h('p', { class: 'spsub' }, 'Nonlinear structural analysis — pre- and post-processor for OpenSees, with OpenSeesPy built in'),
       h('div', { class: 'spfs' },

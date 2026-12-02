@@ -27,7 +27,7 @@ jobs:
         working-directory: app
         run: |
           copy ..\dist\index.html index.html
-          pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --add-data "index.html;." --add-data "contoh;contoh" --collect-all openseespy --collect-all openseespywin --hidden-import webview studio_app.py
+          pyinstaller --noconfirm --clean --onedir --windowed --name OpenSeesStudio --icon icon.ico --add-data "index.html;." --add-data "contoh;contoh" --collect-all openseespy --collect-all openseespywin --hidden-import webview studio_app.py
       - name: Smoke test — the packaged exe runs OpenSees by itself
         working-directory: app
         shell: pwsh

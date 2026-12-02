@@ -69,7 +69,7 @@
     layout() {
       document.body.innerHTML = '';
       const app = h('div', { id: 'app' },
-        h('div', { id: 'titlebar' }, h('div', { class: 'logo', html: 'OpenSees <span>Studio</span>' }), h('span', { class: 'badge' }, 'OpenSeesPy'), h('div', { id: 'menubar' }),
+        h('div', { id: 'titlebar' }, h('div', { class: 'logo', html: (OS.LOGO_SVG ? `<i class="lgico">${OS.LOGO_SVG}</i>` : '') + 'OpenSees <span>Studio</span>' }), h('span', { class: 'badge' }, 'OpenSeesPy'), h('div', { id: 'menubar' }),
           h('div', { id: 'modeTabs' }, ...[['model', 'Pre-processing'], ['analysis', 'Analysis'], ['post', 'Post-processing']].map(([k, l]) => h('button', { id: 'tab_' + k, class: k === 'model' ? 'on' : '', onclick: () => this.setMode(k) }, l))),
           h('div', { id: 'modeSwitch' }, h('button', { id: 'mModel', class: 'on' }), h('button', { id: 'mPost' })),
           h('button', { class: 'tbtn', id: 'themeBtn', onclick: () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); $('#themeBtn').textContent = OS.theme === 'dark' ? 'Light mode' : 'Dark mode'; } }, OS.theme === 'dark' ? 'Light mode' : 'Dark mode'),

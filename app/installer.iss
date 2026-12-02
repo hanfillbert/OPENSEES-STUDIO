@@ -1,14 +1,16 @@
-; Inno Setup script — membuat installer Windows satu file (OpenSeesStudio-Setup.exe)
-; 1) Jalankan build_exe.bat dulu  2) Buka file ini di Inno Setup (gratis: jrsoftware.org)  3) Build
+; Inno Setup script — builds the one-file Windows installer (OpenSeesStudio-Setup.exe)
+; 1) Run build_exe.bat first  2) Open this file in Inno Setup (free: jrsoftware.org)  3) Build
 [Setup]
 AppName=OpenSees Studio
-AppVersion=1.4
+AppVersion=1.4.1
 DefaultDirName={autopf}\OpenSees Studio
 DefaultGroupName=OpenSees Studio
 OutputBaseFilename=OpenSeesStudio-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\OpenSeesStudio.exe
 
 [Files]
 Source: "dist\OpenSeesStudio\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs

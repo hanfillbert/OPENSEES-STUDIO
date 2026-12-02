@@ -296,3 +296,9 @@ html[data-theme=dark] #runbar{background:#1b1f25}
 #toolbar label.ck{white-space:nowrap}
 #toolbar .vsel select{min-width:80px!important;max-width:100px!important}
 #toolbar::-webkit-scrollbar{height:4px}
+
+/* app logo */
+#titlebar .logo{display:flex;align-items:center;gap:7px}
+#titlebar .lgico{display:inline-flex;width:24px;height:24px}
+#titlebar .lgico svg{width:24px;height:24px}
+#splash .spmark{width:84px;height:84px;background:none;padding:0}
