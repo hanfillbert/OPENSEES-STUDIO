@@ -13,8 +13,8 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 |---|---|---|---|
 | A1 | Drift SNI 1726 §7.8.6 dengan Cd, Ie, ρ dan Δa/hsx (Analysis Options) | P | ✓ 1.8 |
 | A2 | Peringatan FRP fl/f′c < 0,08 (ACI 440.2R-17 §12.1) | R/P | ✓ 1.8 |
-| A3 | Command Inspector: perintah OpenSees per objek + ekspor skrip .py / .tcl yang mudah dibaca | R | ▶ |
-| A4 | Rigid end offset / zona kaku joint balok–kolom (`geomTransf ... -jntOffset`) | P | ○ |
+| A3 | Command Inspector: perintah OpenSees per objek + ekspor skrip .py / .tcl yang mudah dibaca | R | ✓ 1.8 |
+| A4 | Rigid end offset / zona kaku joint balok–kolom (`geomTransf ... -jntOffset`) | P | ✓ 1.8 |
 | A5 | Pemeriksa model sebelum Run (mekanisme dari eigen, node lepas, massa nol, material/penampang hilang) | P | ○ |
 | A6 | Fiber section viewer: tegangan/regangan semua serat per step, garis netral, leleh/crushing | R | ○ |
 | A7 | Import DXF (grid, frame); Display Units untuk dialog input dan grafik | P | ○ |
@@ -39,6 +39,8 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | C2 | IDA → fragilitas lognormal per IO/LS/CP (◐ sudah ada) + CMR, SSF, ACMR ala FEMA P695 | ◐ |
 | C3 | Sensitivitas dan Monte Carlo (f′c, fy, redaman, massa) dengan sampling LHS, banyak proses paralel | ○ |
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ○ |
+| C6 | Metrik kerusakan per elemen: indeks Park–Ang, energi histeresis, residual drift (◐ residual drift lantai sudah ada) | ◐ |
+| C7 | Model besar dengan OpenSees paralel (OpenSeesMP / OpenSeesPy MPI): kelayakan di exe Windows perlu diuji dulu | ○ |
 | C5 | Paket validasi benchmark (Noh 2017 sudah ada; tambah benchmark PEER/NEES yang datanya terbuka) dengan laporan selisih | ◐ |
 
 ## Fase D — fitur proyek praktis
@@ -51,8 +53,21 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | D4 | Pelat dan fondasi rakit shell + pegas Winkler | ◐ (pegas Winkler sebagian ada) |
 | D5 | Retrofit: jaket beton, bracing baja, FRP; bandingkan pada model yang sama | ○ |
 | D6 | Heatmap kerusakan per lantai (rotasi sendi / regangan beton terhadap waktu) | ○ |
+| D8 | Impor SAP2000/ETABS (.s2k/.e2k): ◐ geometri, material, penampang, tumpuan sudah ada → tambah beban, load case, kombinasi | ◐ |
+| D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ◐ |
+| D10 | Laporan proyek siap serah bergaya konsultan (Word/PDF: cover, tabel SNI, gambar); ◐ laporan HTML/PDF sudah ada | ◐ |
+| D11 | Pemeriksaan kinerja ASCE 41 per elemen: status lolos/gagal + usulan retrofit (◐ status sendi IO/LS/CP sudah ada) | ◐ |
 | D7 | Staged construction (◐ sudah ada: zmax per tahap) — P-Δ selama konstruksi dan laporan | ◐ |
 
-Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model. Ditunda pengguna: GPC/geopolimer.
+## Fase E — kualitas software dan bahan ajar
+
+| # | Butir | Status |
+|---|---|---|
+| E1 | Undo/redo penuh (◐ ada untuk edit model) dan autosave (◐ ada di browser storage) → autosave ke file + riwayat versi model | ◐ |
+| E2 | Manual pengguna dan tutorial langkah demi langkah di dalam aplikasi (◐ Quick Guide sudah ada) | ◐ |
+| E3 | Library contoh kasus terorganisir (kategori: belajar, validasi, gedung, dinding, isolasi, SSI, …) yang dibuka dari aplikasi, dengan deskripsi dan hasil acuan | ○ |
+
+Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
+analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
 Urutan kerja: A → B (B7 di akhir fase B) → D1–D2 → C1–C2 → sisanya menurut permintaan pengguna.
