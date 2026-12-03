@@ -105,7 +105,7 @@
     });
     return { head: ['Beam', 'Section', 'M3 max (+) (kNm)', 'combo', 'M3 min (−) (kNm)', 'combo', 'As req bottom (mm²)', 'As req top (mm²)', 'As prov. bottom (mm²)', 'As prov. top (mm²)', 'φMn+ (kNm)', 'φMn− (kNm)',
       'Vu (kN)', 'Vg 1.2D+1.0L (kN)', 'ΣMpr (kNm)', 'ln (m)', 'Ve (kN)', 'Vc in hinge zone', 'Av/s req (mm²/mm)', 'Av/s prov.', 's max hinge zone (mm)', 'Tu (kNm)', 'φTth (kNm)', 'At/s req (mm²/mm)', 'Al req (mm²)', 'D/C ratio', 'governing', 'remarks', 'Check'], rows,
-      note: `SNI 2847:2019 (ACI 318-19), special moment frame beams. Flexure §9.5 / §22.2 (φ 0.9, singly reinforced per face), As,min §9.6.1 (or 4/3 As req); shear §22.5 (Vc = 0.17√f′c·bw·d, Vs ≤ 0.66√f′c·bw·d, φ 0.75); ` +
+      note: `ACI 318-19 (identical to SNI 2847:2019), special moment frame beams. Flexure §9.5 / §22.2 (φ 0.9, singly reinforced per face), As,min §9.6.1 (or 4/3 As req); shear §22.5 (Vc = 0.17√f′c·bw·d, Vs ≤ 0.66√f′c·bw·d, φ 0.75); ` +
         `capacity design §18.6.5: Ve = (Mpr⁺ + Mpr⁻)/ln + Vg with Mpr at 1.25 fy, φ = 1, ln = length − ½(column depths at both ends), Vg from 1.2D + 1.0L of the linear dead / live cases; Vc = 0 when (Mpr⁺+Mpr⁻)/ln ≥ ½Ve; hoops in 2h: s ≤ min(d/4, 6db, 150). ` +
         `Torsion §22.7: Tth = 0.083√f′c·Acp²/pcp, At/s = Tu/(φ·2Ao·fyt) (θ 45°, Ao = 0.85Aoh), Al = At/s·ph, section limit §22.7.7.1; stirrups Av/s + 2At/s. Forces from the ${src === 'combos' ? 'chosen load combinations' : 'linear load cases (no combinations defined)'}. ` +
         'Assumptions: outer layer bars = As per face; M3 + = bottom in tension (element local axes); compression steel and slab flange ignored (they raise Mpr — check Ve with the real top steel incl. slab bars).' };
@@ -181,7 +181,7 @@
         fix(rho * 100), fix(vmax, 1), fix(MprC, 1), fix(Ve, 1), Vc === 0 ? 'Vc = 0' : fix(Vc, 1), fix(phiVn, 1), Math.floor(sMax), fix(g.r, 3), fix(rv, 3), fix(rMax, 3), fl.join('; '), rMax <= 1 && !fl.some(x => /BUCKLING|ρ </.test(x)) ? 'OK' : 'NOT OK']);
     });
     return { head: ['Column', 'Section', 'Governing combo', 'Pu (kN, + comp.)', 'Mu2 (kNm)', 'Mu3 (kNm)', 'φMn2 at Pu (kNm)', 'φMn3 at Pu (kNm)', 'φ', 'φPn,max (kN)', 'klu/r (3 / 2)', 'δns (3 / 2)', 'ρ (%)', 'Vu max (kN)', 'Mpr (kNm)', 'Ve (kN)', 'Vc (kN)', 'φVn (kN)', 's max lo (mm)', 'P–M–M ratio', 'shear ratio', 'D/C ratio', 'remarks', 'Check'], rows,
-      note: `SNI 2847:2019 (ACI 318-19), special moment frame columns. Mn(Pu) by strain compatibility §22.2 (εcu = 0.003, 0.85f′c block over β1c, elastic–perfectly plastic bars, displaced concrete subtracted); φ from the net tensile strain εt, Table 21.2.2 (0.65 → 0.90); φPn,max = 0.65·0.80·[0.85f′c(Ag − Ast) + fy·Ast] (§22.4.2); biaxial Mu2/φMn2 + Mu3/φMn3 ≤ 1 (conservative linear). ` +
+      note: `ACI 318-19 (identical to SNI 2847:2019), special moment frame columns. Mn(Pu) by strain compatibility §22.2 (εcu = 0.003, 0.85f′c block over β1c, elastic–perfectly plastic bars, displaced concrete subtracted); φ from the net tensile strain εt, Table 21.2.2 (0.65 → 0.90); φPn,max = 0.65·0.80·[0.85f′c(Ag − Ast) + fy·Ast] (§22.4.2); biaxial Mu2/φMn2 + Mu3/φMn3 ≤ 1 (conservative linear). ` +
         (pdelta ? 'Second-order effects: P-Δ is in the analysis (geomTransf PDelta on columns), no magnification applied. ' : 'No P-Δ in the analysis: nonsway magnification §6.6.4.5 (k = 1, lu = length − beam depth, (EI)eff = 0.4EcIg/(1+0.6), Cm from the end moments, Mmin = Pu(15+0.03h)); for sway frames turn on P-Δ (Analysis Options). ') +
         `Shear §18.7.6: Ve = 2Mpr/lu, Mpr = Mn(Pu) with 1.25 fy (φ = 1), ≥ analysis shear; Vc = 0 if Pu < Ag·f′c/20, else 0.17(1 + Nu/14Ag)√f′c·b·d. Hoops in lo: s ≤ min(b/4, 6db, 150). ρ 1–6 % (§18.7.4.1). Forces from the ${src === 'combos' ? 'chosen load combinations' : 'linear load cases'}. Strong column–weak beam: separate table.` };
   };
@@ -268,7 +268,7 @@
         [st.cls.compF, st.cls.flexF].filter(Boolean).join(' / '), w.eq || '', fix(w.r, 3), fl.join('; '), w.r <= 1 ? 'OK' : 'NOT OK']);
     });
     return { head: ['Frame', 'Section', 'Type', 'L (m)', 'Governing combo', 'Pr (kN, − comp.)', 'Mr3 incl. B1 (kNm)', 'Mr2 incl. B1 (kNm)', 'Vr2 (kN)', 'φPn comp. (kN)', 'φPn tens. (kN)', 'φMn3 (kNm)', 'φMn2 (kNm)', 'φVn (kN)', 'KL/r', 'Q', 'B1', 'class (compression / flexure)', 'Equation', 'D/C ratio', 'remarks', 'Check'], rows,
-      note: `SNI 1729:2020 / AISC 360-16 LRFD: Table B4.1 classes; E3 with E7 reduction Q (K = 1, L = member length); D2; F2 (LTB, Lb = L, Cb = 1), F3 flange local buckling, web noncompact/slender → My (F4/F5 simplified), F6, F7, F8; G2 (Cv1); H1-1; ` +
+      note: `AISC 360-16 LRFD (identical to SNI 1729:2020): Table B4.1 classes; E3 with E7 reduction Q (K = 1, L = member length); D2; F2 (LTB, Lb = L, Cb = 1), F3 flange local buckling, web noncompact/slender → My (F4/F5 simplified), F6, F7, F8; G2 (Cv1); H1-1; ` +
         `B1 = Cm/(1 − Pr/Pe1) ≥ 1, Cm = 0.6 − 0.4 M1/M2 from the member end moments (Appendix 8). ${pdelta ? 'B2: P-Δ is in the analysis.' : 'B2 NOT included — turn on P-Δ in Analysis Options for sway effects.'} Forces from the ${src === 'combos' ? 'chosen load combinations' : 'linear load cases'}. Not included: connections, seismic provisions SNI 7860.` };
   };
 })(window);

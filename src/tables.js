@@ -149,7 +149,7 @@
   add('Results', 'Plastic hinges', ({ r }) => { const t = OS.PostX && OS.PostX.tables ? OS.PostX.tables('hinges', r) : null; return t || { head: [], rows: [] }; }, { needsR: true, needsCase: true });
   add('Results', 'Strong column – weak beam', ({ key }) => { const rows = OS.PostX && OS.PostX.scwb ? OS.PostX.scwb(key) : [];
     return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Direction', 'n beams', 'n columns', 'ΣMnb (kNm)', 'ΣMnc (kNm)', 'ΣMnc/ΣMnb', 'Check'], rows: rows.map(o => [o.node, o.x, o.y, o.z, o.dir, o.nb, o.nc, o.Mnb, o.Mnc, o.ratio ?? '-', o.ok ? 'OK (≥ 1.2)' : 'NOT OK']),
-      note: 'Mn from the fiber interaction diagram (εcu = 0.003) — columns at the axial load of the case, beams at P = 0. SNI 2847:2019 §18.7.3.2: ΣMnc ≥ (6/5)·ΣMnb. Slab contribution not included.' }; }, { needsR: true, needsCase: true });
+      note: 'Mn from the fiber interaction diagram (εcu = 0.003) — columns at the axial load of the case, beams at P = 0. ACI 318-19 (SNI 2847:2019) §18.7.3.2: ΣMnc ≥ (6/5)·ΣMnb. Slab contribution not included.' }; }, { needsR: true, needsCase: true });
   const cutTable = (kind, head0) => ({ r, sd }) => { const d = r && r.cuts ? side(r.cuts, sd) : null; if (!d) return { head: [], rows: [], note: 'No ' + kind + ' forces in these results (define them before running: Define › Section Cuts / Pier Labels / Spandrel Labels).' };
     const rows = Object.entries(d).map(([k, v]) => { const p = k.split('|'); const isK = kind === 'section cut'; if (isK ? p.length !== 1 : p.length !== 3) return null; if (!isK) { const want = kind === 'pier' ? /^(Top|Bottom)$/ : /^(Left|Right)$/; if (!want.test(p[2])) return null; }
       return (isK ? [p[0]] : [p[1], p[0], p[2]]).concat(v); }).filter(Boolean);
@@ -163,9 +163,9 @@
   add('Results', 'Time history: peak story response', ({ r }) => (r && r.driftEnv ? { head: ['Story', 'Peak drift', 'Residual drift', 'Peak floor acceleration (g)'], rows: Object.keys(r.driftEnv).reverse().map(k => [k, r.driftEnv[k], (r.residualDrift || {})[k] ?? '', (r.pfa || {})[k] ?? '']) } : { head: [], rows: [], note: 'Choose a time-history case.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
 
   // ======================= DESIGN (checks with the chosen combinations) =======================
-  add('Design', 'Concrete design: beams (SNI 2847)', ({ R }) => OS.Design.concreteBeams(R), { needsR: true });
-  add('Design', 'Concrete design: columns (SNI 2847)', ({ R }) => OS.Design.concreteColumns(R), { needsR: true });
-  add('Design', 'Steel design: frames (SNI 1729 / AISC 360)', ({ R }) => OS.Design.steelFrames(R), { needsR: true });
+  add('Design', 'Concrete design: beams (ACI 318-19)', ({ R }) => OS.Design.concreteBeams(R), { needsR: true });
+  add('Design', 'Concrete design: columns (ACI 318-19)', ({ R }) => OS.Design.concreteColumns(R), { needsR: true });
+  add('Design', 'Steel design: frames (AISC 360-16)', ({ R }) => OS.Design.steelFrames(R), { needsR: true });
   // ======================= CATEGORIES =======================
   const CAT = {
     'Story data': 'System Data', 'Grid lines': 'System Data',

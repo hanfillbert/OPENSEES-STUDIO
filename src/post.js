@@ -879,7 +879,7 @@
     },
     tables() {
       const R = this.R; const wrap = h('div', { style: { padding: '8px' } });
-      const sel = h('select'); [['hinges', 'Plastic hinges: θp, energy, Park-Ang DI'], ['scwb', 'Strong column–weak beam check (SNI 2847)'], ['energy', 'Global energy ∫V·du'], ['modal', 'Modal mass participation'], ['base', 'Reaction resultants per case/combination'], ['story', 'Story displacements & drifts'], ['frames', 'Frame forces (max per element)'], ['joints', 'Joint displacements'], ['reac', 'Support reactions']].forEach(([v, t]) => sel.append(h('option', { value: v }, t)));
+      const sel = h('select'); [['hinges', 'Plastic hinges: θp, energy, Park-Ang DI'], ['scwb', 'Strong column–weak beam check (ACI 318-19)'], ['energy', 'Global energy ∫V·du'], ['modal', 'Modal mass participation'], ['base', 'Reaction resultants per case/combination'], ['story', 'Story displacements & drifts'], ['frames', 'Frame forces (max per element)'], ['joints', 'Joint displacements'], ['reac', 'Support reactions']].forEach(([v, t]) => sel.append(h('option', { value: v }, t)));
       sel.value = this._tsel || 'base'; const out = h('div', { style: { overflow: 'auto', maxHeight: '36vh', marginTop: '6px' } });
       let rows = [], head = [];
       const build = () => {

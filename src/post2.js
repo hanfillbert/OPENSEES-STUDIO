@@ -61,7 +61,7 @@
     }
     if (key === 'scwb') {
       const rows = X.scwb(P().st.key); return { head: ['Joint', 'X', 'Y', 'Z', 'Direction', 'n beams', 'n columns', 'ΣMnb', 'ΣMnc', 'ΣMnc/ΣMnb', 'Status'], rows: rows.map(o => [o.node, o.x, o.y, o.z, o.dir, o.nb, o.nc, o.Mnb, o.Mnc, o.ratio ?? '-', o.ok ? 'OK (≥1.2)' : 'NOT OK']),
-        note: 'Mn from the fiber interaction diagram (εcu = 0.003, material envelope) — columns at the axial load of the active case, beams at P = 0. SNI 2847:2019 §18.7.3.2: ΣMnc ≥ (6/5)ΣMnb. Slab/flange contribution not included.' };
+        note: 'Mn from the fiber interaction diagram (εcu = 0.003, material envelope) — columns at the axial load of the active case, beams at P = 0. ACI 318-19 (SNI 2847:2019) §18.7.3.2: ΣMnc ≥ (6/5)ΣMnb. Slab/flange contribution not included.' };
     }
     if (key === 'energy') {
       const rows = []; Object.entries(R.cases).forEach(([k, c]) => { const e = X.globalEnergy(c); if (e) rows.push([k, c.caseType, e[e.length - 1], Math.max(...e.map(Math.abs))]); });
