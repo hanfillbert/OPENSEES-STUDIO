@@ -91,11 +91,12 @@
         ['File', [['New Model (Template)…', () => D.newModel(), 'Ctrl+N'], ['Open Model (.json)…', () => this.openFile()], ['Save Model (.json)', () => this.saveFile(), 'Ctrl+S'], '-',
           ['Import ETABS (.e2k) / SAP2000 (.s2k)…', () => OS.Import.dialog()], ['Export Script OpenSeesPy (.py)…', () => (D.exportPy || D.runDialog)()], ['Open Run Results (all cases of a run)…', () => OS.Local.openRuns()], ['Import Analysis Results (.json)…', () => this.importResults()], '-', ['Example: Building + core wall', () => this.loadExample('core')], ['Example: 3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Example: Base isolation', () => this.loadExample('iso')]]],
         ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Move…', () => OS.Edit.move(), 'Ctrl+M'], ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
+        ['Select', OS.Sel.menu()],
         ['Define', [['#Properties'], ['Rebar / Profile / Grade Database…', () => D.database()], ['Material (concrete, steel)…', () => D.materials()], ['Hinges, Springs, Gaps & Dampers…', () => D.uniaxial()], ['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab/Wall)…', () => D.shellSections()], ['Link / Spring…', () => D.links()], '-', ['#Loads'], ['Functions (Spectrum & Time History)…', () => D.functions()], ['Load Pattern…', () => D.patterns()], ['Load Case…', () => D.cases()], ['Load Combination…', () => D.combos()], ['Mass Source…', () => D.massSource()], '-', ['Floor Diaphragms…', () => D.diaphragms()], ['Stories & Grids…', () => D.storiesGrids()]]],
         ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
         ['Assign', [['Loads… (joints / frames / areas)', () => D.assignLoad()], '-', ['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
         ['Analyze', [['Check Model', () => D.checkModel()], ['Analysis Options…', () => D.analysisOptions()], ['Solver Settings…', () => D.solverSettings()], ['Set Load Cases to Run…', () => D.runCases()], '-', ['Run Analysis…', () => D.runDialog(), 'F5'], ['Export Script .py…', () => (D.exportPy || D.runDialog)()], ['Import Results…', () => this.importResults()], '-', ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()], ['Create Report (HTML/PDF)…', () => OS.PostX.report()], ['Modal Results (periods, frequencies, mass participation)…', () => { if (!this.R) return OS.say('Run an analysis with a Modal case first.'); if (this.mode !== 'post') this.setMode('post'); OS.Post.modalWindow(); }], ['Response Dashboard (3D + story profiles + history)…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); }], ['Export Step Animation (MP4 / WebM)…', () => OS.PostX.animate()]]],
-        ['View', [['Model Explorer (left panel) — show / hide', () => this.toggleLeft(), 'Ctrl+E'], ['Properties / Results Panel (right) — show / hide', () => this.toggleRight(), 'Ctrl+Shift+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
+        ['View', [['Show Tables… (model & results, Excel)', () => OS.Tables.open(), 'Ctrl+T'], '-', ['Model Explorer (left panel) — show / hide', () => this.toggleLeft(), 'Ctrl+E'], ['Properties / Results Panel (right) — show / hide', () => this.toggleRight(), 'Ctrl+Shift+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
         ['Help', [['Start Screen…', () => OS.Splash.show()], ['Quick Guide', () => D.help()], ['About', () => D.about()]]],
       ];
     },
@@ -122,7 +123,7 @@
         btn('brace', 'Draw brace', () => this.setTool('drawBrace'), 't_drawBrace', 'Brace'), btn('slab', 'Draw slab (click inside a grid bay, or polygon points)', () => this.setTool('drawSlab'), 't_drawSlab', 'Slab'), btn('wall', 'Draw wall (2 points in plan / 4 points)', () => this.setTool('drawWall'), 't_drawWall', 'Wall'),
         btn('hole', 'Draw opening in a slab / wall', () => this.setTool('drawOpening'), 't_drawOpening', 'Opening'), btn('link', 'Draw 2-joint link', () => this.setTool('drawLink'), 't_drawLink', 'Link'),
         h('label', { class: 'vsel' }, 'Section', h('select', { id: 'tbSec', title: 'Section used by the draw tools', onchange: (e) => this.setCurSec(e.target.value) })),
-        h('label', { class: 'ck', title: 'Draw on all similar stories at once' }, h('input', { type: 'checkbox', id: 'tbAll', onchange: (e) => { this.allStories = e.target.checked; } }), 'All stories'),
+        h('label', { class: 'vsel', title: 'Story scope: drawing and selection in plan view act on this story only, on all stories, or on the similar stories (Define › Stories & Grids › Similar to)' }, 'Stories', h('select', { id: 'tbScope', onchange: (e) => OS.Sel.setScope(e.target.value) }, h('option', { value: 'one' }, 'One story'), h('option', { value: 'all' }, 'All stories'), h('option', { value: 'similar' }, 'Similar stories'))),
         h('span', { class: 'sep' }),
         btn('sup', 'Assign supports', () => OS.Dlg.assignRestraint(), null, 'Support'), btn('load', 'Assign loads to the selected joints / frames / areas', () => OS.Dlg.assignLoad(), null, 'Load'), btn('grid', 'Edit grid lines & stories', () => OS.Dlg.storiesGrids(), null, 'Grids'),
         h('span', { class: 'sep' }),
@@ -226,6 +227,7 @@
       it('Shell sections', () => D.shellSections(), M.shellSections.length > 0, M.shellSections.length);
       it('Links / springs', () => D.links(), M.links.length > 0, M.links.length);
       it('Section database', () => D.database(), true);
+      it('Show tables (model & results)', () => OS.Tables.open(), true);
       sec('Topology');
       it('Joints', () => D.dbTables('Joint'), M.nodes.length > 0, M.nodes.length);
       it('Frames', () => D.dbTables('Frame (assignment)'), M.frames.length > 0, M.frames.length);
@@ -353,11 +355,12 @@
     },
     onPick(p, add) {
       if (this.mode === 'post') { OS.Post.onPick(p); return; }
-      if (!add) this.sel.clear();
-      if (p) { if (this.sel.has(p.o.id) && add) this.sel.delete(p.o.id); else this.sel.add(p.o.id); }
-      this.refreshSel();
+      OS.Sel.remember(); if (!add) this.sel.clear();
+      const plan = this.viewer.view.type === 'Plan', grp = p ? (plan ? OS.Sel.expand([p.o.id]) : [p.o.id]) : [];
+      if (p) { if (this.sel.has(p.o.id) && add) grp.forEach(i => this.sel.delete(i)); else grp.forEach(i => this.sel.add(i)); }
+      this.refreshSel(); if (grp.length > 1) this.toast(`${grp.length} objects (${OS.Sel.scope === 'all' ? 'all stories' : 'similar stories'})`, 1500);
     },
-    onBoxSelect(ids, add) { if (!add) this.sel.clear(); ids.forEach(i => this.sel.add(i)); this.refreshSel(); },
+    onBoxSelect(ids, add) { OS.Sel.remember(); if (!add) this.sel.clear(); (this.viewer.view.type === 'Plan' ? OS.Sel.expand(ids) : ids).forEach(i => this.sel.add(i)); this.refreshSel(); },
     onDblClick(hv) { if (!hv || this.mode === 'post') return; if (hv.t === 'frame') OS.Dlg.frameSections(hv.o.sec); else if (hv.t === 'area') OS.Dlg.shellSections(hv.o.sec); else if (hv.t === 'node') { this.sel.clear(); this.sel.add(hv.o.id); OS.Dlg.assignRestraint(); } },
     onRightClick() { if (this.tool.startsWith('draw')) { if (this.viewer.poly && this.drawPts.length >= 3) return this.finishPoly(); this.drawPts = []; this.viewer.rubber = null; this.viewer.poly = null; this.viewer.dirty = true; } },
     selectAll() { this.M.nodes.forEach(n => this.sel.add(n.id)); this.M.frames.forEach(n => this.sel.add(n.id)); this.M.areas.forEach(n => this.sel.add(n.id)); this.M.linkEls.forEach(n => this.sel.add(n.id)); this.refreshSel(); },
@@ -375,7 +378,7 @@
     },
     // ---------- drawing ----------
     storyIdx(z) { return this.M.stories.findIndex(s => Math.abs(s.elev - z) < 1e-3); },
-    targetStories(k) { const n = this.M.stories.length; if (!this.allStories) return [k]; return Array.from({ length: n - 1 }, (_, i) => i + 1); },
+    targetStories(k) { return OS.Sel.targetStories(k); },
     unproject2D(x, y) {
       const v = this.viewer, c = v.cam; const sx = (x - v.W / 2 - c.ox) / c.scale, sy = (v.H / 2 + c.oy - y) / c.scale;
       if (v.view.type === 'Plan') return [c.tx + sx, c.ty + sy, this.M.stories[v.view.story].elev];
@@ -466,8 +469,11 @@
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === 'z') { e.preventDefault(); this.doUndo(); }
       else if (e.ctrlKey && k === 'y') { e.preventDefault(); this.doRedo(); }
-      else if (e.ctrlKey && k === 's') { e.preventDefault(); this.saveFile(); }
-      else if (e.ctrlKey && k === 'a') { e.preventDefault(); this.selectAll(); }
+      else if (e.ctrlKey && !e.shiftKey && k === 's') { e.preventDefault(); this.saveFile(); }
+      else if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); OS.Sel.dialog(); }
+      else if (e.ctrlKey && k === 't') { e.preventDefault(); OS.Tables.open(); }
+      else if (e.ctrlKey && k === 'p') { e.preventDefault(); OS.Sel.previous(); }
+      else if (e.ctrlKey && k === 'a') { e.preventDefault(); OS.Sel.remember(); this.selectAll(); }
       else if (e.ctrlKey && k === 'c') { e.preventDefault(); OS.Edit.copy(); }
       else if (e.ctrlKey && k === 'v') { e.preventDefault(); OS.Edit.paste(); }
       else if (e.ctrlKey && k === 'd') { e.preventDefault(); OS.Edit.replicate(); }

@@ -780,9 +780,11 @@
     st.forEach((s, i) => { s._old = s.elev; s.h = i ? +(s.elev - st[i - 1].elev).toFixed(4) : 0; }); gx.forEach(g => { g._old = g.c; }); gy.forEach(g => { g._old = g.c; });
     const tS = h('table', { class: 't' }), tX = h('table', { class: 't' }), tY = h('table', { class: 't' });
     const drawS = () => {
-      tS.innerHTML = ''; tS.append(h('tr', {}, h('th', {}, 'Story'), h('th', {}, 'Height (m)'), h('th', {}, 'Elevation (m)'), h('th', {}, '')));
+      tS.innerHTML = ''; tS.append(h('tr', {}, h('th', {}, 'Story'), h('th', {}, 'Height (m)'), h('th', {}, 'Elevation (m)'), h('th', { title: 'Stories with the same master are selected / assigned together when the story scope (status bar) is "Similar stories"' }, 'Similar to'), h('th', {}, '')));
       let z = st[0].elev; st.forEach((s, i) => { if (i) { z += s.h; s.elev = +z.toFixed(4); } });
-      st.slice().reverse().forEach(s => { const i = st.indexOf(s); tS.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: s.name, onchange: e => { s.name = e.target.value.trim() || s.name; } })), h('td', {}, i ? h('input', { type: 'number', step: 'any', value: s.h, onchange: e => { s.h = parseFloat(e.target.value) || s.h; drawS(); } }) : '—'), h('td', {}, s.elev.toFixed(3)), h('td', {}, i ? h('a', { href: '#', onclick: e => { e.preventDefault(); st.splice(i, 1); drawS(); } }, 'delete') : ''))); });
+      st.slice().reverse().forEach(s => { const i = st.indexOf(s); tS.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: s.name, onchange: e => { s.name = e.target.value.trim() || s.name; } })), h('td', {}, i ? h('input', { type: 'number', step: 'any', value: s.h, onchange: e => { s.h = parseFloat(e.target.value) || s.h; drawS(); } }) : '—'), h('td', {}, s.elev.toFixed(3)),
+        h('td', {}, i ? (() => { const sel = h('select', { onchange: e => { s.similarTo = e.target.value || undefined; } }, h('option', { value: '' }, '—'), ...st.filter((x, k) => k && x !== s).map(x => h('option', { value: x.name }, x.name))); sel.value = s.similarTo || ''; return sel; })() : ''),
+        h('td', {}, i ? h('a', { href: '#', onclick: e => { e.preventDefault(); st.splice(i, 1); drawS(); } }, 'delete') : ''))); });
     };
     const drawG = (t, list, ax) => { t.innerHTML = ''; t.append(h('tr', {}, h('th', {}, 'Grid ' + ax), h('th', {}, 'Coordinate (m)'), h('th', {}, ''))); list.forEach((g, i) => t.append(h('tr', {}, h('td', { class: 'l' }, h('input', { value: g.id, onchange: e => { g.id = e.target.value.trim() || g.id; } })), h('td', {}, h('input', { type: 'number', step: 'any', value: g.c, onchange: e => { g.c = parseFloat(e.target.value); } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); list.splice(i, 1); drawG(t, list, ax); } }, 'delete'))))); };
     drawS(); drawG(tX, gx, 'X'); drawG(tY, gy, 'Y');
@@ -797,7 +799,7 @@
         mv('z', st.map(s => ({ _old: s._old, c: s.elev }))); mv('x', gx); mv('y', gy);
         m.nodes.forEach(n => ['x', 'y', 'z'].forEach(a => { if (n['_' + a] != null) { n[a] = n['_' + a]; delete n['_' + a]; } }));
         const oldNames = m.stories.map(s => s.name);
-        m.stories = st.map(s => ({ name: s.name, elev: s.elev })).sort((a, b) => a.elev - b.elev);
+        m.stories = st.map(s => Object.assign({ name: s.name, elev: s.elev }, s.similarTo && st.some(x => x.name === s.similarTo && x !== s) ? { similarTo: s.similarTo } : {})).sort((a, b) => a.elev - b.elev);
         m.stories.forEach((s, i) => { if (oldNames[i] && oldNames[i] !== s.name && m.diaphragms[oldNames[i]] != null) { m.diaphragms[s.name] = m.diaphragms[oldNames[i]]; } if (i && m.diaphragms[s.name] == null) m.diaphragms[s.name] = true; });
         m.grids.x = gx.map(g => ({ id: g.id, c: g.c })).sort((a, b) => a.c - b.c); m.grids.y = gy.map(g => ({ id: g.id, c: g.c })).sort((a, b) => a.c - b.c);
         D.close(); A().viewer.fit();
@@ -996,7 +998,9 @@
 <li>Advanced: <b>Hinge properties = Choose a material</b> → a material from Define › Hinges, Springs, Gaps &amp; Dampers (category plastic hinge: IMK by direct input, Hysteretic, Pinching4 …), also for non-RC sections.</li></ol>
 
 <h4>5 · Draw, assign, loads</h4>
-<ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan; tick <i>All stories</i>).</li>
+<ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan).</li>
+<li><b>Stories</b> (toolbar): <i>One story</i> / <i>All stories</i> / <i>Similar stories</i> — drawing and clicking / box-selecting in Plan act on that set of stories. Similar stories are set in Define › Stories &amp; Grids (column <i>Similar to</i>).</li>
+<li><b>Select</b> menu: joints, supports, columns, beams, braces, slabs, walls, links; invert; previous selection (Ctrl+P); <b>Select / Deselect by Properties</b> (Ctrl+Shift+S): object type × story × section × material × grid line × loaded pattern, operation add / remove / replace.</li>
 <li>Assign: select objects → sections, releases, restraints, springs, loads, monitors.</li>
 <li>Load patterns, mass source (Define), rigid diaphragms; ground motions in Functions (El Centro and Chi-Chi included).</li></ul>
 
@@ -1004,13 +1008,15 @@
 <ul><li>Cases: Linear static, <b>Modal</b> (number of modes ≥ 90 % mass), Response spectrum, Nonlinear static (gravity), <b>Pushover</b> (to collapse), <b>Time history</b> (NLTHA), <b>IDA</b>.</li>
 <li><b>Run (F5)</b>: tick the cases to run in the Run window (All / None / Only nonlinear). The run bar shows progress, live response and convergence.</li>
 <li><b>Analyze › Solver Settings</b>: constraints, system, test, algorithm, integrator (Newmark / HHT / Generalized-α), element iterations. Failed steps are sub-stepped automatically.</li>
-<li><b>Analyze › Analysis Options › Computer</b>: parallel processes and threads for this PC (Auto = about the number of physical cores, max one per 2 GB RAM); max size of stored steps per case.</li></ul>
+<li><b>Analyze › Analysis Options › Computer</b>: parallel processes and threads for this PC (Auto = about the number of physical cores, max one per 2 GB RAM); max size of stored steps per case; how often a long pushover / time history saves its partial results.</li>
+<li><b>Stopped run?</b> (Cancel, app closed, PC off, error) — the finished cases are saved after each case and long cases save partial results every 10 min. Open Run › the window shows the earlier run → <b>Resume</b>: the finished nonlinear cases are kept (only if model and case are unchanged) and only the rest is run. An interrupted case starts again from its beginning.</li></ul>
 
 <h4>7 · Results</h4>
 <ul><li><b>Post-processing</b>: choose the case; contours (displacement, stresses, N V M T), deformed shape, <b>mode shapes</b> (animated), crack / yield maps, plastic hinge states B/IO/LS/CP/C/E, damage, story charts.</li>
 <li><b>Analyze › Modal Results</b>: T, f, ω, Γ, effective masses, mass participation and the mode where 90 % is reached; click a mode to see its shape.</li>
 <li>Charts: + Add Chart; every chart has <b>Backbone</b>, <b>Excel</b>, CSV, PNG. <b>⤓ Export all data to Excel</b> for the whole case.</li>
 <li><b>Response dashboard</b>: 3D + profiles + histories; style Studio or <b>Paper (clean)</b>; ⚙ per panel (title, labels, ranges, colours, legend); templates; PNG, MP4 (16:9, 9:16, 4:5, 1:1), Data → Excel.</li>
+<li><b>View › Show Tables</b> (Ctrl+T): all model tables (stories, materials, sections, joints, frames, areas, loads, cases, mass per story, centre of mass, joint masses, quantities) and result tables (summary, periods, mass participation, base / joint reactions, joint displacements, story displacements, drifts, story shear, story stiffness &amp; soft story, torsional irregularity, frame forces, hinges, capacity curve, NLTHA peaks) — filter by case / story, Excel / CSV, or tick several tables → one Excel file.</li>
 <li><b>File › Open Run Results</b>: every run with all its processes (state, files, log) — load the merged results again later.</li></ul>
 
 <h4>Mouse</h4><p>Right-drag = orbit · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right inside, right→left crossing) · double-click = edit.</p>

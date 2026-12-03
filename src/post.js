@@ -588,7 +588,7 @@
       const d = $('#dock'); d.innerHTML = '';
       const tab = (k, t) => h('button', { class: 'tb' + (this.dockTab === k ? ' on' : ''), onclick: () => { this.dockTab = k; this.renderDock(); } }, t);
       d.append(h('div', { class: 'docktabs' }, tab('charts', `Charts (${this.charts.length})`), tab('tables', 'Tables'), h('span', { class: 'sp' }),
-        h('button', { class: 'btn', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'tb', title: 'Shrink/enlarge panel', onclick: () => { d.style.maxHeight = d.style.maxHeight === '30vh' ? '55vh' : d.style.maxHeight === '55vh' ? '7vh' : '30vh'; A().viewer.resize(); } }, '⇕')));
+        h('button', { class: 'btn', onclick: () => this.chartDialog() }, '+ Add Chart'), h('button', { class: 'btn', title: 'All model and result tables, Excel export (Ctrl+T)', onclick: () => OS.Tables.open('Story drifts') }, 'Show Tables…'), h('button', { class: 'tb', title: 'Shrink/enlarge panel', onclick: () => { d.style.maxHeight = d.style.maxHeight === '30vh' ? '55vh' : d.style.maxHeight === '55vh' ? '7vh' : '30vh'; A().viewer.resize(); } }, '⇕')));
       if (this.dockTab === 'charts') { const g = h('div', { class: 'cards' }); this.charts.forEach(c => g.append(this.card(c))); if (!this.charts.length) g.append(h('div', { class: 'muted' }, 'No charts yet. Click "+ Add Chart".')); d.append(g); setTimeout(() => this.charts.forEach(c => this.drawChart(c)), 30); }
       else d.append(this.tables());
       setTimeout(() => A().viewer.resize(), 40);
