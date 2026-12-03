@@ -13,6 +13,7 @@
   const topZ = (m, ids) => Math.max(...ids.map(id => (OS.nodeById(m, id) || { z: NaN }).z));
   const ana = () => { if (!T._a || T._aM !== M() || T._aV !== A().undo.length) { T._a = OS.buildAnalysis(OS.clone(M())); T._aM = M(); T._aV = A().undo.length; } return T._a; };
   const num = v => typeof v === 'number' && isFinite(v) ? v : v ?? '';
+  T.ana = () => ana(); T.storyName = storyName;
 
   // ======================= MODEL DEFINITION =======================
   add('Model', 'Story data', ({ m }) => ({ head: ['Story', 'Elevation (m)', 'Height (m)', 'Similar to', 'Rigid diaphragm'],
@@ -180,6 +181,16 @@
     'Frame forces (max |value| per element)': 'Element Output', 'Plastic hinges': 'Element Output', 'Strong column – weak beam': 'Element Output', 'Pier forces': 'Element Output', 'Spandrel forces': 'Element Output', 'Section cut forces': 'Structure Output',
     'Group definitions': 'Other Definitions', 'Pier & spandrel labels': 'Other Definitions', 'Section cut definitions': 'Other Definitions',
   };
+  Object.assign(CAT, { 'Mass source': 'Other Definitions', 'Mass summary by story': 'Other Definitions', 'Assembled joint masses': 'Other Definitions', 'Frame assignments': 'Frame Assignments', 'Area assignments (slabs / walls)': 'Area Assignments',
+    'Material quantities (take-off)': 'Miscellaneous Data', 'Section cut forces': 'Element Output', 'Modal periods & frequencies': 'Modal Information', 'Modal participating mass ratios': 'Modal Information',
+    'Base reactions': 'Structure Output', 'Story displacements': 'Joint Output', 'Story drifts': 'Joint Output', 'Drift check: all cases & combinations': 'Joint Output', 'Torsional irregularity (max / average drift)': 'Joint Output',
+    'Concrete design: beams (ACI 318-19)': 'Concrete Frame Design Output', 'Concrete design: columns (ACI 318-19)': 'Concrete Frame Design Output', 'Steel design: frames (AISC 360-16)': 'Steel Frame Design Output', 'Steel moment connections (AISC 358-16)': 'Steel Frame Design Output' });
+  // order of the categories in the chooser (others follow in order of appearance)
+  T.CAT_ORDER = ['System Data', 'Property Definitions', 'Load Pattern Definitions', 'Functions', 'Other Definitions', 'Load Case Definitions', 'Connectivity Data', 'Joint Assignments', 'Frame Assignments', 'Area Assignments', 'Options and Preferences Data', 'Miscellaneous Data',
+    'Run Information', 'Joint Output', 'Element Output', 'Modal Information', 'Structure Output', 'Time History Output',
+    'Design Definition Data', 'Design Forces', 'Steel Frame Design Output', 'Concrete Frame Design Output'];
+  // later modules add tables with their category: T.add(group, category, name, build, options)
+  T.add = (group, cat, name, build, opt = {}) => { add(group, name, build, opt); T.list[T.list.length - 1].cat = cat; };
   T.list.forEach(t => { t.cat = CAT[t.name] || (t.group === 'Model' ? 'Miscellaneous Data' : t.group === 'Design' ? (/Steel/.test(t.name) ? 'Steel Frame Design' : 'Concrete Frame Design') : 'Structure Output'); });
   const ID_COL = { 'Joints: coordinates & supports': 0, 'Frame assignments': 0, 'Area assignments (slabs / walls)': 0, 'Joint loads': 0, 'Frame distributed loads': 0, 'Area uniform loads': 0, 'Frame forces (max |value| per element)': 2 };
   const PAT_COL = { 'Load patterns': 0, 'Joint loads': 1, 'Frame distributed loads': 1, 'Area uniform loads': 1 };
@@ -208,8 +219,9 @@
       }
     } catch (e) { return { head: [], rows: [], note: 'Could not build this table: ' + e.message }; }
     let rows = o.rows || [];
-    if (PAT_COL[t.name] != null && S.pats) rows = rows.filter(rw => S.pats.includes(rw[PAT_COL[t.name]]));
-    if (S.selOnly && ID_COL[t.name] != null) { const sel = A().sel; rows = rows.filter(rw => sel.has(rw[ID_COL[t.name] + (o.shift || 0)])); }
+    const pc = PAT_COL[t.name] ?? t.patCol, ic = ID_COL[t.name] ?? t.idCol;
+    if (pc != null && S.pats) rows = rows.filter(rw => S.pats.includes(rw[pc]));
+    if (S.selOnly && ic != null) { const sel = A().sel; rows = rows.filter(rw => sel.has(rw[ic + (o.shift || 0)])); }
     if (S.story && t.story) rows = rows.filter(rw => t.story(rw.slice(o.shift || 0), S.story));
     if (S.q) { const q = S.q.toLowerCase(); rows = rows.filter(rw => rw.some(v => String(v).toLowerCase().includes(q))); }
     return Object.assign({}, o, { rows });
@@ -233,7 +245,7 @@
     const K = allKeys(R);
     const tree = h('div', { style: { overflow: 'auto', height: '62vh', minWidth: '520px', border: '1px solid var(--line)', padding: '6px 8px', fontSize: '13px' } });
     const right = h('div', { style: { width: '300px', display: 'flex', flexDirection: 'column', gap: '10px' } });
-    const groupBox = (g) => { const ts = T.list.filter(t => t.group === g), cats = [...new Set(ts.map(t => t.cat))];
+    const groupBox = (g) => { const ts = T.list.filter(t => t.group === g), ord = c => { const i = T.CAT_ORDER.indexOf(c); return i < 0 ? 99 : i; }, cats = [...new Set(ts.map(t => t.cat))].sort((a, b) => ord(a) - ord(b));
       const n = ts.filter(t => S.tick.has(t.name)).length, allOn = n === ts.length;
       const head = h('div', { style: { fontWeight: 700, margin: '4px 0' } }, h('input', { type: 'checkbox', checked: allOn, onchange: e => { ts.forEach(t => e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name)); draw(); } }),
         ` ${g === 'Model' ? 'MODEL DEFINITION' : g === 'Design' ? 'DESIGN DATA' : 'ANALYSIS RESULTS'}  (${n} of ${ts.length} tables selected)` + (g !== 'Model' && !R ? ' — no results loaded' : ''));

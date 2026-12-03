@@ -1557,9 +1557,15 @@ def case_th(c):
     lim = float(c.get('collapseDrift', 0.10))
     collapse = False
     rec = None if light else Rec(n, 'time (s)')
+    # peak joint velocities / accelerations (translations, global X Y Z): relative to the ground and absolute
+    # (absolute = relative + ground motion in the excitation direction d; ground velocity by trapezoidal integration of ag)
+    jpk = {'vel': {}, 'acc': {}, 'velAbs': {}, 'accAbs': {}, 'vg': 0.0, 'agPrev': 0.0}
 
     def pack(ok_, msg_):
-        return _th_pack(c, d, fenv, pfa, tail, n_rec, hist, sh, denv, cn, rec, ok_, msg_)
+        out_ = _th_pack(c, d, fenv, pfa, tail, n_rec, hist, sh, denv, cn, rec, ok_, msg_)
+        if not light:
+            out_['jointPeak'] = {k: {str(t): [rnd(v, 5) for v in vv] for t, vv in jpk[k].items()} for k in ('vel', 'acc', 'velAbs', 'accAbs')}
+        return out_
     for k in range(n):
         t_goal = ops.getTime() + dt
 
@@ -1583,6 +1589,27 @@ def case_th(c):
                 dr = abs(u - prev[1]) / (s['z'] - prev[0])
                 denv[s['name']] = max(denv[s['name']], dr)
             prev = (s['z'], u)
+        if not light:
+            try:
+                ag_j = sum(interp_dt(ff['values'], ff['dt'], t) * fa for ff, fa in zip(agf, agfac))
+                jpk['vg'] += 0.5 * (jpk['agPrev'] + ag_j) * (t - (t_goal - dt))
+                jpk['agPrev'] = ag_j
+                for tg in NODE_TAGS:
+                    vr, ar = ops.nodeVel(tg)[:3], ops.nodeAccel(tg)[:3]
+                    va, aa = list(vr), list(ar)
+                    if d < len(va):
+                        va[d] += jpk['vg']
+                        aa[d] += ag_j
+                    for key, vals in (('vel', vr), ('acc', ar), ('velAbs', va), ('accAbs', aa)):
+                        pk = jpk[key].get(tg)
+                        if pk is None:
+                            jpk[key][tg] = [abs(v) for v in vals]
+                        else:
+                            for i_, v in enumerate(vals):
+                                if abs(v) > pk[i_]:
+                                    pk[i_] = abs(v)
+            except Exception:
+                pass
         try:
             ag_t = sum(interp_dt(ff['values'], ff['dt'], t) * fa for ff, fa in zip(agf, agfac))
             for s in STORIES:

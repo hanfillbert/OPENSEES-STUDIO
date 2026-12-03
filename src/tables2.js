@@ -1,0 +1,209 @@
+/* OpenSees Studio — more Show Tables (roadmap phase T): model definition by kind, connectivity, assignments, options,
+   material lists, run messages, joint velocities / accelerations (time history), element forces by member type,
+   modal participation factors and response-spectrum modal information.
+   Units: kN, m, t, s; materials MPa; section dimensions mm. */
+(function (G) {
+  const OS = G.OS, T = OS.Tables;
+  if (!T || !T.add) return;
+  const M = () => OS.App.M, TOL = 1e-3;
+  const num = v => typeof v === 'number' && isFinite(v) ? v : v ?? '';
+  const r4 = v => (v == null || v === '' || !isFinite(v)) ? '' : +(+v).toPrecision(6);
+  const yn = b => b ? 'yes' : 'no';
+  const nodeMap = (m) => { const g = new Map(); m.nodes.forEach(n => g.set(n.id, n)); return g; };
+  const storyOf = (m, z) => T.storyName(m, z);
+  const len = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  const secOf = (m, n) => m.frameSections.find(s => s.name === n);
+  const matOf = (m, n) => m.materials.find(x => x.name === n) || {};
+  const barA = d => Math.PI * d * d / 4;
+  const usedAs = (m, sec) => [...new Set(m.frames.filter(f => f.sec === sec).map(f => f.kind))].join(', ');
+  const side = (o, s) => o ? (o[s] || o.max || o[Object.keys(o)[0]]) : null;
+
+  // ======================= MODEL: SYSTEM DATA, OPTIONS =======================
+  T.add('Model', 'System Data', 'Project information', ({ m }) => { const i = m.info || {};
+    return { head: ['Item', 'Value'], rows: [['Model name', m.name || ''], ['Project', i.project || ''], ['Client', i.client || ''], ['Engineer', i.engineer || ''], ['Company', i.company || ''], ['Location', i.location || ''], ['Notes', i.notes || ''],
+      ['Units', 'kN, m, t, s (materials MPa, section dimensions mm)'], ['Program', 'OpenSees Studio (analysis by OpenSees)'], ['Joints / frames / areas', `${m.nodes.length} / ${m.frames.length} / ${m.areas.length}`], ['Stories', m.stories.length - 1]], note: 'Edit with File › Project Information.' }; });
+
+  T.add('Model', 'Options and Preferences Data', 'Analysis options', ({ m }) => { const s = m.settings || {};
+    const rows = [['P-Delta on columns', yn(s.pdelta)], ['Gravity g (m/s²)', num(s.g)], ['Integration points per frame element', num(s.intPts)], ['Max shell mesh size (m)', num(s.meshSize)], ['Rigid-zone factor (rigid end offsets)', num(s.rigidZone ?? 0)],
+      ['Stiffness of rigid links', num(s.rigidK)], ['Load segments for member loads', num(s.loadSeg)], ['Deformed-shape snapshots', num(s.snaps)],
+      ['Allowable story drift Δa/hsx', num(s.driftLimit ?? 0.02)], ['Cd (drift)', num(s.driftCd ?? 1)], ['Ie (drift)', num(s.driftIe ?? 1)], ['ρ (drift limit Δa/ρ)', num(s.driftRho ?? 1)]];
+    Object.entries(s.solver || {}).forEach(([k, v]) => rows.push(['Solver: ' + k, typeof v === 'object' ? JSON.stringify(v) : v]));
+    return { head: ['Option', 'Value'], rows, note: 'Analyze › Analysis Options and Solver Settings.' }; });
+  T.add('Model', 'Options and Preferences Data', 'Seismic design data (SNI 1726 / ASCE 7-16)', ({ m }) => { const s = (m.settings || {}).seismic; const sy = s && OS.ComboGen ? OS.ComboGen.system(s.system) : null;
+    if (!s) return { head: [], rows: [], note: 'Not set: Define › Seismic Design Data & Load Combinations.' };
+    return { head: ['Item', 'Value'], rows: [['Structural system', sy ? `${sy[1]} — ${sy[2]}` : s.system], ['R', s.R], ['Ω0', s.Omega0], ['Cd', s.Cd], ['Ie', s.Ie], ['ρ', s.rho], ['SDS (g)', s.SDS], ['SD1 (g)', s.SD1], ['Live-load factor in seismic combinations', s.fL]],
+      note: 'R, Ω0, Cd: SNI 1726:2019 Table 12 (= ASCE 7-16 Table 12.2-1) for the chosen system, or entered.' }; });
+
+  // ======================= MODEL: PROPERTY DEFINITIONS =======================
+  const params = (x, skip) => Object.entries(x).filter(([k, v]) => !skip.includes(k) && (typeof v === 'number' || typeof v === 'string') && v !== '').map(([k, v]) => `${k}=${typeof v === 'number' ? +v.toPrecision(5) : v}`).join('  ');
+  T.add('Model', 'Property Definitions', 'Material properties: concrete data', ({ m }) => ({ head: ['Material', 'OpenSees model', "f'c (MPa)", 'Ec (MPa)', 'ν', 'γ (kN/m³)', 'εc0', 'εcu', 'ft / f′c', 'Other arguments'],
+    rows: m.materials.filter(x => x.type === 'Concrete').map(x => [x.name, x.model, num(x.fc), num(x.E), num(x.nu), num(x.gamma), num(x.ec0), num(x.ecu), num(x.ftRatio), params(x, ['name', 'type', 'model', 'fc', 'E', 'nu', 'gamma', 'ec0', 'ecu', 'ftRatio'])]) }));
+  const steelRows = (m, ty) => m.materials.filter(x => x.type === ty).map(x => [x.name, x.model, num(x.fy), num(x.fu), num(x.E), num(x.nu), num(x.gamma), num(x.Ry), num(x.b), params(x, ['name', 'type', 'model', 'fy', 'fu', 'E', 'nu', 'gamma', 'Ry', 'b'])]);
+  const steelHead = ['Material', 'OpenSees model', 'fy (MPa)', 'fu (MPa)', 'E (MPa)', 'ν', 'γ (kN/m³)', 'Ry', 'Hardening ratio b', 'Other arguments'];
+  T.add('Model', 'Property Definitions', 'Material properties: structural steel data', ({ m }) => ({ head: steelHead, rows: steelRows(m, 'Steel'), note: 'Ry empty: the design uses 1.5 (fy ≤ 250 MPa) or 1.1 (AISC 341-16 Table A3.2, A36 / A992).' }));
+  T.add('Model', 'Property Definitions', 'Material properties: rebar data', ({ m }) => ({ head: steelHead, rows: steelRows(m, 'Rebar') }));
+  T.add('Model', 'Property Definitions', 'Material properties: stress–strain curves', ({ m }) => {
+    const rows = []; m.materials.forEach(x => { let c = null; try { c = OS.Mat && OS.Mat.backbone ? OS.Mat.backbone(x) : null; } catch (e) { c = null; } if (!c || !c.x || !c.x.length) return;
+      const n = c.x.length, step = Math.max(1, Math.floor(n / 24)); for (let i = 0; i < n; i += step) rows.push([x.name, x.model, r4(c.x[i]), r4(c.y[i])]); if ((n - 1) % step) rows.push([x.name, x.model, r4(c.x[n - 1]), r4(c.y[n - 1])]); });
+    return { head: ['Material', 'Model', 'Strain / deformation', 'Stress (MPa) / force'], rows, note: 'Monotonic backbone (envelope) of the models with a closed form (concrete compression envelopes, IMK, Pinching4, MultiLinear); compression negative. Other models: see the material test in the material window.' }; });
+
+  const secRows = (m, shapes, f) => m.frameSections.filter(s => shapes.includes(s.shape)).map(s => f(s, OS.secProps(s)));
+  T.add('Model', 'Property Definitions', 'Frame sections: steel I / wide flange', ({ m }) => ({ head: ['Section', 'Material', 'Used as', 'd (mm)', 'bf (mm)', 'tf (mm)', 'tw (mm)', 'A (m²)', 'I33 (m⁴)', 'I22 (m⁴)', 'J (m⁴)', 'Zx (mm³)', 'Behavior', 'Connection', 'Panel zone'],
+    rows: secRows(m, ['ISteel'], (s, p) => { const Zx = s.bf * s.tf * (s.d - s.tf) + s.tw * (s.d - 2 * s.tf) ** 2 / 4; return [s.name, s.mat || '', usedAs(m, s.name), s.d, s.bf, s.tf, s.tw, r4(p.A), r4(p.I3), r4(p.I2), r4(p.J), Math.round(Zx), s.behavior || 'Elastic', s.conn || 'none', s.pz === 'ya' ? 'yes' + (s.tdp ? ` (doubler ${s.tdp} mm)` : '') : 'no']; }) }));
+  T.add('Model', 'Property Definitions', 'Frame sections: steel box & pipe', ({ m }) => ({ head: ['Section', 'Shape', 'Material', 'Used as', 'd / D (mm)', 'b (mm)', 't (mm)', 'A (m²)', 'I33 (m⁴)', 'I22 (m⁴)', 'J (m⁴)', 'Behavior'],
+    rows: secRows(m, ['Box', 'Pipe'], (s, p) => [s.name, s.shape, s.mat || '', usedAs(m, s.name), s.shape === 'Box' ? s.d : s.D, s.shape === 'Box' ? s.b : '', s.t, r4(p.A), r4(p.I3), r4(p.I2), r4(p.J), s.behavior || 'Elastic']) }));
+  T.add('Model', 'Property Definitions', 'Frame sections: concrete', ({ m }) => ({ head: ['Section', 'Shape', 'Concrete', 'Rebar', 'Used as', 'b (mm)', 'h (mm)', 'D (mm)', 'Cover (mm)', 'A (m²)', 'I33 (m⁴)', 'I22 (m⁴)', 'Modifiers A / I2 / I3 / J', 'Behavior', 'Confinement'],
+    rows: secRows(m, ['RectRC', 'CircRC', 'PolyRC'], (s, p) => { const md = s.mod || {}; return [s.name, s.shape, s.mat || '', s.rebarMat || '', usedAs(m, s.name), num(s.b), num(s.h), num(s.D), num(s.cover), r4(p.A), r4(p.I3), r4(p.I2), [md.A ?? 1, md.I2 ?? 1, md.I3 ?? 1, md.J ?? 1].join(' / '), s.behavior || 'Elastic', s.confModel || (s.confK ? 'Factor K = ' + s.confK : '')]; }) }));
+  const isBeamSec = (m, s) => m.frames.some(f => f.sec === s.name && f.kind === 'Beam');
+  T.add('Model', 'Property Definitions', 'Frame sections: concrete beam reinforcing', ({ m }) => ({ head: ['Section', 'Top bars (outer layer)', 'Top 2nd layer', 'Bottom bars (outer layer)', 'Bottom 2nd layer', 'Bar Ø (mm)', 'As top (mm²)', 'As bottom (mm²)', 'Side bars per face', 'Stirrup Ø (mm)', 'Legs', 'Spacing (mm)', 'Cover (mm)'],
+    rows: m.frameSections.filter(s => s.shape === 'RectRC' && isBeamSec(m, s)).map(s => { const nB = Math.max(2, s.nbB | 0), nT = +s.nbTop > 0 ? s.nbTop : nB, nb = +s.nbBot > 0 ? s.nbBot : nB, A1 = barA(s.dia);
+      return [s.name, nT, s.nbTop2 | 0, nb, s.nbBot2 | 0, s.dia, Math.round((nT + (s.nbTop2 | 0)) * A1), Math.round((nb + (s.nbBot2 | 0)) * A1), Math.max(0, (s.nbH | 0) - 2), s.tie, s.legsY || s.legsX || 2, num(s.sTie), s.cover]; }),
+    note: 'Sections used by beam objects. Bars from the section definition (the auto-design writes them there).' }));
+  T.add('Model', 'Property Definitions', 'Frame sections: concrete column reinforcing', ({ m }) => ({ head: ['Section', 'Shape', 'Bars along b', 'Bars along h', 'Total bars', 'Bar Ø (mm)', 'Ast (mm²)', 'ρg', 'Tie Ø (mm)', 'Legs X', 'Legs Y', 'Spacing (mm)', 'Cover (mm)'],
+    rows: m.frameSections.filter(s => (s.shape === 'RectRC' || s.shape === 'CircRC') && m.frames.some(f => f.sec === s.name && f.kind !== 'Beam')).map(s => { const nb = OS.rebarLayout(s).length, Ast = nb * barA(s.dia), Ag = s.shape === 'CircRC' ? barA(s.D) : s.b * s.h;
+      return [s.name, s.shape, s.shape === 'RectRC' ? s.nbB : '', s.shape === 'RectRC' ? s.nbH : '', nb, s.dia, Math.round(Ast), +(Ast / Ag).toFixed(4), s.tie, num(s.legsX), num(s.legsY), num(s.sTie), s.cover]; }) }));
+  T.add('Model', 'Property Definitions', 'Reinforcing bar sizes', () => ({ head: ['Bar', 'Diameter (mm)', 'Area (mm²)', 'Mass (kg/m)'],
+    rows: [6, 8, 10, 13, 16, 19, 22, 25, 29, 32, 36, 40, 50].map(d => ['D' + d, d, +barA(d).toFixed(1), +(barA(d) * 1e-6 * 7850).toFixed(3)]), note: 'Nominal bar diameters; area πd²/4, mass with 7850 kg/m³.' }));
+  T.add('Model', 'Property Definitions', 'Panel zone definitions', ({ m }) => { const a = T.ana(), pz = a.panelZones || [];
+    const rows = pz.map(p => { const n = a.nodes.find(q => q[0] === p.node) || []; return [p.node, n[1] ?? '', n[2] ?? '', n[3] ?? '', storyOf(m, n[3]), p.My, p.gy, p.Vp]; });
+    return { head: ['Joint (analysis tag)', 'X (m)', 'Y (m)', 'Z (m)', 'Story', 'My (kNm)', 'γy (rad)', 'Vp (kN)'], rows,
+      note: 'Steel panel zones (Krawinkler scissors model) at joints where a beam with *panel zone = yes* frames into an I column. ' + (rows.length ? '' : 'None in this model.') }; });
+
+  // ======================= MODEL: FUNCTIONS =======================
+  T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
+    (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });
+    return { head: ['Function', 'SDS (g)', 'SD1 (g)', 'TL (s)', 'T0 = 0.2SD1/SDS (s)', 'Ts = SD1/SDS (s)', 'Points', 'Max Sa (g)'], rows, note: 'SNI 1726:2019 §6.4 design spectrum (5 % damping) in g; the response-spectrum case multiplies by g × scale.' }; });
+  T.add('Model', 'Functions', 'Functions: response spectrum points', ({ m }) => { const rows = [];
+    (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const s = (f.T && f.T.length) ? f : (OS.sniSpectrum ? OS.sniSpectrum(f.SDS || 0.8, f.SD1 || 0.5, f.TL || 6) : { T: [], Sa: [] }); s.T.forEach((t, i) => rows.push([f.name, t, r4(s.Sa[i])])); });
+    return { head: ['Function', 'Period T (s)', 'Sa (g)'], rows }; });
+  T.add('Model', 'Functions', 'Functions: time history', ({ m }) => ({ head: ['Function', 'dt (s)', 'Points', 'Duration (s)', 'Units', 'Peak |value|', 'Time of peak (s)', 'Source'],
+    rows: (m.functions || []).filter(f => f.type === 'TH').map(f => { const v = f.values || []; let pk = 0, ip = 0; v.forEach((x, i) => { if (Math.abs(x) > pk) { pk = Math.abs(x); ip = i; } });
+      return [f.name, num(f.dt), v.length, r4(v.length * (+f.dt || 0)), f.units || '', r4(pk), r4(ip * (+f.dt || 0)), f.file || f.source || '']; }) }));
+
+  // ======================= MODEL: OTHER DEFINITIONS =======================
+  T.add('Model', 'Other Definitions', 'Mass summary by group', ({ m }) => { const a = T.ana(), nm = nodeMap(m), tagAt = {};
+    a.nodes.forEach(n => { tagAt[n[1].toFixed(3) + ',' + n[2].toFixed(3) + ',' + n[3].toFixed(3)] = n[0]; });
+    const rows = (m.groups || []).map(g => { const tags = new Set();
+      m.nodes.filter(n => (n.groups || []).includes(g.name)).forEach(n => { const t = tagAt[n.x.toFixed(3) + ',' + n.y.toFixed(3) + ',' + n.z.toFixed(3)]; if (t != null) tags.add(t); });
+      m.frames.filter(f => (f.groups || []).includes(g.name)).forEach(f => [f.i, f.j].forEach(id => { const n = nm.get(id); const t = n && tagAt[n.x.toFixed(3) + ',' + n.y.toFixed(3) + ',' + n.z.toFixed(3)]; if (t != null) tags.add(t); }));
+      let ms = 0; tags.forEach(t => { ms += +a.masses[t] || 0; }); return [g.name, tags.size, +ms.toFixed(3), +(ms * 9.81).toFixed(2)]; });
+    return { head: ['Group', 'Joints with mass', 'Mass (t)', 'Weight (kN)'], rows, note: 'Lumped joint masses (as used in the analysis) at the joints of the group and at the end joints of its frames; a joint shared by two groups counts in both.' }; });
+  T.add('Model', 'Other Definitions', 'Diaphragm definitions', ({ m }) => { const a = T.ana();
+    return { head: ['Story', 'Z (m)', 'Rigid diaphragm', 'Constrained joints', 'Master joint (analysis tag)'], rows: m.stories.slice(1).reverse().map(s => { const d = (a.diaphragms || []).find(x => Math.abs((x.z ?? NaN) - s.elev) < TOL || x.story === s.name);
+      return [s.name, s.elev, yn(m.diaphragms && m.diaphragms[s.name]), d ? (d.slaves || d.nodes || []).length : '', d ? (d.master ?? '') : '']; }), note: 'rigidDiaphragm with the master at the centre of mass of the floor.' }; });
+
+  // ======================= MODEL: LOAD CASE DEFINITIONS =======================
+  const caseTab = (type, head, f, note) => ({ m }) => ({ head: ['Case'].concat(head), rows: m.cases.filter(c => type.includes(c.type)).map(c => [c.name].concat(f(c))), note });
+  const loadsTxt = c => (c.loads || []).map(l => `${l.pat}×${l.sf}`).join(' + ');
+  T.add('Model', 'Load Case Definitions', 'Load cases: linear static', caseTab(['LinearStatic'], ['Loads (pattern × factor)', 'Run'], c => [loadsTxt(c), c.run === false ? 'no' : 'yes']));
+  T.add('Model', 'Load Case Definitions', 'Load cases: modal (eigen)', caseTab(['Modal'], ['Number of modes', 'Starts from', 'Run'], c => [num(c.nModes), c.prev || 'unstressed', c.run === false ? 'no' : 'yes']));
+  T.add('Model', 'Load Case Definitions', 'Load cases: response spectrum', caseTab(['ResponseSpectrum'], ['Function', 'Direction', 'Scale', 'Modes', 'Modal combination', 'Damping', 'Ecc. (%)'], c => [c.func || '', c.dir || '', num(c.scale), num(c.nModes), c.method || 'CQC', num(c.damping), num(c.ecc)],
+    'Scale multiplies the spectrum (in g) by g; Ie/R after Define › Seismic Design Data with *Set RS case scale*.'));
+  T.add('Model', 'Load Case Definitions', 'Load cases: nonlinear static & pushover', caseTab(['NonlinearStatic', 'Pushover'], ['Type', 'Starts from', 'Loads / pattern', 'Direction', 'Target (m or drift)', 'Steps', 'Protocol'], c => [c.type, c.prev || 'unstressed', c.type === 'Pushover' ? (c.pattern || '') : loadsTxt(c), c.dir || '', num(c.target), num(c.steps), c.protocol || '']));
+  T.add('Model', 'Load Case Definitions', 'Load cases: time history', caseTab(['TimeHistory'], ['Function', 'Direction', 'Scale', 'dt (s)', 'Steps', 'Damping', 'Starts from', 'Free vibration after (s)'], c => [c.func || '', c.dir || '', num(c.scale), num(c.dt), num(c.steps), num(c.damping), c.prev || 'unstressed', num(c.tail)]));
+
+  // ======================= MODEL: CONNECTIVITY / ASSIGNMENTS =======================
+  const conn = (kind) => ({ m }) => { const nm = nodeMap(m);
+    return { head: ['Frame', 'Story', 'Joint I', 'Joint J', 'XI (m)', 'YI (m)', 'ZI (m)', 'XJ (m)', 'YJ (m)', 'ZJ (m)', 'Length (m)', 'Section'],
+      rows: m.frames.filter(f => f.kind === kind).map(f => { const a = nm.get(f.i), b = nm.get(f.j); if (!a || !b) return null; return [f.id, storyOf(m, Math.max(a.z, b.z)), f.i, f.j, a.x, a.y, a.z, b.x, b.y, b.z, +len(a, b).toFixed(4), f.sec]; }).filter(Boolean) }; };
+  T.add('Model', 'Connectivity Data', 'Beam object connectivity', conn('Beam'), { idCol: 0, story: (r, st) => r[1] === st });
+  T.add('Model', 'Connectivity Data', 'Column object connectivity', conn('Column'), { idCol: 0, story: (r, st) => r[1] === st });
+  T.add('Model', 'Connectivity Data', 'Brace object connectivity', conn('Brace'), { idCol: 0, story: (r, st) => r[1] === st });
+  T.add('Model', 'Joint Assignments', 'Joint assignments: restraints', ({ m }) => ({ head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz'],
+    rows: m.nodes.filter(n => (n.restraint || []).some(Boolean)).map(n => [n.id, n.x, n.y, n.z, ...[0, 1, 2, 3, 4, 5].map(k => (n.restraint || [])[k] ? 'fixed' : '')]) }), { idCol: 0 });
+  T.add('Model', 'Joint Assignments', 'Joint assignments: springs', ({ m }) => ({ head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Spring / support property'], rows: m.nodes.filter(n => n.spring).map(n => [n.id, n.x, n.y, n.z, typeof n.spring === 'object' ? JSON.stringify(n.spring) : n.spring]) }), { idCol: 0 });
+  T.add('Model', 'Frame Assignments', 'Frame assignments: releases', ({ m }) => { const R = ['P', 'V2', 'V3', 'T', 'M2', 'M3'], lab = (v) => (v || []).map((x, k) => x ? (v.length === 3 ? ['T', 'M2', 'M3'][k] : R[k]) : '').filter(Boolean).join(' ');
+    return { head: ['Frame', 'Type', 'Section', 'Released at I', 'Released at J'], rows: m.frames.filter(f => f.rel && ((f.rel.i || []).some(Boolean) || (f.rel.j || []).some(Boolean))).map(f => [f.id, f.kind, f.sec, lab(f.rel.i), lab(f.rel.j)]),
+      note: 'Only frames with releases (moment releases at the ends: pinned connections).' }; }, { idCol: 0 });
+  T.add('Model', 'Frame Assignments', 'Frame assignments: end length offsets', ({ m }) => { const a = T.ana();
+    if (!+a.rigidZone) return { head: [], rows: [], note: 'Rigid end offsets are off (Analyze › Analysis Options › Rigid-zone factor = 0).' };
+    return { head: ['Frame', 'Type', 'Segment', 'Offset at I (m)', 'Offset at J (m)', 'Flexible length (m)', 'Rigid-zone factor'], rows: a.frames.filter(f => f.off && (f.off[0] || f.off[1])).map(f => [f.fid, f.kind, f.seg, f.off[0], f.off[1], r4(f.Lf), a.rigidZone]) }; });
+  T.add('Model', 'Frame Assignments', 'Frame assignments: local axes', ({ m }) => { const nm = nodeMap(m), P = id => { const n = nm.get(id); return [n.x, n.y, n.z]; };
+    return { head: ['Frame', 'Type', 'Angle (°)', 'Local 1 (x, y, z)', 'Local 2 (x, y, z)', 'Local 3 (x, y, z)'], rows: m.frames.map(f => { if (!nm.get(f.i) || !nm.get(f.j)) return null; const ax = OS.frameAxes(P(f.i), P(f.j), f.kind, f.angle), v = q => q.map(x => +x.toFixed(4)).join(', ');
+      return [f.id, f.kind, f.angle || 0, v(ax.x), v(ax.y), v(ax.z)]; }).filter(Boolean), note: 'Local 1 along the member (I → J), 2 and 3 the section axes (M3 about 3, depth h along 2).' }; }, { idCol: 0 });
+  T.add('Model', 'Frame Assignments', 'Frame assignments: property modifiers', ({ m }) => ({ head: ['Section', 'Used as', 'A', 'I2 (minor)', 'I3 (major)', 'J', 'Members'],
+    rows: m.frameSections.map(s => { const md = s.mod || {}, n = m.frames.filter(f => f.sec === s.name).length; return n ? [s.name, usedAs(m, s.name), md.A ?? 1, md.I2 ?? 1, md.I3 ?? 1, md.J ?? 1, n] : null; }).filter(Boolean),
+    note: 'Stiffness modifiers of the elastic part (e.g. cracked sections ACI 318-19 Table 6.6.3.1.1: 0.35Ig beams, 0.70Ig columns).' }));
+  T.add('Model', 'Frame Assignments', 'Frame assignments: groups', ({ m }) => ({ head: ['Frame', 'Type', 'Groups', 'Pier', 'Spandrel'], rows: m.frames.filter(f => (f.groups || []).length || f.pier || f.spandrel).map(f => [f.id, f.kind, (f.groups || []).join(', '), f.pier || '', f.spandrel || '']) }), { idCol: 0 });
+  T.add('Model', 'Area Assignments', 'Area assignments: groups & labels', ({ m }) => ({ head: ['Area', 'Type', 'Section', 'Groups', 'Pier', 'Spandrel'], rows: m.areas.filter(a => (a.groups || []).length || a.pier || a.spandrel).map(a => [a.id, a.kind, a.sec, (a.groups || []).join(', '), a.pier || '', a.spandrel || '']) }), { idCol: 0 });
+
+  // ======================= MODEL: MATERIAL LISTS =======================
+  const quantities = (m) => { const nm = nodeMap(m), out = [];
+    m.frames.forEach(f => { const s = secOf(m, f.sec), a = nm.get(f.i), b = nm.get(f.j); if (!s || !a || !b) return; const L = len(a, b), A = OS.secProps(s).A || 0;
+      const mt = matOf(m, s.mat), rb = (s.shape === 'RectRC' || s.shape === 'CircRC') ? OS.rebarLayout(s).length * barA(s.dia) * 1e-6 : 0;
+      out.push({ kind: f.kind, sec: s.name, story: storyOf(m, Math.max(a.z, b.z)), mat: s.mat, type: mt.type, L, V: A * L, W: A * L * (+mt.gamma || (mt.type === 'Concrete' ? 24 : 78.5)), rebar: rb * L * 7850 / 1000 }); });
+    m.areas.forEach(ar => { const s = m.shellSections.find(x => x.name === ar.sec); if (!s) return; const P = ar.nodes.map(id => nm.get(id)).filter(Boolean); if (P.length < 3) return;
+      let cx = 0, cy = 0, cz = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; cx += p.y * q.z - p.z * q.y; cy += p.z * q.x - p.x * q.z; cz += p.x * q.y - p.y * q.x; }
+      const Ar = Math.hypot(cx, cy, cz) / 2, mt = matOf(m, s.mat), V = Ar * (+s.t || 0) / 1000;
+      out.push({ kind: ar.kind || 'Shell', sec: s.name, story: storyOf(m, Math.max(...P.map(p => p.z))), mat: s.mat, type: mt.type, L: Ar, V, W: V * (+mt.gamma || 24), rebar: ((+s.rhoV || 0) + (+s.rhoH || 0)) * V * 7850 / 1000 }); });
+    return out; };
+  const sumBy = (list, key) => { const g = new Map(); list.forEach(q => { const k = key(q); const e = g.get(k) || { n: 0, L: 0, V: 0, W: 0, rebar: 0, q }; e.n++; e.L += q.L; e.V += q.V; e.W += q.W; e.rebar += q.rebar; g.set(k, e); }); return g; };
+  const QN = 'Gross volumes (overlaps at joints not deducted). Reinforcement: longitudinal bars of RC frame sections and ρ of shell sections (ties / hoops not included); steel mass 7850 kg/m³.';
+  T.add('Model', 'Miscellaneous Data', 'Material list by object type', ({ m }) => ({ head: ['Object type', 'Material', 'Count', 'Length (m) / area (m²)', 'Volume (m³)', 'Weight (kN)', 'Reinforcement (t)'],
+    rows: [...sumBy(quantities(m), q => q.kind + '|' + q.mat).values()].map(e => [e.q.kind, e.q.mat || '', e.n, +e.L.toFixed(3), +e.V.toFixed(3), +e.W.toFixed(1), +e.rebar.toFixed(3)]), note: QN }));
+  T.add('Model', 'Miscellaneous Data', 'Material list by story', ({ m }) => { const g = sumBy(quantities(m), q => q.story + '|' + q.mat), order = m.stories.map(s => s.name).reverse();
+    return { head: ['Story', 'Material', 'Material type', 'Volume (m³)', 'Weight (kN)', 'Reinforcement (t)', 'Steel weight (kN)'],
+      rows: [...g.values()].sort((a, b) => order.indexOf(a.q.story) - order.indexOf(b.q.story)).map(e => [e.q.story, e.q.mat || '', e.q.type || '', +e.V.toFixed(3), +e.W.toFixed(1), +e.rebar.toFixed(3), e.q.type === 'Steel' ? +e.W.toFixed(1) : '']), note: QN }; }, { story: (r, st) => r[0] === st });
+
+  // ======================= RESULTS: RUN INFORMATION =======================
+  T.add('Results', 'Run Information', 'Analysis messages', ({ R }) => ({ head: ['Line', 'Message', 'Kind'], rows: (R.log || []).map((l, i) => [i + 1, String(l), /error|fail|not converge|no convergence/i.test(l) ? 'ERROR' : /warn|skipp|dropped|reduced|fallback/i.test(l) ? 'warning' : '']),
+    note: 'Log of the OpenSees run (also in Analyze › Analysis Messages).' }), { needsR: true });
+
+  // ======================= RESULTS: JOINT OUTPUT =======================
+  const xyzOf = R => { const g = {}; R.model.nodes.forEach(n => { g[n[0]] = n; }); return g; };
+  const stOf = (R, z) => { const s = (R.model.stories || []).find(s_ => Math.abs(s_.z - z) < TOL); return s ? s.name : ''; };
+  T.add('Results', 'Joint Output', 'Joint drifts', ({ R, r, sd }) => { if (!r || !r.disp) return { head: [], rows: [] }; const d = side(r.disp, sd), st = (R.model.stories || []).slice().sort((a, b) => a.z - b.z), at = {};
+    R.model.nodes.forEach(n => { if (+n[0] < 100000) (at[n[3].toFixed(3)] = at[n[3].toFixed(3)] || []).push(n); });
+    const rows = []; for (let i = st.length - 1; i >= 1; i--) { const z = st[i].z, zb = st[i - 1].z, hh = z - zb, lo = {}; (at[zb.toFixed(3)] || []).forEach(n => { lo[n[1].toFixed(3) + ',' + n[2].toFixed(3)] = n[0]; });
+      (at[z.toFixed(3)] || []).forEach(n => { const b = lo[n[1].toFixed(3) + ',' + n[2].toFixed(3)]; if (b == null || !d[n[0]] || !d[b]) return; const dx = d[n[0]][0] - d[b][0], dy = d[n[0]][1] - d[b][1];
+        rows.push([st[i].name, n[0], n[1], n[2], n[3], r4(dx), r4(dy), r4(dx / hh), r4(dy / hh)]); }); }
+    return { head: ['Story', 'Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Δx (m)', 'Δy (m)', 'Drift X', 'Drift Y'], rows, note: 'Joints with a joint directly below on the next story level; drift = relative displacement / story height.' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+  T.add('Results', 'Joint Output', 'Story max / avg displacements', ({ R, r, sd }) => { if (!r || !r.disp) return { head: [], rows: [] }; const d = side(r.disp, sd), by = {};
+    R.model.nodes.forEach(n => { if (+n[0] >= 100000 || !d[n[0]]) return; const s = stOf(R, n[3]); if (!s) return; (by[s] = by[s] || []).push(d[n[0]]); });
+    const rows = (R.model.stories || []).slice().reverse().filter(s => by[s.name]).map(s => { const v = by[s.name], f = k => { const a = v.map(q => q[k]), mx = Math.max(...a.map(Math.abs)), mn = Math.min(...a.map(Math.abs)); return [mx, (mx + mn) / 2]; }, rt = (mx, av) => av > 1e-6 ? +(mx / av).toFixed(3) : '';
+      const [mx, ax] = f(0), [my, ay] = f(1); return [s.name, s.z, r4(mx), r4(ax), rt(mx, ax), r4(my), r4(ay), rt(my, ay)]; });
+    return { head: ['Story', 'Z (m)', 'Max |Ux| (m)', 'Avg Ux (m)', 'Ratio X', 'Max |Uy| (m)', 'Avg Uy (m)', 'Ratio Y'], rows, note: 'Average = (max + min)/2 of the story joints (the two extreme ends of the floor), as in SNI 1726 Table 13 1a/1b for displacements; for drifts see Torsional irregularity. Ratio left empty when the average is below 0.001 mm.' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+  const peakTab = (key, unit, note) => ({ R, r }) => { const jp = r && r.jointPeak && r.jointPeak[key]; if (!jp) return { head: [], rows: [], note: 'Time-history cases only (run with this version of the program).' }; const xyz = xyzOf(R);
+    return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Story', `|${unit[0]}X| peak (${unit[1]})`, `|${unit[0]}Y| peak (${unit[1]})`, `|${unit[0]}Z| peak (${unit[1]})`], rows: Object.entries(jp).filter(([t]) => +t < 100000 && xyz[t]).map(([t, v]) => { const p = xyz[t]; return [+t, p[1], p[2], p[3], stOf(R, p[3]), ...v]; }), note }; };
+  T.add('Results', 'Time History Output', 'Joint velocities: relative', peakTab('vel', ['V', 'm/s'], 'Peak absolute values over the record, velocity relative to the ground.'), { needsR: true, needsCase: true, story: (r, st) => r[4] === st });
+  T.add('Results', 'Time History Output', 'Joint velocities: absolute', peakTab('velAbs', ['V', 'm/s'], 'Relative velocity + ground velocity (trapezoidal integration of the ground acceleration) in the excitation direction.'), { needsR: true, needsCase: true, story: (r, st) => r[4] === st });
+  T.add('Results', 'Time History Output', 'Joint accelerations: relative', peakTab('acc', ['A', 'm/s²'], 'Peak absolute values over the record, acceleration relative to the ground.'), { needsR: true, needsCase: true, story: (r, st) => r[4] === st });
+  T.add('Results', 'Time History Output', 'Joint accelerations: absolute', peakTab('accAbs', ['A', 'm/s²'], 'Relative acceleration + ground acceleration in the excitation direction (total acceleration, for equipment and non-structural design).'), { needsR: true, needsCase: true, story: (r, st) => r[4] === st });
+  T.add('Results', 'Time History Output', 'Story accelerations (peak floor acceleration)', ({ R, r }) => (r && r.pfa && typeof r.pfa === 'object' ? { head: ['Story', 'Z (m)', 'Peak absolute acceleration (g)', 'Peak absolute acceleration (m/s²)', 'PFA / PGA'],
+    rows: (R.model.stories || []).slice().reverse().map(s => { const v = r.pfa[s.name]; if (v == null) return null; const pga = r.pfa[(R.model.stories[0] || {}).name] || 0; return [s.name, s.z, v, +(v * 9.81).toFixed(4), pga ? +(v / pga).toFixed(3) : '']; }).filter(Boolean),
+    note: 'Absolute acceleration of the diaphragm master (or first joint) of each story in the excitation direction; the base row is the PGA.' } : { head: [], rows: [], note: 'Choose a time-history case.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+
+  // ======================= RESULTS: ELEMENT OUTPUT =======================
+  const COMP = ['P', 'V2', 'V3', 'T', 'M2', 'M3'];
+  const elemForces = (kind) => ({ R, r, sd }) => { const f = r && (side(r.forces, sd) || r.forcesEnv); if (!f) return { head: [], rows: [] }; const n = R.nst || 3, rows = [], xyz = xyzOf(R);
+    R.model.frames.filter(fr => fr.kind === kind).forEach(fr => { const F = f[fr.tag]; if (!F) return; const zi = (xyz[fr.i] || [])[3], zj = (xyz[fr.j] || [])[3], s = stOf(R, Math.max(zi, zj));
+      for (let k = 0; k < n; k++) rows.push([s, fr.fid || '', fr.tag, fr.sec, +(fr.L * k / (n - 1)).toFixed(3), ...COMP.map((c, q) => F[q * n + k])]); });
+    return { head: ['Story', 'Object', 'Element (tag)', 'Section', 'Station (m)', 'P (kN)', 'V2 (kN)', 'V3 (kN)', 'T (kNm)', 'M2 (kNm)', 'M3 (kNm)'], rows,
+      note: 'Internal forces at the output stations of each analysis element (from end I), local axes; P + = tension. Time history / pushover: values at the end of the case, or the envelope of |value| when only the envelope is stored.' }; };
+  T.add('Results', 'Element Output', 'Element forces: columns', elemForces('Column'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
+  T.add('Results', 'Element Output', 'Element forces: beams', elemForces('Beam'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
+  T.add('Results', 'Element Output', 'Element forces: braces', elemForces('Brace'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
+  T.add('Results', 'Element Output', 'Objects and elements: frames', ({ R }) => ({ head: ['Object', 'Type', 'Section', 'Analysis element (tag)', 'Segment', 'Joint I (tag)', 'Joint J (tag)', 'Length (m)'], rows: R.model.frames.map(f => [f.fid || '', f.kind, f.sec, f.tag, f.seg ?? '', f.i, f.j, f.L]),
+    note: 'A frame object is split into several analysis elements where other members or slab edges meet it.' }), { needsR: true, idCol: 0 });
+  T.add('Results', 'Element Output', 'Objects and elements: joints', ({ R, m }) => { const at = {}; m.nodes.forEach(n => { at[n.x.toFixed(3) + ',' + n.y.toFixed(3) + ',' + n.z.toFixed(3)] = n.id; });
+    return { head: ['Analysis joint (tag)', 'Joint object', 'X (m)', 'Y (m)', 'Z (m)', 'Story'], rows: R.model.nodes.map(n => [n[0], at[n[1].toFixed(3) + ',' + n[2].toFixed(3) + ',' + n[3].toFixed(3)] || (n[0] >= 100000 ? '(internal)' : '(mesh)'), n[1], n[2], n[3], stOf(R, n[3])]),
+      note: 'Joints created by the mesh (shell meshing, member splits) have no joint object; tags ≥ 100000 are internal (diaphragm masters, hinge / panel-zone nodes).' }; }, { needsR: true });
+
+  // ======================= RESULTS: MODAL INFORMATION =======================
+  const modal = R => Object.entries(R.cases).find(([, c]) => c.modes);
+  T.add('Results', 'Modal Information', 'Modal participation factors', ({ R }) => { const mc = modal(R); if (!mc) return { head: [], rows: [], note: 'No modal case in these results.' };
+    return { head: ['Mode', 'Period (s)', 'Γx', 'Γy', 'Γz', 'Effective mass X (t)', 'Effective mass Y (t)', 'Effective mass Z (t)'], rows: mc[1].modes.map(x => [x.mode, x.T, x.Gx ?? '', x.Gy ?? '', x.Gz ?? '', x.Mx ?? '', x.My ?? '', x.Mz ?? '']),
+      note: `Case ${mc[0]}. Γ = Lₙ/Mₙ with Lₙ = Σ m·φ (direction), Mₙ = Σ m·φ² — mode shapes as returned by OpenSees (not mass-normalised, so Γ depends on the scaling; the effective mass Lₙ²/Mₙ does not).` }; }, { needsR: true });
+  T.add('Results', 'Modal Information', 'Modal load participation ratios', ({ R }) => { const mc = modal(R); if (!mc) return { head: [], rows: [], note: 'No modal case in these results.' }; const L = mc[1].modes[mc[1].modes.length - 1] || {};
+    return { head: ['Case', 'Load', 'Dynamic participation (%)', 'Modes'], rows: [['UX', 'Acceleration X', +(100 * (L.SumUx || 0)).toFixed(2)], ['UY', 'Acceleration Y', +(100 * (L.SumUy || 0)).toFixed(2)], ['UZ', 'Acceleration Z', +(100 * (L.SumUz || 0)).toFixed(2)]].map(r => [mc[0], ...r.slice(1), mc[1].modes.length]),
+      note: 'For ground-acceleration loads the dynamic load participation equals the cumulative effective-mass ratio. SNI 1726 §7.9.1.1 asks for at least 100 % (or 90 % with the rest checked as in the standard) of the mass in each direction. Static load participation (needs a static solution per load) is not computed.' }; }, { needsR: true });
+  T.add('Results', 'Modal Information', 'Response spectrum modal information', ({ R, m }) => { const mc = modal(R); if (!mc) return { head: [], rows: [], note: 'No modal case in these results.' }; const rows = [];
+    Object.entries(R.cases).filter(([, c]) => c.caseType === 'ResponseSpectrum').forEach(([k]) => { const def = m.cases.find(c => c.name === k) || {}, fn = (m.functions || []).find(f => f.name === def.func) || {};
+      const sp = (fn.T && fn.T.length) ? fn : (OS.sniSpectrum ? OS.sniSpectrum(fn.SDS || 0.8, fn.SD1 || 0.5, fn.TL || 6) : null); if (!sp) return;
+      const Sa = t => { const X = sp.T, Y = sp.Sa; if (t <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (t <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (t - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; };
+      const di = def.dir === 'Y' ? 'y' : def.dir === 'Z' ? 'z' : 'x', g = (m.settings || {}).g || 9.81, sc = +def.scale || 1;
+      mc[1].modes.forEach(x => { const sa = Sa(x.T), w = x.omega || (x.T ? 2 * Math.PI / x.T : 0), G_ = x['G' + di] || 0, A = sa * g * sc;
+        rows.push([k, def.dir || '', x.mode, x.T, r4(sa), r4(A), r4(w ? G_ * A / (w * w) : 0), x['U' + di] ?? '']); }); });
+    return { head: ['Case', 'Direction', 'Mode', 'Period (s)', 'Sa from function (g)', 'Design acceleration Sa·g·scale (m/s²)', 'Modal amplitude Γ·A/ω²', 'Mass ratio in direction'], rows,
+      note: 'Spectral values interpolated from the function at each period (linear). The runner may use fewer modes than listed (as many as the case asks for and the model has).' }; }, { needsR: true });
+})(typeof window !== 'undefined' ? window : globalThis);
