@@ -1,5 +1,11 @@
 # Changelog — OpenSees Studio
 
+## 1.7 (continued) — design checks completed and verified by hand
+- Concrete beams (SNI 2847:2019, SRPMK): capacity-design shear Ve = ΣMpr/ln + Vg (Mpr at 1.25 fy, φ = 1, ln from the column depths, Vg = 1.2D + 1.0L from the linear dead / live cases), Vc = 0 in the hinge zone when the seismic part ≥ ½Ve, hoop spacing limit in 2h, torsion (Tth, At/s, Al, section limit), ρ ≤ 0.025, M+ ≥ ½M−, εt ≥ 0.005, As,min or 4/3 As req; governing check named per beam.
+- Concrete columns: P–M by ACI strain compatibility (rectangular block, elastic–perfectly plastic bars, φ from εt per Table 21.2.2) instead of the fiber curve with material hardening (which was ~4 % unconservative); φPn,max from 0.85f′c(Ag−Ast)+fyAst; nonsway moment magnification with Cm from the end moments when P-Δ is off; Ve = 2Mpr/lu with Mpr at 1.25 fy, Vc = 0 if Pu < Ag f′c/20; hoop spacing in lo; ρ 1–6 %.
+- Steel: Table B4.1 classes, E7 slender compression (Qs·Qa), F3 flange local buckling, web noncompact/slender, F6/F7/F8 classes, G2 Cv1, B1 with Cm from the end moments (Appendix 8); B2 flagged when P-Δ is off.
+- `test/design_hand.js` + independent hand calculations: beam (d, As, φMn, As req, As,min, ΣMpr, ln, Ve, Vc, φVn, Tth, s max), column (Ast, P0, Mn and φ at Pu = 0 and 2000 kN), steel I (A, Zx, ry, rts, φPn with Q, Lp, Lr, φMn LTB, φVn), slender girder Q — all within 0.01 %.
+
 ## 1.7 (continued) — groups, piers, section cuts, design checks, units, new examples
 - **Groups** (Define › Group Definitions, Assign › Assign Objects to Group, Select › By Properties › Group, tables).
 - **Pier / spandrel labels** (Define, Assign › Frame / Shell, automatic pier labels per wall) and **section cuts** (group + plane Z / X / Y + side). The runner sums `ops.eleForce` of the cut elements at the joints on the plane (any element: frames, hinges excluded, layered / elastic shells, MVLEM_3D, links) → P, V2, V3, T, M2, M3 (local) and FX…MZ (global) about the centroid of the cut joints; static and RS cases (modal combination), combinations, and MAX / MIN envelopes over pushover / time-history steps. Tables: Pier forces, Spandrel forces, Section cut forces. CI check: base cut = applied lateral load, cut above storey 1 = load above it.
