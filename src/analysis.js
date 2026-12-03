@@ -186,10 +186,22 @@
       if (!s) { warnings.push(`Shell section ${name} missing.`); return null; }
       const mat = getMat(s.mat), t = s.t / 1000, E = mat.E * MPA, nu = mat.nu ?? 0.2;
       const rbm = OS.matByName(M, s.rebarMat) || M.materials.find(x => x.type === 'Rebar') || { fy: 420, E: 200000 };
-      if (s.model === 'MVLEM') { // RC wall macro-model: MVLEM_3D per story panel
-        const rb = rbm, mC = concreteMat(mat, 1), mCb = concreteMat(mat, s.confK || 1), mS = steelMat(rb);
-        const info = { s, mat, t, gamma: mat.gamma || 0, mvlem: true, E, nu, G: E / (2 * (1 + nu)), mC, mCb, mS, m: Math.max(4, Math.round(s.nf || 8)),
-          rhoW: +(s.rhoV ?? 0.0025), rhoB: +(s.rhoB ?? 0.02), bFrac: +(s.bFrac ?? 0.15), ft: (mat.ftRatio || 0.1) * mat.fc * MPA, fy: (rb.fy || 420) * MPA, Es: (rb.E || 200000) * MPA };
+      if (s.model === 'MVLEM' || s.model === 'SFI-MVLEM') { // RC wall macro-model: MVLEM_3D / SFI_MVLEM_3D per story panel
+        const rb = rbm, sfi = s.model === 'SFI-MVLEM';
+        const info = { s, mat, t, gamma: mat.gamma || 0, mvlem: true, sfi, E, nu, G: E / (2 * (1 + nu)), m: Math.max(4, Math.round(s.nf || 8)),
+          rhoW: +(s.rhoV ?? 0.0025), rhoB: +(s.rhoB ?? 0.02), rhoH: +(s.rhoH ?? 0.0025), bFrac: +(s.bFrac ?? 0.15), ft: (mat.ftRatio || 0.1) * mat.fc * MPA, fy: (rb.fy || 420) * MPA, Es: (rb.E || 200000) * MPA };
+        if (!sfi) Object.assign(info, { mC: concreteMat(mat, 1), mCb: concreteMat(mat, s.confK || 1), mS: steelMat(rb) });
+        else { // SFI_MVLEM_3D (Kolozvari et al. 2021): every macro-fiber is an RC panel, nDMaterial FSAM (needs ConcreteCM)
+          // FSAM(rho, sX, sY, conc, rouX, rouY, nu, alfadow): sX horizontal and sY vertical steel (SteelMPF), ρx = ρh, ρy = ρv (web) or ρ boundary
+          const ccm = (K) => { const d = OS.Mat.uniax(Object.assign({}, mat, { model: 'ConcreteCM' }), K); return d.pre ? umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args)) : umat(d.type, d.args); };
+          const smpf = (() => { const d = OS.Mat.uniax(Object.assign({}, rb, { model: 'SteelMPF' }), 1); return d.pre ? umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args)) : umat(d.type, d.args); })();
+          const cW = ccm(1), cB = ccm(s.confK || 1), fnu = +(s.sfiNu ?? 0.1), fal = +(s.sfiAlfa ?? 0.01);
+          if (!(fnu > 0 && fnu < 1.5)) warnings.push(`Wall section ${s.name}: FSAM friction coefficient ν = ${fnu} outside 0 < ν < 1.5.`);
+          if (!(fal > 0 && fal < 0.05)) warnings.push(`Wall section ${s.name}: FSAM dowel coefficient αdow = ${fal} outside 0 < αdow < 0.05.`);
+          const ndAdd = (type, args) => { const tg = A.nd.length + 1; A.nd.push({ tag: tg, type, args }); return tg; };
+          info.fsamW = ndAdd('FSAM', [0.0, smpf, smpf, cW, info.rhoH, info.rhoW, fnu, fal]);
+          info.fsamB = ndAdd('FSAM', [0.0, smpf, smpf, cB, info.rhoH, info.rhoB, fnu, fal]);
+        }
         shellInfo[name] = info; return info;
       }
       if (s.model === 'Infill') { // masonry infill → equivalent diagonal struts (no shell elements)
@@ -490,7 +502,7 @@
         const si = info.si, n = si.m, w = info.Lw / n, nb = Math.max(1, Math.round(si.bFrac * n));
         const rho = Array.from({ length: n }, (_, k) => (k < nb || k >= n - nb) ? si.rhoB : si.rhoW);
         const matC = rho.map((_, k) => (k < nb || k >= n - nb) ? si.mCb : si.mC), matS = rho.map(() => si.mS);
-        const sh = umat('Elastic', [si.G * si.t * info.Lw]); // shear spring G·Aw (as in the MVLEM examples)
+        const sh = si.sfi ? null : umat('Elastic', [si.G * si.t * info.Lw]); // shear spring G·Aw (as in the MVLEM examples); SFI: shear from the FSAM panels
         // vertical subdivision of the story panel: nv stacked MVLEM_3D elements (0 = auto: element height ≈ macro-fiber width → square mesh)
         const nv = Math.max(1, Math.min(20, +si.s.nv > 0 ? Math.round(+si.s.nv) : Math.round(info.hw / w) || 1));
         const [bl, br, tr, tl] = info.order, lerp = (a, b, t) => coord[a].map((x, i) => x + (coord[b][i] - x) * t);
@@ -498,8 +510,9 @@
         const qsw = si.gamma * si.t;
         for (let j = 0; j < nv; j++) {
           const tag = ++eTag, nodes = [Ls[j], Rs[j], Rs[j + 1], Ls[j + 1]], hj = info.hw / nv;
-          A.elements.push({ tag, type: 'MVLEM_3D', nodes, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), rho, matC, matS, matSh: sh, c: 0.4 });
-          A.mvlem.push({ tag, aid: ar.id, nodes, m: n, L: +info.Lw.toFixed(4), h: +hj.toFixed(4), t: si.t, ecr: si.ft / si.E, ey: si.fy / si.Es });
+          if (si.sfi) A.elements.push({ tag, type: 'SFI_MVLEM_3D', nodes, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), mats: rho.map((_, k) => (k < nb || k >= n - nb) ? si.fsamB : si.fsamW), c: 0.4 });
+          else A.elements.push({ tag, type: 'MVLEM_3D', nodes, m: n, thick: rho.map(() => si.t), width: rho.map(() => +w.toFixed(6)), rho, matC, matS, matSh: sh, c: 0.4 });
+          A.mvlem.push({ tag, aid: ar.id, nodes, m: n, L: +info.Lw.toFixed(4), h: +hj.toFixed(4), t: si.t, ecr: si.ft / si.E, ey: si.fy / si.Es, sfi: !!si.sfi });
           if (qsw > 0) nodes.forEach(t => weightAt(t, qsw * info.Lw * hj / 4, true));
         }
         return;

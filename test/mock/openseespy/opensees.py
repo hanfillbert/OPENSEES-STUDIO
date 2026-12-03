@@ -48,13 +48,15 @@ def element(tp,t,*a):
         k=a.index('-P'); assert a[k:k+8:2]==('-P','-T','-My','-Mz') and all(x in S['mats'] for x in a[k+1:k+8:2]) and a[k+8]=='-orient' and len(a)==k+15,a
         assert (k==7) if tp=='elastomericBearingPlasticity' else (k==5 and a[2] in S.setdefault('frn',set())),(tp,a)
     elif tp=='zeroLengthSection': assert len(a)==3 and a[2] in S['secs']
+    elif tp=='SFI_MVLEM_3D':
+        m_=a[4]; i=5; assert a[i]=='-thick' and a[i+1+m_]=='-width' and a[i+2+2*m_]=='-mat' and all(x in S['nd'] for x in a[i+3+2*m_:i+3+3*m_]) and a[i+3+3*m_]=='-CoR',a
     else:
         i=a.index('-mat'); j=a.index('-dir'); assert j-i-1==len(a)-j-1 and all(m in S['mats'] for m in a[i+1:j]),a
     for n in a[:(3 if tp in ('ShellDKGT','ShellNLDKGT') else 4) if (tp.startswith('Shell') or tp=='ASDShellQ4') else 2]: assert n in S['nodes'],(tp,t,n)
     S['ele'][t]=tp
 def rigidDiaphragm(d,m,*s): assert d==3 and m in S['nodes'] and all(x in S['nodes'] for x in s)
 def mass(t,*m): assert t in S['nodes'] and len(m)==6
-for _n in ['constraints','numberer','test','algorithm','integrator','analysis','wipeAnalysis','rayleigh','beamIntegration2']:
+for _n in ['eleResponse_unused','constraints','numberer','test','algorithm','integrator','analysis','wipeAnalysis','rayleigh','beamIntegration2']:
     globals()[_n]=lambda *a,**k: None
 def system(s): pass
 def timeSeries(*a): pass

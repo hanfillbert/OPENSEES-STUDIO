@@ -352,6 +352,8 @@ def build(zmax=None):
             mm_ = e['m']
             ops.element('MVLEM_3D', tag, *nd, mm_, '-thick', *e['thick'], '-width', *e['width'], '-rho', *e['rho'],
                         '-matConcrete', *e['matC'], '-matSteel', *e['matS'], '-matShear', e['matSh'], '-CoR', e.get('c', 0.4))
+        elif tp == 'SFI_MVLEM_3D':   # shear-flexure interaction wall: FSAM panel per macro-fiber
+            ops.element('SFI_MVLEM_3D', tag, *nd, e['m'], '-thick', *e['thick'], '-width', *e['width'], '-mat', *e['mats'], '-CoR', e.get('c', 0.4))
         elif tp in ('elastomericBearingPlasticity', 'singleFPBearing'):
             ops.element(tp, tag, nd[0], nd[1], *e['args'], '-P', e['P'], '-T', e['T'], '-My', e['My'], '-Mz', e['Mz'], '-orient', *e['orient'])
         elif tp in ('zeroLength', 'twoNodeLink'):
@@ -1021,7 +1023,10 @@ def mvlem_results():
     out = []
     for w in MVLEM:
         try:
-            f = list(ops.eleResponse(w['tag'], 'Fiber_Strain'))
+            if w.get('sfi'):   # SFI_MVLEM_3D: vertical strain εy of each RC panel (FSAM panel_strain = εx, εy, γxy)
+                f = [list(ops.eleResponse(w['tag'], 'RCPanel', k, 'panel_strain'))[1] for k in range(1, w['m'] + 1)]
+            else:
+                f = list(ops.eleResponse(w['tag'], 'Fiber_Strain'))
         except Exception:
             f = []
         out.append([rnd(max(f), 5), rnd(min(f), 5)] if f else [0.0, 0.0])
