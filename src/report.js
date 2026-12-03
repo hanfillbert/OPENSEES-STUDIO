@@ -17,7 +17,7 @@
       s1: 'Introduction', s11: 'Project description', s12: 'Codes and standards', s13: 'Software and method of analysis', s14: 'Units and sign conventions',
       s2: 'Materials', s3: 'Structural model', s31: 'Geometry', s32: 'Member sections', s33: 'Modelling assumptions',
       s4: 'Loads', s41: 'Load patterns and gravity loads', s42: 'Seismic design data', s43: 'Design response spectrum', s44: 'Mass source', s45: 'Load cases', s46: 'Load combinations',
-      s5: 'Analysis results', s51: 'Modal analysis', s52: 'Seismic base shear: static and dynamic', s53: 'Story forces', s54: 'Story drift', s55: 'P-Δ stability', s56: 'Structural irregularities',
+      s5: 'Analysis results', s51: 'Modal analysis', s52: 'Seismic base shear: static and dynamic', s53: 'Story forces', s54: 'Story drift', s55: 'P-Δ stability', s56: 'Structural irregularities', s57: 'Deformed shapes and member force diagrams',
       s6: 'Member design', s61: 'Design criteria', s62: 'Concrete beams', s63: 'Concrete columns', s64: 'Beam–column joints', s65: 'Steel members', s66: 'Steel moment connections',
       s7: 'Nonlinear analysis', s8: 'Conclusions', app: 'Appendix: design tables', fullApp: 'Key columns only; the full table is in the appendix.', fig: 'Figure', tab: 'Table',
       intro: (p) => `This report presents the structural analysis and member design of ${p.name}. The building has ${p.ns} stories above the base with a height of ${p.H} m. The structural system is ${p.sys}.`,
@@ -32,7 +32,7 @@
       s1: 'Pendahuluan', s11: 'Deskripsi proyek', s12: 'Peraturan dan standar', s13: 'Perangkat lunak dan metode analisis', s14: 'Satuan dan konvensi tanda',
       s2: 'Material', s3: 'Model struktur', s31: 'Geometri', s32: 'Penampang elemen', s33: 'Asumsi pemodelan',
       s4: 'Pembebanan', s41: 'Pola beban dan beban gravitasi', s42: 'Data desain seismik', s43: 'Spektrum respons desain', s44: 'Sumber massa', s45: 'Load case', s46: 'Kombinasi pembebanan',
-      s5: 'Hasil analisis', s51: 'Analisis modal', s52: 'Gaya geser dasar seismik: statik dan dinamik', s53: 'Gaya lantai', s54: 'Simpangan antar lantai', s55: 'Stabilitas P-Δ', s56: 'Ketidakberaturan struktur',
+      s5: 'Hasil analisis', s51: 'Analisis modal', s52: 'Gaya geser dasar seismik: statik dan dinamik', s53: 'Gaya lantai', s54: 'Simpangan antar lantai', s55: 'Stabilitas P-Δ', s56: 'Ketidakberaturan struktur', s57: 'Bentuk deformasi dan diagram gaya elemen',
       s6: 'Desain elemen', s61: 'Kriteria desain', s62: 'Balok beton', s63: 'Kolom beton', s64: 'Joint balok–kolom', s65: 'Elemen baja', s66: 'Sambungan momen baja',
       s7: 'Analisis nonlinear', s8: 'Kesimpulan', app: 'Lampiran: tabel desain', fullApp: 'Hanya kolom utama; tabel lengkap ada di lampiran.', fig: 'Gambar', tab: 'Tabel',
       intro: (p) => `Laporan ini menyajikan analisis struktur dan desain elemen ${p.name}. Bangunan terdiri dari ${p.ns} lantai di atas dasar dengan tinggi ${p.H} m. Sistem struktur: ${p.sys}.`,
@@ -68,7 +68,7 @@
     const pad = { l: 78, r: 24, t: 34, b: 62 }, all = series.flatMap(s => s.x.map((x, i) => [x, s.y[i]])).filter(p => isFinite(p[0]) && isFinite(p[1]));
     if (!all.length) return null;
     let x0 = Math.min(0, ...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(0, ...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
-    if (x1 <= x0) x1 = x0 + 1; if (y1 <= y0) y1 = y0 + 1; y1 *= 1.05;
+    if (x1 <= x0) x1 = x0 + 1; if (y1 <= y0) y1 = y0 + 1; y1 *= 1.05; x1 = x0 + (x1 - x0) * 1.04;
     const X = v => pad.l + (v - x0) / (x1 - x0) * (W - pad.l - pad.r), Y = v => H - pad.b - (v - y0) / (y1 - y0) * (H - pad.t - pad.b);
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.strokeStyle = '#d0d5dc'; g.lineWidth = 1; g.font = '15px Arial'; g.fillStyle = '#333';
     const tick = (a, b) => { const st = Math.pow(10, Math.floor(Math.log10((b - a) / 5))), m = [1, 2, 5, 10].find(k => (b - a) / (st * k) <= 7) * st, out = []; for (let v = Math.ceil(a / m) * m; v <= b + 1e-9; v += m) out.push(+v.toPrecision(6)); return out; };
@@ -94,6 +94,16 @@
     const h1 = (n, t) => out.push({ t: 'h1', text: `${n}. ${t}` }), h2 = (n, t) => out.push({ t: 'h2', text: `${n} ${t}` }), p = (text) => out.push({ t: 'p', text }), note = (text) => text && out.push({ t: 'note', text });
     const table = (title, head, rows, nt) => { if (!head || !head.length) return; nTab++; out.push({ t: 'table', caption: `${L.tab} ${nTab}. ${title}`, head, rows: rows.map(r => r.map(pr)) }); note(nt); };
     const fig = (title, src) => { if (!src || !opt.figures) return; nFig++; out.push({ t: 'img', src, caption: `${L.fig} ${nFig}. ${title}` }); };
+    const r5 = x => (typeof x === 'number' && isFinite(x)) ? +x.toPrecision(5) : x;
+    // interactive chart in the HTML report, PNG in Word
+    const chart = (title, series, o) => { if (!opt.figures || !series.length) return; nFig++; const sr = series.map(q => Object.assign({}, q, { x: q.x.map(r5), y: q.y.map(r5) }));
+      out.push({ t: 'chart', caption: `${L.fig} ${nFig}. ${title}`, series: sr, xl: o.xl, yl: o.yl, xs: o.xs || o.xl, ys: o.ys || o.yl, png: RP.chart(series, o) }); };
+    // interactive 3D figure in the HTML report; Word gets PNG panels (groups of view indices)
+    const V3 = OS.Report3D, S3 = R && V3 ? V3.scene(R) : null; if (S3 && opt.figures) out.push({ t: 'scene', S: S3 });
+    const v3d = (title, views, o = {}) => { if (!opt.figures || !S3 || !views.length) return; nFig++; const cap = `${L.fig} ${nFig}. ${title}`;
+      const groups = o.groups || [views.map((v, i) => i)], pngs = groups.map((g, gi) => ({ src: o.png && gi === 0 ? o.png : V3.png(S3, g.map(i => views[i]).filter(Boolean), { cols: o.cols || Math.min(3, g.length) }), caption: cap + (groups.length > 1 ? ` (${gi + 1}/${groups.length})` : '') })).filter(q => q.src);
+      out.push({ t: 'v3d', caption: cap, views, anim: !!o.anim, scale: !!o.scale, pngs }); };
+    const chunk = (n, k) => { const g = []; for (let i = 0; i < n; i += k) g.push([...Array(Math.min(k, n - i)).keys()].map(j => i + j)); return g; };
     const tb = (name, ctx) => { const t = T && T.list.find(x => x.name === name); if (!t) return { head: [], rows: [] }; try { return t.build(Object.assign({ m, R, sd: 'max' }, ctx || {})) || { head: [], rows: [] }; } catch (e) { return { head: [], rows: [], note: e.message }; } };
     const tbl = (title, name, ctx, max) => { const o = tb(name, ctx); if (!o.rows || !o.rows.length) return o; const rows = max && o.rows.length > max ? o.rows.slice(0, max) : o.rows;
       table(title + (rows.length < o.rows.length ? ` (${rows.length} of ${o.rows.length})` : ''), o.head, rows, o.note); return o; };
@@ -120,7 +130,9 @@
     // 3 model
     h1(3, L.s3); h2('3.1', L.s31);
     tbl(opt.lang === 'id' ? 'Data lantai' : 'Story data', 'Story data'); tbl(opt.lang === 'id' ? 'Grid' : 'Grid lines', 'Grid lines');
-    if (opt.figures && OS.App && OS.App.viewer && OS.App.viewer.cv) { let src = null; try { OS.App.viewer.draw && OS.App.viewer.draw(); src = OS.App.viewer.cv.toDataURL('image/png'); } catch (e) { src = null; } fig(opt.lang === 'id' ? 'Model struktur (tampilan aktif)' : 'Structural model (current view)', src); }
+    { let src = null; if (opt.figures && OS.App && OS.App.viewer && OS.App.viewer.cv) { try { OS.App.viewer.draw && OS.App.viewer.draw(); src = OS.App.viewer.cv.toDataURL('image/png'); } catch (e) { src = null; } }
+      const ttl = opt.lang === 'id' ? 'Model struktur' : 'Structural model';
+      if (S3) v3d(ttl, [{ label: ttl, title: ttl, sub: `${S3.F.length} frame elements · ${S3.A.length} shells · ${Object.keys(S3.N).length} joints`, legend: [['#b02a4a', 'column'], ['#2a5db0', 'beam'], ['#2b8a3e', 'brace']] }], { png: src }); else fig(ttl, src); }
     h2('3.2', L.s32);
     tbl(opt.lang === 'id' ? 'Penampang frame' : 'Frame sections', 'Frame sections'); tbl(opt.lang === 'id' ? 'Tulangan balok' : 'Beam reinforcement', 'Frame sections: concrete beam reinforcing');
     tbl(opt.lang === 'id' ? 'Tulangan kolom' : 'Column reinforcement', 'Frame sections: concrete column reinforcing'); tbl(opt.lang === 'id' ? 'Penampang shell' : 'Shell sections', 'Shell sections (slab / wall)');
@@ -139,7 +151,7 @@
     if (seis) tbl(L.s42, 'Seismic design data (SNI 1726 / ASCE 7-16)'); else p(opt.lang === 'id' ? 'Data desain seismik belum ditetapkan (Define › Seismic Design Data).' : 'Seismic design data not set (Define › Seismic Design Data).');
     h2('4.3', L.s43); tbl(L.s43, 'Functions: response spectrum');
     const rsF = (m.functions || []).find(f => f.type === 'RS');
-    if (rsF) { const sp = rsF.T && rsF.T.length ? rsF : OS.sniSpectrum(rsF.SDS || 0.8, rsF.SD1 || 0.5, rsF.TL || 6); fig(`${opt.lang === 'id' ? 'Spektrum respons desain' : 'Design response spectrum'} ${rsF.name}`, RP.chart([{ x: sp.T, y: sp.Sa }], { xl: 'T (s)', yl: 'Sa (g)' })); }
+    if (rsF) { const sp = rsF.T && rsF.T.length ? rsF : OS.sniSpectrum(rsF.SDS || 0.8, rsF.SD1 || 0.5, rsF.TL || 6); chart(`${opt.lang === 'id' ? 'Spektrum respons desain' : 'Design response spectrum'} ${rsF.name}`, [{ name: rsF.name, x: sp.T, y: sp.Sa }], { xl: 'T (s)', yl: 'Sa (g)' }); }
     h2('4.4', L.s44); tbl(L.s44, 'Mass source'); tbl(opt.lang === 'id' ? 'Massa per lantai' : 'Mass by story', 'Mass summary by story');
     h2('4.5', L.s45); tbl(L.s45, 'Load cases');
     h2('4.6', L.s46); tbl(L.s46, 'Load combinations', {}, 80);
@@ -150,6 +162,11 @@
       const mc = Object.entries(R.cases).find(([, c]) => c.modes);
       if (mc) { const ms = mc[1].modes; table(opt.lang === 'id' ? 'Periode dan partisipasi massa' : 'Periods and mass participation', ['Mode', 'T (s)', 'f (Hz)', 'Ux', 'Uy', 'Uz', 'ΣUx', 'ΣUy'], ms.slice(0, 30).map(x => [x.mode, x.T, x.f, x.Ux, x.Uy, x.Uz, x.SumUx, x.SumUy]));
         const last = ms[ms.length - 1] || {}; ['X', 'Y'].forEach(d => { const v = +(100 * (last['Sum' + 'U' + d.toLowerCase()] || 0)).toFixed(1); p(L.modalOk(d, v)); if (v < 90) concl.push(`${opt.lang === 'id' ? 'Partisipasi massa arah' : 'Mass participation'} ${d} ${v} % < 90 %.`); }); }
+      if (mc && S3) { const ms = mc[1].modes.filter(x => x.shape).slice(0, opt.nModes || 12), pc = x => fx(100 * (x || 0), 1);
+        const views = ms.map(x => { const d = V3.dmap(x.shape); return { label: `Mode ${x.mode}`, title: `Mode ${x.mode} — T = ${fx(x.T, 4)} s`, sub: `f = ${fx(x.f, 3)} Hz · Ux ${pc(x.Ux)} % · Uy ${pc(x.Uy)} %`, d, sc: V3.autoScale(S3, d), uName: 'φ (normalised)', uLabel: '|φ| (normalised)' }; });
+        v3d(opt.lang === 'id' ? 'Bentuk ragam (mode shape)' : 'Mode shapes', views, { anim: true, scale: true, groups: chunk(views.length, 6), cols: 3 });
+        const ms2 = mc[1].modes; chart(opt.lang === 'id' ? 'Partisipasi massa kumulatif' : 'Cumulative modal mass participation', [{ name: 'ΣUx', x: ms2.map(x => x.mode), y: ms2.map(x => 100 * (x.SumUx || 0)), mark: true }, { name: 'ΣUy', x: ms2.map(x => x.mode), y: ms2.map(x => 100 * (x.SumUy || 0)), mark: true },
+          { name: '90 %', x: [1, ms2.length], y: [90, 90], color: '#c92a2a', dash: [8, 6], width: 1.6 }], { xl: 'mode', yl: opt.lang === 'id' ? 'partisipasi massa (%)' : 'mass participation (%)' }); }
       // 5.2 base shear
       h2('5.2', L.s52);
       const rsCases = Object.entries(R.cases).filter(([, c]) => c.caseType === 'ResponseSpectrum' && c.base);
@@ -169,14 +186,20 @@
       const pt = {}; m.patterns.forEach(q => { pt[q.name] = q.type; });
       const lat = Object.keys(R.cases).filter(k => { const c = R.cases[k], d = m.cases.find(x => x.name === k) || {}; return c.stories && c.stories.length > 1 && (c.caseType === 'ResponseSpectrum' || (c.caseType === 'LinearStatic' && (d.loads || []).some(l => pt[l.pat] === 'Quake'))); });
       h2('5.3', L.s53); lat.forEach(k => tbl(`${opt.lang === 'id' ? 'Gaya lantai' : 'Story forces'} — ${k}`, 'Story forces (story shear)', { r: R.cases[k], key: k }));
+      if (lat.length) { const sr = []; lat.forEach(k => { const st_ = (R.cases[k].stories || []).slice().sort((a_, b_) => a_.z - b_.z), def = m.cases.find(c => c.name === k) || {}, dY = def.dir === 'Y';
+          sr.push({ name: k, x: st_.map(q => Math.abs(dY ? q.vy : q.vx) || 0), y: st_.map(q => q.z), mark: true }); });
+        chart(opt.lang === 'id' ? 'Gaya geser lantai' : 'Story shear', sr, { xl: opt.lang === 'id' ? 'gaya geser (kN)' : 'story shear (kN)', yl: 'Z (m)' }); }
       h2('5.4', L.s54);
+      if (lat.length) { const sr = []; lat.forEach(k => { const st_ = (R.cases[k].stories || []).slice().sort((a_, b_) => a_.z - b_.z), def = m.cases.find(c => c.name === k) || {}, dY = def.dir === 'Y';
+          sr.push({ name: k, x: st_.map(q => 1000 * Math.abs(dY ? q.uy : q.ux) || 0), y: st_.map(q => q.z), mark: true }); });
+        chart(opt.lang === 'id' ? 'Perpindahan lantai (elastis)' : 'Story displacement (elastic)', sr, { xl: opt.lang === 'id' ? 'perpindahan (mm)' : 'displacement (mm)', yl: 'Z (m)' }); }
       const drSeries = []; let worst = { v: 0 };
       lat.forEach(k => { const o = tbl(`${opt.lang === 'id' ? 'Simpangan antar lantai' : 'Story drift'} — ${k}`, 'Story drifts', { r: R.cases[k], key: k }); const dr = T.driftRule(m, true);
         const sts = (R.cases[k].stories || []).slice(); drSeries.push({ name: k, x: sts.map(s => Math.max(Math.abs(s.driftX || 0), Math.abs(s.driftY || 0)) * dr.amp), y: sts.map(s => s.z) });
         (o.rows || []).forEach(rw => { if (rw[rw.length - 1] === 'EXCEEDS' || /EXCEEDS/.test(rw.join(' '))) worst.ex = (worst.ex || 0) + 1; });
         sts.forEach(s => { const v = Math.max(Math.abs(s.driftX || 0), Math.abs(s.driftY || 0)) * dr.amp; if (v > worst.v) worst = Object.assign(worst, { v, k, s: s.name, lim: dr.lim }); }); });
       if (drSeries.length) { const dr = T.driftRule(m, true), zz = drSeries[0].y; drSeries.push({ name: opt.lang === 'id' ? 'batas' : 'limit', x: [dr.lim, dr.lim], y: [Math.min(...zz), Math.max(...zz)], color: '#c92a2a', dash: [8, 6], width: 2 });
-        fig(opt.lang === 'id' ? 'Simpangan desain antar lantai (Cd·Δ/(Ie·h))' : 'Design story drift ratio (Cd·Δ/(Ie·h))', RP.chart(drSeries, { xl: opt.lang === 'id' ? 'rasio simpangan' : 'drift ratio', yl: 'Z (m)' })); }
+        chart(opt.lang === 'id' ? 'Simpangan desain antar lantai (Cd·Δ/(Ie·h))' : 'Design story drift ratio (Cd·Δ/(Ie·h))', drSeries.map(q => Object.assign(q, { mark: true })), { xl: opt.lang === 'id' ? 'rasio simpangan' : 'drift ratio', yl: 'Z (m)' }); }
       if (worst.k) concl.push(`${opt.lang === 'id' ? 'Simpangan desain maksimum' : 'Maximum design drift'} ${fx(worst.v, 5)} (${worst.k}, ${worst.s}) ${worst.v <= worst.lim ? '≤' : '>'} ${opt.lang === 'id' ? 'batas' : 'limit'} ${worst.lim} → ${worst.v <= worst.lim ? 'OK' : (opt.lang === 'id' ? 'TIDAK MEMENUHI' : 'EXCEEDS')}.`);
       // P-Δ
       h2('5.5', L.s55);
@@ -190,6 +213,16 @@
         table(L.s55, ['Case', 'Story', 'Px (kN)', 'Vx (kN)', 'δe/hsx', 'θ', 'θmax', 'Result'], rows, `θ = Px·Δ·Ie/(Vx·hsx·Cd) with Δ = Cd·δe/Ie (§7.8.6, §7.8.7) → θ = Px·(δe/hsx)/Vx; θmax = 0.5/(β·Cd) ≤ 0.25 with β = 1 (conservative). Px = weight at and above the story from the lumped masses, scaled to D + L of the base reactions (factor ${fx(kf, 3)}). Vx from the case (includes Ie/R).`);
         const bad = rows.filter(r => /UNSTABLE/.test(r[7])).length; if (bad) concl.push(`P-Δ: ${bad} ${opt.lang === 'id' ? 'lantai dengan θ > θmax' : 'stories with θ > θmax'}.`); }
       h2('5.6', L.s56); lat.forEach(k => { tbl(`${opt.lang === 'id' ? 'Ketidakberaturan torsi' : 'Torsional irregularity'} — ${k}`, 'Torsional irregularity (max / average drift)', { r: R.cases[k], key: k }); tbl(`${opt.lang === 'id' ? 'Kekakuan lantai' : 'Story stiffness'} — ${k}`, 'Story stiffness & soft story check', { r: R.cases[k], key: k }); });
+      if (S3) { h2('5.7', L.s57);
+        const grav = Object.keys(R.cases).filter(k => R.cases[k].caseType === 'LinearStatic' && R.cases[k].disp && !lat.includes(k)).slice(0, 1), dcs = grav.concat(lat).slice(0, 6);
+        const dv = dcs.map(k => { const c = R.cases[k], d = V3.dmap(c.disp && c.disp.max); let um = 0; Object.values(d).forEach(u => { um = Math.max(um, Math.hypot(u[0], u[1], u[2])); });
+          return { label: k, title: `${opt.lang === 'id' ? 'Bentuk deformasi' : 'Deformed shape'} — ${k}`, sub: `${c.caseType === 'ResponseSpectrum' ? (opt.lang === 'id' ? 'amplop (nilai absolut), ' : 'envelope (absolute values), ') : ''}max |u| = ${fx(1000 * um, 2)} mm`, d, sc: V3.autoScale(S3, d), uName: 'u (m)', uLabel: `|u| max ${fx(1000 * um, 2)} mm` }; });
+        v3d(opt.lang === 'id' ? 'Bentuk deformasi (dibesarkan)' : 'Deformed shapes (magnified)', dv, { scale: true, anim: false, groups: [dv.map((v, i) => i).slice(0, 4)], cols: 2 });
+        p(opt.lang === 'id' ? 'Diagram gaya: M3 dan V2 digambar pada bidang sumbu lokal 1-2, M2 pada bidang 1-3, gaya aksial N pada sumbu lokal 2; tarik dan momen positif berwarna oranye. Untuk spektrum respons, nilai adalah amplop absolut.' : 'Force diagrams: M3 and V2 are drawn in the local 1-2 plane, M2 in the local 1-3 plane, axial force N along local axis 2; tension and positive moment in orange. Response-spectrum values are absolute envelopes.');
+        const comps = [['M3', 'kNm', -1, 'Moment M3'], ['M2', 'kNm', -1, 'Moment M2'], ['V2', 'kN', 1, 'Shear V2'], ['N', 'kN', 1, 'Axial N']], fv = [];
+        dcs.forEach(k => { const c = R.cases[k]; if (!c.forces || !c.forces.max) return; comps.forEach(([cp, un, sg, nm]) => fv.push({ label: `${k} · ${cp}`, title: `${nm} — ${k}`, sub: `${un}`, diag: { vals: V3.comp(c.forces.max, cp), z: cp === 'M2' || cp === 'V3', sgn: sg, name: cp, unit: un } })); });
+        const pick = fv.map((v, i) => i).filter(i => /· M[23]$/.test(fv[i].label) && !(grav.includes(fv[i].label.split(' · ')[0]) && /M2$/.test(fv[i].label))).slice(0, 4);
+        v3d(opt.lang === 'id' ? 'Diagram gaya elemen' : 'Member force diagrams', fv, { scale: true, groups: [pick], cols: 2 }); }
       // 6 design
       h1(6, L.s6); h2('6.1', L.s61); tbl(opt.lang === 'id' ? 'Kriteria desain beton' : 'Concrete design criteria', 'Concrete frame design preferences (ACI 318-19)'); tbl(opt.lang === 'id' ? 'Kriteria desain baja' : 'Steel design criteria', 'Steel frame design preferences (AISC 360-16)');
       tbl(opt.lang === 'id' ? 'Kombinasi desain' : 'Design combinations', 'Design load combinations', {}, 60);
@@ -208,10 +241,22 @@
       // 7 nonlinear
       const po = Object.entries(R.cases).filter(([, c]) => c.curve && c.curve.disp && c.curve.disp.length > 1), th = Object.entries(R.cases).filter(([, c]) => c.driftEnv);
       if (po.length || th.length) { h1(7, L.s7);
-        if (po.length) { fig(opt.lang === 'id' ? 'Kurva kapasitas pushover' : 'Pushover capacity curves', RP.chart(po.map(([k, c]) => ({ name: k, x: c.curve.disp.map(Math.abs), y: c.curve.shear.map(Math.abs) })), { xl: opt.lang === 'id' ? 'perpindahan atap (m)' : 'roof displacement (m)', yl: opt.lang === 'id' ? 'gaya geser dasar (kN)' : 'base shear (kN)' }));
+        if (po.length) { chart(opt.lang === 'id' ? 'Kurva kapasitas pushover' : 'Pushover capacity curves', po.map(([k, c]) => ({ name: k, x: c.curve.disp.map(Math.abs), y: c.curve.shear.map(Math.abs) })), { xl: opt.lang === 'id' ? 'perpindahan atap (m)' : 'roof displacement (m)', yl: opt.lang === 'id' ? 'gaya geser dasar (kN)' : 'base shear (kN)' });
           table(opt.lang === 'id' ? 'Ringkasan pushover' : 'Pushover summary', ['Case', 'Status', 'Vmax (kN)', 'at roof disp. (m)', 'Final roof disp. (m)', 'Vmax / W'], po.map(([k, c]) => { const v = c.curve.shear.map(Math.abs), i = v.indexOf(Math.max(...v)); return [k, c.ok ? 'OK' : (c.msg || 'stopped'), fx(v[i], 1), fx(Math.abs(c.curve.disp[i]), 4), fx(Math.abs(c.curve.disp[c.curve.disp.length - 1]), 4), R.building && R.building.W ? fx(v[i] / R.building.W, 3) : '']; })); }
+        // plastic-hinge maps (pushover / time history with snapshots)
+        if (S3 && R.model.hinges && R.model.hinges.length && OS.Hinge) { const HG = R.model.hinges, ord = (R.model.order || {}).nodes || [];
+          Object.entries(R.cases).filter(([, c]) => c.snaps && c.snaps.length && (c.snaps[c.snaps.length - 1].hp || []).some((v, j) => OS.Hinge.classify(v, (R.model.hinges[j] || {}).ac) !== 'A')).slice(0, 3).forEach(([k, c]) => {
+            const sn = c.snaps, n = sn.length, idx = [...new Set([0.25, 0.5, 0.75, 1].map(f => Math.max(0, Math.round(f * (n - 1)))))], dl = V3.dmap(sn[n - 1].disp, ord), sc = V3.autoScale(S3, dl), cnt = {};
+            const views = idx.map(i => { const q = sn[i], lv = HG.map((g, j) => OS.Hinge.classify((q.hp || [])[j] || 0, g.ac)); if (i === n - 1) lv.forEach(l => { cnt[l] = (cnt[l] || 0) + 1; });
+              const used = OS.Hinge.levels.filter(L_ => lv.includes(L_[0]));
+              return { label: `Step ${q.step}`, title: `${opt.lang === 'id' ? 'Sendi plastis' : 'Plastic hinges'} — ${k}, step ${q.step}`, sub: `${(c.mon && c.mon.xname) || 'x'} = ${fx(q.x, 4)}${q.V ? ` · V = ${fx(Math.hypot(q.V[0], q.V[1]), 1)} kN` : ''}`,
+                d: V3.dmap(q.disp, ord), sc, uName: 'u (m)', hg: HG.map((g, j) => [g.ele, g.end, OS.Hinge.color[lv[j]], lv[j] !== 'A']), legend: used.map(L_ => [L_[1], L_[0]]) }; });
+            v3d(`${opt.lang === 'id' ? 'Peta sendi plastis' : 'Plastic-hinge map'} — ${k}`, views, { scale: true, groups: [views.map((v, i) => i).slice(-4)], cols: 2 });
+            table(`${opt.lang === 'id' ? 'Jumlah sendi per tingkat kinerja' : 'Hinges by performance level'} — ${k} (${opt.lang === 'id' ? 'langkah akhir' : 'final step'})`, ['Level', 'Meaning', 'Hinges'], OS.Hinge.levels.map(L_ => [L_[0], L_[2], cnt[L_[0]] || 0]),
+              'Levels from the plastic rotation θp and the acceptance criteria of each hinge (ASCE 41-17 Tables 10-7 / 10-8 for RC, Table 9-6 for steel): B = yield, IO / LS / CP = performance levels, C = past the peak, E = collapse.');
+            if ((cnt.C || 0) + (cnt.E || 0)) concl.push(`${k}: ${(cnt.C || 0) + (cnt.E || 0)} ${opt.lang === 'id' ? 'sendi melewati kapasitas puncak (C/E)' : 'hinges past the peak strength (C / E)'}.`); }); }
         th.forEach(([k]) => tbl(`${opt.lang === 'id' ? 'Respons puncak riwayat waktu' : 'Time history peak response'} — ${k}`, 'Time history: peak story response', { r: R.cases[k], key: k }));
-        const hk = Object.keys(R.cases).find(k => R.cases[k].mon && R.cases[k].mon.hingeHist); if (hk && OS.PostX && OS.PostX.tables) { const t = safe(() => OS.PostX.tables('hinges', R.cases[hk])); if (t && t.rows && t.rows.length) table(`${opt.lang === 'id' ? 'Sendi plastis' : 'Plastic hinges'} — ${hk}`, t.head, t.rows.slice(0, opt.maxRows).map(r => r.map(pr)), t.note); } }
+        const hmx = k => Math.max(0, ...((R.cases[k].hingeMax || []).map(Math.abs))), hk = Object.keys(R.cases).filter(k => R.cases[k].mon && R.cases[k].mon.hingeHist).sort((a_, b_) => hmx(b_) - hmx(a_))[0]; if (hk && OS.PostX && OS.PostX.tables) { const t = safe(() => OS.PostX.tables('hinges', R.cases[hk])); if (t && t.rows && t.rows.length) table(`${opt.lang === 'id' ? 'Sendi plastis' : 'Plastic hinges'} — ${hk}`, t.head, t.rows.slice(0, opt.maxRows).map(r => r.map(pr)), t.note); } }
     }
     // 8 conclusions
     h1(R ? 8 : 5, L.s8);
@@ -227,8 +272,14 @@
   const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   RP.toHtml = (doc, opt) => {
     const cov = doc.find(b => b.t === 'cover') || { title: '', rows: [] }, heads = doc.filter(b => b.t === 'h1' || b.t === 'h2');
+    const DATA = { S: (doc.find(b => b.t === 'scene') || {}).S || null, figs: {}, charts: {} }; let nId = 0;
     const body = doc.map(b => {
       switch (b.t) {
+        case 'chart': { const id = 'c' + (++nId); DATA.charts[id] = { series: b.series.map(q => ({ name: q.name, x: q.x, y: q.y, color: q.color, dash: q.dash, width: q.width, mark: q.mark })), xl: b.xl, yl: b.yl, xs: b.xs, ys: b.ys };
+          return `<figure class="fig"><div class="ich" data-id="${id}"></div><figcaption>${esc(b.caption)}</figcaption><div class="help">hover: values · wheel: zoom · drag: pan · double-click: reset · click a legend item to hide it</div></figure>`; }
+        case 'v3d': { if (!DATA.S) return b.pngs.map(q => `<figure><img src="${q.src}"><figcaption>${esc(q.caption)}</figcaption></figure>`).join('');
+          const id = 'f' + (++nId); DATA.figs[id] = { views: b.views, anim: b.anim, scale: b.scale };
+          return `<figure class="fig"><div class="v3d" data-id="${id}"></div><figcaption>${esc(b.caption)}</figcaption></figure>`; }
         case 'cover': return `<section class="cover"><div class="ct">${esc(b.title)}</div><div class="cn">${esc(b.name)}</div><table class="ci">${b.rows.filter(r => r[1]).map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table><div class="cf">OpenSees Studio · OpenSees</div></section>`;
         case 'toc': return `<section class="toc"><h1>${esc(b.title)}</h1>${heads.map(x => `<div class="${x.t}">${esc(x.text)}</div>`).join('')}</section>`;
         case 'h1': return `<h1>${esc(b.text)}</h1>`; case 'h2': return `<h2>${esc(b.text)}</h2>`;
@@ -246,7 +297,14 @@
 h1{font-size:15pt;color:#12355b;border-bottom:2px solid #12355b;padding-bottom:3px;margin-top:22px;page-break-after:avoid}h2{font-size:12pt;color:#12355b;margin:14px 0 6px;page-break-after:avoid}
 .cap{font-weight:600;font-size:9.5pt;margin:10px 0 3px}table.t{border-collapse:collapse;width:100%;font-size:8pt;margin-bottom:4px}table.t th{background:#dde6f2;border:1px solid #8a97a8;padding:2px 4px}table.t td{border:1px solid #b8c1cc;padding:2px 4px;text-align:left}table.t td.n{text-align:right}
 tr{page-break-inside:avoid}thead{display:table-header-group}.note{font-size:8.5pt;color:#555}figure{text-align:center;margin:10px 0;page-break-inside:avoid}figure img{max-width:100%;max-height:120mm}figcaption{font-size:9.5pt;font-weight:600}.pb{page-break-after:always}
-</style></head><body>${body}</body></html>`;
+.fig{border:1px solid #d5dbe3;border-radius:6px;padding:8px;background:#fafbfc}.v3d canvas{display:block;width:100%;background:#fff;border:1px solid #e1e5eb;border-radius:4px;cursor:grab}
+.vbar,.vctl{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;align-items:center;font-size:8.5pt}.vbar button,.vctl button{font:inherit;border:1px solid #b8c1cc;background:#fff;border-radius:4px;padding:2px 8px;cursor:pointer}
+.vbar button.on{background:#12355b;color:#fff;border-color:#12355b}.vctl label{display:flex;align-items:center;gap:4px;margin-right:8px}.hint,.help{color:#777;font-size:8pt;margin-left:auto}.help{text-align:center;margin:2px 0 0}
+svg.chart{width:100%;height:auto;display:block;background:#fff;cursor:crosshair}svg .tk{font-size:11px;fill:#444}svg .ax{font-size:13px;fill:#222}
+.legend{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;font-size:9pt;margin-top:3px}.legend span{cursor:pointer;user-select:none}.legend span.off{opacity:.35;text-decoration:line-through}.legend i{display:inline-block;width:16px;height:4px;margin-right:5px;vertical-align:middle}
+.tip{position:fixed;display:none;z-index:9;background:rgba(20,28,40,.92);color:#fff;font-size:9pt;padding:5px 8px;border-radius:4px;pointer-events:none;line-height:1.4}
+@media print{.vbar,.vctl,.help,.tip{display:none!important}.fig{border:0;background:none;padding:0}}
+</style></head><body>${body}${nId ? `<script>const DATA=${JSON.stringify(DATA).replace(/</g, '\\u003c')};\n${OS.Report3D.draw.toString()}\n(${OS.Report3D.runtime.toString()})(DATA, draw);<\/script>` : ''}</body></html>`;
   };
 
   // ---------- Word .docx ----------
@@ -257,6 +315,10 @@ tr{page-break-inside:avoid}thead{display:table-header-group}.note{font-size:8.5p
   const pngSize = (u) => ({ w: (u[16] << 24 | u[17] << 16 | u[18] << 8 | u[19]) >>> 0, h: (u[20] << 24 | u[21] << 16 | u[22] << 8 | u[23]) >>> 0 });
   RP.docxParts = (doc) => {
     const media = [], body = [];
+    const addImg = (src, caption) => { if (!src || !/^data:image\/png/.test(src)) return; const u = b64bytes(src), sz = pngSize(u), id = media.length + 1; media.push(u);
+          const cx = 6120000, cy = Math.round(cx * (sz.h / Math.max(1, sz.w))), cyy = Math.min(cy, 7560000), cxx = Math.round(cyy / cy * cx);
+          body.push(`<w:p><w:pPr><w:jc w:val="center"/><w:keepNext/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cxx}" cy="${cyy}"/><wp:docPr id="${id}" name="Figure ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rImg${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cxx}" cy="${cyy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`, para(caption, 'Caption', { jc: 'center' }));
+    };
     const tableXml = (b) => {
       const cell = (v, head) => `<w:tc><w:tcPr>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="DDE6F2"/>' : ''}</w:tcPr><w:p><w:pPr><w:pStyle w:val="TableText"/>${head || !RP.isNum(v) ? '' : '<w:jc w:val="right"/>'}</w:pPr>${run(v, { b: head })}</w:p></w:tc>`;
       const cellL = (v) => `<w:tc><w:p><w:pPr><w:pStyle w:val="TableText"/></w:pPr>${run(v)}</w:p></w:tc>`;
@@ -276,10 +338,9 @@ tr{page-break-inside:avoid}thead{display:table-header-group}.note{font-size:8.5p
         case 'note': body.push(para(b.text, 'Note')); break;
         case 'break': body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); break;
         case 'table': body.push(para(b.caption, 'Caption', { keep: true }), tableXml(b), para('', 'Small')); break;
-        case 'img': { if (!b.src || !/^data:image\/png/.test(b.src)) break; const u = b64bytes(b.src), sz = pngSize(u), id = media.length + 1; media.push(u);
-          const cx = 6120000, cy = Math.round(cx * (sz.h / Math.max(1, sz.w))), cyy = Math.min(cy, 7560000), cxx = Math.round(cyy / cy * cx);
-          body.push(`<w:p><w:pPr><w:jc w:val="center"/><w:keepNext/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cxx}" cy="${cyy}"/><wp:docPr id="${id}" name="Figure ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rImg${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cxx}" cy="${cyy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`, para(b.caption, 'Caption', { jc: 'center' }));
-          break; }
+        case 'chart': if (b.png) addImg(b.png, b.caption); break;
+        case 'v3d': b.pngs.forEach(q => addImg(q.src, q.caption)); break;
+        case 'img': addImg(b.src, b.caption); break;
         default: break;
       } });
     const cov = doc.find(b => b.t === 'cover') || { name: '' };
@@ -312,12 +373,12 @@ tr{page-break-inside:avoid}thead{display:table-header-group}.note{font-size:8.5p
   // ---------- dialog ----------
   RP.dialog = () => {
     const h = OS.h, D = OS.Dlg, App = OS.App, m = App.M, R = App.R;
-    const o = { lang: 'en', figures: 'yes', appendix: 'no', maxRows: 40 };
+    const o = { lang: 'en', figures: 'yes', appendix: 'no', maxRows: 40, nModes: 12 };
     const fname = () => ((m.info && m.info.project) || m.name || 'model').replace(/[^\w\-]+/g, '_') + (o.lang === 'id' ? '_laporan_struktur' : '_structural_report');
-    const mk = () => RP.build(m, R, { lang: o.lang, figures: o.figures === 'yes', appendix: o.appendix === 'yes', maxRows: +o.maxRows || 40 });
-    D.open('Structural Report (Word / PDF)', h('div', {}, D.form(o, [['lang', 'Language', 'select', ['en', 'id']], ['figures', 'Figures (3D view, spectrum, drift, pushover)', 'select', ['yes', 'no']], ['appendix', 'Appendix with all design tables', 'select', ['no', 'yes']], ['maxRows', 'Rows per design table in the main text', 'num', 'highest D/C first']]),
+    const mk = () => RP.build(m, R, { lang: o.lang, figures: o.figures === 'yes', appendix: o.appendix === 'yes', maxRows: +o.maxRows || 40, nModes: +o.nModes || 12 });
+    D.open('Structural Report (Word / PDF)', h('div', {}, D.form(o, [['lang', 'Language', 'select', ['en', 'id']], ['figures', 'Figures (3D model, mode shapes, deformed shapes, force diagrams, hinge maps, charts)', 'select', ['yes', 'no']], ['nModes', 'Mode shapes shown', 'num', 'modes 1, 2, 3 …'], ['appendix', 'Appendix with all design tables', 'select', ['no', 'yes']], ['maxRows', 'Rows per design table in the main text', 'num', 'highest D/C first']]),
       h('div', { class: 'note' }, (R ? '' : 'No results loaded: only the model data is reported. ') + 'Contents: project and codes, materials, model, loads, seismic data and spectrum, combinations, modal results, static vs. response-spectrum base shear (SNI 1726 §7.8, §7.9.1.4), story forces, drift, P-Δ stability (§7.8.7), irregularities, design summaries, nonlinear results and conclusions. ' +
-        'The 3D figure is the current view: set it up before. Project data from File › Project Information; seismic data from Define › Seismic Design Data; design combinations from Show Tables › Select Combos. Word: right-click the contents › Update Field to add page numbers. PDF: open the HTML and Print › Save as PDF.')),
+        'The 3D figure is the current view: set it up before. Project data from File › Project Information; seismic data from Define › Seismic Design Data; design combinations from Show Tables › Select Combos. Word: right-click the contents › Update Field to add page numbers. HTML: interactive figures (rotate and zoom the 3D views, animate the mode shapes, hover the charts for values); Print › Save as PDF. Word: the same figures as pictures.')),
       [h('button', { class: 'btn', onclick: () => D.close() }, 'Close'),
         h('button', { class: 'btn', onclick: () => { const html = RP.toHtml(mk()); App.download(fname() + '.html', html, 'text/html'); App.toast && App.toast('Report saved — open it and Print › Save as PDF', 4000); } }, 'HTML / PDF'),
         h('button', { class: 'btn pri', onclick: () => { const blob = RP.toDocx(mk()); App.download(fname() + '.docx', blob, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); App.toast && App.toast('Word report saved', 3000); } }, 'Word (.docx)')], '640px');

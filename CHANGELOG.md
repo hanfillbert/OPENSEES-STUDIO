@@ -1,6 +1,10 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Interactive structural report with 3D figures.** English is the default language.
+  - New figures: structural model, mode shapes 1, 2, 3 … (each with T, f and mass participation), cumulative mass participation, story shear and story displacement profiles, deformed shapes of the gravity and seismic cases, member force diagrams (M3, M2, V2, N) and plastic-hinge maps at several steps of each pushover / time history (IO / LS / CP colours, count per level).
+  - HTML report: the 3D figures can be rotated, panned and zoomed, the mode shapes are animated, a deformation scale slider and X–Z / Y–Z / plan views are given, and hovering a joint shows its coordinates and displacement. The charts show values on hover, zoom with the wheel, pan by dragging and hide a series from the legend. Printing gives static pictures.
+  - Word report: the same figures as pictures (mode shapes six per figure).
 - **Structural report, consultant style (Word / PDF).** File › Structural Report (Word / PDF)… writes a report from the model and the loaded results, in English or Bahasa Indonesia.
   - Contents: cover, table of contents, project and codes, materials, model with the current 3D view, loads, seismic design data, design spectrum (figure), mass, load cases and combinations.
   - Results: modal periods and mass participation; static base shear (SNI 1726 §7.8: Ta = Ct·hn^x, Cu·Ta, Cs limits) against the response-spectrum base shear, with the §7.9.1.4 scale factor; story forces; drift with a chart; P-Δ stability θ (§7.8.7); irregularities.

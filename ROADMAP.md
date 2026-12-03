@@ -83,6 +83,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ✓ |
 | I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ✓ (EBF link dan BRB belum didesain) |
 | I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ✓ |
+| I4 | Beban gempa statik ekuivalen otomatis per lantai SNI 1726 §7.8: Ta / Cu·Ta, Cs dengan batasnya, eksponen k, distribusi Fx = Cvx·V di pusat massa + eksentrisitas 5 %, load pattern EQX/EQY terisi sendiri (angin tidak dikerjakan) | P | ○ |
 
 ## Fase T — Show Tables lengkap (permintaan 3 Des 2026, setelah I1)
 
@@ -96,11 +97,33 @@ Melengkapi Show Tables sampai setara daftar tabel perangkat lunak gedung pada um
 | T4 | Ditunda sampai fiturnya ada: komposit, shear wall design, pelat & punching (H6), steel joist | — | ○ |
 Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, auto-mesh khusus.
 
+## Fase X — evaluasi gedung eksisting (permintaan 3 Des 2026)
+
+| # | Fitur | Untuk | Status |
+|---|---|---|---|
+| X1 | Dinding bata pengisi (infill) sebagai strut diagonal ekuivalen (◐ strut dasar sudah ada) → lebar strut ASCE 41-17 §11.3 (λ1, a = 0,175(λ1·hcol)^-0,4·rinf), bukaan, efek kolom pendek, cek soft story | R/P | ◐ |
+| X2 | Kegagalan aksial kolom setelah gagal geser (Elwood 2004, limit state aksial) dan kegagalan geser joint tanpa sengkang (pegas geser joint) | R | ○ |
+| X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ○ |
+| X4 | Material eksisting: faktor pengetahuan κ ASCE 41 §6.2.4, input hasil uji hammer / core / tarik tulangan → nilai material harapan | P | ○ |
+| X5 | Kriteria penerimaan ASCE 41 per elemen lengkap (lentur, geser, aksial; terkontrol deformasi / gaya) + usulan retrofit (tanpa perbandingan sebelum/sesudah) | P | ○ |
+| X6 | Analisis keruntuhan dengan element removal (= B6) | R/P | ○ |
+
+## Fase U — kemudahan all-in-one (permintaan 3 Des 2026)
+
+| # | Fitur | Untuk | Status |
+|---|---|---|---|
+| U1 | Spektrum SNI 1726 otomatis dari lokasi: kota / koordinat + kelas situs → SS, S1, Fa, Fv, SDS, SD1 dari data peta resmi (bila data tidak tersedia offline, aplikasi mengatakannya dan meminta input manual) | P | ○ |
+| U2 | Wizard alur kerja: geometri → material/penampang → beban → seismik → analisis → desain → laporan, dengan status centang per tahap | P | ○ |
+| U3 | Copy-paste dari Excel ke tabel input (penampang, beban, koordinat) dan edit massal lewat tabel interaktif | P | ○ |
+| U4 | Library penampang standar: profil baja WF/H Indonesia (SNI 07-7178) dan AISC, penampang beton tipikal | P | ○ |
+| U5 | Pesan error analisis yang jelas dengan lokasi objek (mis. "kolom C12 lantai 3 tidak tersambung") dan tombol menuju objeknya | P | ○ |
+| U6 | Shortcut keyboard dan menu konteks klik kanan di tampilan 3D | P | ○ |
+
 ## Fase C — fitur riset
 
 | # | Butir | Status |
 |---|---|---|
-| C1 | Rekaman gempa: amplitude scaling ke spektrum SNI 1726 (◐ sudah ada untuk satu rekaman) → suite rekaman, spectral matching, ekspor | ◐ |
+| C1 | Rekaman gempa: amplitude scaling ke spektrum SNI 1726 (◐ sudah ada untuk satu rekaman) → suite rekaman, **spectral matching** (wavelet adjustment ala RspMatch / frequency-domain), grafik spektrum dan rekaman sebelum/sesudah, ekspor — prioritas (permintaan 3 Des 2026) | ◐ |
 | C2 | IDA → fragilitas lognormal per IO/LS/CP (◐ sudah ada) + CMR, SSF, ACMR ala FEMA P695 | ◐ |
 | C3 | Sensitivitas dan Monte Carlo (f′c, fy, redaman, massa) dengan sampling LHS, banyak proses paralel | ○ |
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ○ |
@@ -116,7 +139,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | D2 | Kasus torsi tak terduga otomatis (eksentrisitas 5 %) dan pembesaran Ax | ○ |
 | D3 | Diafragma semi-kaku (pelat shell membran) per lantai sebagai alternatif rigidDiaphragm | ◐ |
 | D4 | Pelat dan fondasi rakit shell + pegas Winkler | ◐ (pegas Winkler sebagian ada) |
-| D5 | Retrofit: jaket beton, bracing baja, FRP; bandingkan pada model yang sama | ○ |
+| D5 | Retrofit: jaket beton, bracing baja, FRP sebagai usulan pada model (perbandingan sebelum/sesudah tidak dikerjakan, permintaan pengguna) | ○ |
 | D6 | Heatmap kerusakan per lantai (rotasi sendi / regangan beton terhadap waktu) | ○ |
 | D8 | Impor SAP2000/ETABS (.s2k/.e2k): ◐ geometri, material, penampang, tumpuan sudah ada → tambah beban, load case, kombinasi | ◐ |
 | D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ◐ |
@@ -135,4 +158,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1** ✓ → **T1–T3** → **I2–I3** ✓ → **H2** → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.

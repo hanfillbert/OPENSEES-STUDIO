@@ -5,7 +5,7 @@
   const OS = G.OS;
   const H = OS.Hinge = {};
   // ETABS colour convention for hinge states
-  H.levels = [['A', '#9aa4b2', 'elastis'], ['B', '#e040fb', 'yield (θp > 0)'], ['IO', '#1f4fff', '≥ IO'], ['LS', '#00b8d9', '≥ LS'], ['CP', '#16a34a', '≥ CP'], ['C', '#eab308', '≥ a (past the peak, strength drop → D)'], ['E', '#dc2626', '≥ b (collapse)']];
+  H.levels = [['A', '#9aa4b2', 'elastic'], ['B', '#e040fb', 'yield (θp > 0)'], ['IO', '#1f4fff', '≥ IO'], ['LS', '#00b8d9', '≥ LS'], ['CP', '#16a34a', '≥ CP'], ['C', '#eab308', '≥ a (past the peak, strength drop → D)'], ['E', '#dc2626', '≥ b (collapse)']];
   H.color = Object.fromEntries(H.levels.map(([k, c]) => [k, c]));
   H.YIELD_TOL = 2e-4; // rad: plastic rotation above this counts as yielded (B)
   H.classify = (tp, ac) => {
