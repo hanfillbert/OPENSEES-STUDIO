@@ -47,6 +47,18 @@
 
   // ---------- generic form ----------
   // field: [key, label, type, options|unit, showFn]
+  // Display Units (Options › Display Units) for number inputs whose unit is in kN / m: the value is shown and typed in the
+  // chosen units and stored in kN, m (the model and the analysis always stay in kN, m, s). Units in mm, MPa, t, s, rad … are not changed.
+  const UDIM = { 'm': [0, 1], 'kN': [1, 0], 'kN/m': [1, -1], 'kN/m²': [1, -2], 'kN/m2': [1, -2], 'kN/m³': [1, -3], 'kN·m': [1, 1], 'kN-m': [1, 1], 'kN·m²': [1, 2], 'm²': [0, 2], 'm⁴': [0, 4] };
+  D.unitConv = (txt) => {
+    if (!txt || typeof txt !== 'string' || !OS.Tables || !OS.Tables.UNITS) return null;
+    const u = OS.Tables.unit(), U = OS.Tables.UNITS[u]; if (!U || u === 'kN, m') return null;
+    const m = txt.match(/^(kN\/m²|kN\/m2|kN\/m³|kN\/m|kN·m²|kN·m|kN-m|kN|m²|m⁴|m)(?![a-zA-Zµ])/); if (!m) return null;
+    const [a, b] = UDIM[m[1]], [F, Fl, L, Ll] = U, k = Math.pow(F, a) * Math.pow(L, b);
+    const pw = (n) => n === 1 ? '' : n === 2 ? '²' : n === 3 ? '³' : n === 4 ? '⁴' : '^' + n;
+    const lbl = a === 0 ? Ll + pw(b) : b === 0 ? Fl : b > 0 ? `${Fl}·${Ll}${pw(b)}` : `${Fl}/${Ll}${pw(-b)}`;
+    return { k, txt: lbl + txt.slice(m[1].length) };
+  };
   D.form = (obj, fields, onChange) => {
     const wrap = h('div', { class: 'frm' });
     const render = () => {
@@ -64,8 +76,10 @@
         else if (type === 'text') inp = h('input', { type: 'text', value: val ?? '', onchange: (e) => { const old = val; setK(obj, key, e.target.value.trim() || old); onChange && onChange(key, old); render(); } });
         else if (type === 'textE') inp = h('input', { type: 'text', value: val ?? '', onchange: (e) => { setK(obj, key, e.target.value.trim()); onChange && onChange(key); render(); } }); // may be emptied (empty = automatic)
         else if (type === 'ro') inp = h('span', {}, typeof opt === 'function' ? opt(obj) : String(val));
-        else inp = h('input', { type: 'number', step: 'any', value: val ?? '', onchange: (e) => { setK(obj, key, parseFloat(e.target.value)); onChange && onChange(key); render(); } });
-        const unitTxt = typeof opt === 'function' ? opt(obj) : opt;
+        else { const cu = type === 'num' ? D.unitConv(typeof opt === 'function' ? opt(obj) : opt) : null, k = cu ? cu.k : 1;
+          inp = h('input', { type: 'number', step: 'any', value: val == null || val === '' ? '' : (k === 1 ? val : +(val * k).toPrecision(10)), onchange: (e) => { setK(obj, key, parseFloat(e.target.value) / k); onChange && onChange(key); render(); } }); }
+        const cu0 = type === 'num' ? D.unitConv(typeof opt === 'function' ? opt(obj) : opt) : null;
+        const unitTxt = cu0 ? cu0.txt : typeof opt === 'function' ? opt(obj) : opt;
         const unit = type === 'num' && unitTxt ? h('span', { class: 'small muted', style: { marginLeft: '6px', whiteSpace: 'nowrap' } }, unitTxt) : null;
         wrap.append(h('div', { class: 'row' }, h('label', {}, label), unit ? h('div', { style: { display: 'flex', alignItems: 'center' } }, inp, unit) : inp));
       });

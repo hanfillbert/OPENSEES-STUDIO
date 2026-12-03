@@ -275,7 +275,7 @@
   };
   T.unitsDialog = () => {
     const D = OS.Dlg, o = { u: T.unit() };
-    D.open('Display Units', h('div', {}, D.form(o, [['u', 'Force, length', 'select', Object.keys(T.UNITS)]]), h('div', { class: 'small muted' }, 'Used by Show Tables, design tables and their Excel / CSV export. The model input and OpenSees work in kN, m, s (sections mm, materials MPa) whatever is chosen here.')),
+    D.open('Display Units', h('div', {}, D.form(o, [['u', 'Force, length', 'select', Object.keys(T.UNITS)]]), h('div', { class: 'small muted' }, 'Used by Show Tables, design tables and their Excel / CSV export, and by the number fields of the Define / Assign / Analyze windows whose unit is in kN or m (shown and typed in the chosen units). The model is stored and OpenSees works in kN, m, s (sections mm, materials MPa) whatever is chosen here.')),
       [btn('Cancel', () => D.close()), btn('OK', () => { T.setUnit(o.u); D.close(); A().toast('Display units: ' + o.u); }, 'pri')]);
   };
   // ---------- 2. show the chosen tables (one at a time, switch with the list), export ----------

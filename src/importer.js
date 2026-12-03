@@ -120,6 +120,88 @@
     return finish(M, rep, 'SAP2000 .s2k');
   };
 
+  // ---------- AutoCAD DXF (ASCII): LINE / LWPOLYLINE / POLYLINE → frames, 3DFACE → walls / slabs ----------
+  // Layer names decide the member type (COL / KOLOM → column, BEAM / BALOK → beam, BRACE / BRESING → brace, WALL / DINDING → wall,
+  // SLAB / PELAT → slab); otherwise vertical lines are columns, horizontal beams, inclined braces; vertical faces walls, horizontal slabs.
+  // Units from $INSUNITS (1 in, 2 ft, 4 mm, 5 cm, 6 m) or the unit chosen. Joints on the lowest level are fixed.
+  IM.dxfEntities = (txt) => {
+    const ln = txt.split(/\r?\n/), pairs = []; for (let i = 0; i + 1 < ln.length; i += 2) pairs.push([+ln[i].trim(), ln[i + 1].trim()]);
+    let ins = null, inEnt = false, cur = null; const ents = [];
+    for (let k = 0; k < pairs.length; k++) { const [c, v] = pairs[k];
+      if (c === 9 && v === '$INSUNITS' && pairs[k + 1]) ins = +pairs[k + 1][1];
+      if (c === 2 && (v === 'ENTITIES' || v === 'BLOCKS')) inEnt = v === 'ENTITIES';
+      if (!inEnt) continue;
+      if (c === 0) { if (cur) ents.push(cur); cur = { type: v, layer: '0', g: {}, pts: [] }; if (v === 'ENDSEC') { cur = null; inEnt = false; } continue; }
+      if (!cur) continue;
+      if (c === 8) cur.layer = v;
+      else if (cur.type === 'LWPOLYLINE' && c === 10) cur.pts.push([+v, 0, 0]); else if (cur.type === 'LWPOLYLINE' && c === 20 && cur.pts.length) cur.pts[cur.pts.length - 1][1] = +v;
+      else if (cur.type === 'LWPOLYLINE' && c === 38) cur.elev = +v; else if (c === 70) cur.flag = +v;
+      else (cur.g[c] = cur.g[c] === undefined ? +v : cur.g[c]); }
+    if (cur) ents.push(cur);
+    // POLYLINE … VERTEX … SEQEND → one polyline
+    const out = []; let pl = null;
+    ents.forEach(e => { if (e.type === 'POLYLINE') { pl = { type: 'POLY', layer: e.layer, flag: e.flag, pts: [] }; }
+      else if (e.type === 'VERTEX' && pl) pl.pts.push([e.g[10] || 0, e.g[20] || 0, e.g[30] || 0]);
+      else if (e.type === 'SEQEND' && pl) { out.push(pl); pl = null; }
+      else if (e.type === 'LWPOLYLINE') out.push({ type: 'POLY', layer: e.layer, flag: e.flag, pts: e.pts.map(p => [p[0], p[1], e.elev || 0]) });
+      else if (e.type === 'LINE') out.push({ type: 'LINE', layer: e.layer, pts: [[e.g[10] || 0, e.g[20] || 0, e.g[30] || 0], [e.g[11] || 0, e.g[21] || 0, e.g[31] || 0]] });
+      else if (e.type === '3DFACE') { const q = [0, 1, 2, 3].map(i => [e.g[10 + i] || 0, e.g[20 + i] || 0, e.g[30 + i] || 0]); out.push({ type: 'FACE', layer: e.layer, pts: q.filter((p, i) => i < 3 || Math.hypot(p[0] - q[2][0], p[1] - q[2][1], p[2] - q[2][2]) > 1e-9) }); } });
+    return { ents: out, insunits: ins };
+  };
+  IM.dxf = (txt, fname = 'model.dxf', unit) => {
+    const { ents, insunits } = IM.dxfEntities(txt), rep = [];
+    const U = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 }, f = unit ? (LEN[unit.toUpperCase()] || 1) : (U[insunits] || 1);
+    rep.push(`Units: ${unit ? unit + ' (chosen)' : U[insunits] ? '$INSUNITS = ' + insunits : 'not given in the file — metres assumed'} → ×${f} m.`);
+    const M = OS.templateModel({ nx: 1, ny: 1, ns: 1 }); M.name = fname.replace(/\.\w+$/, ''); M.nodes = []; M.frames = []; M.areas = []; M.linkEls = []; M.loads = { nodal: [], frame: [], area: [] }; M.diaphragms = {};
+    const secOf = (kind) => (M.frameSections.find(s => kind === 'Column' ? /^K|^C/i.test(s.name) : /^B/i.test(s.name)) || M.frameSections[0]).name;
+    const shOf = (kind) => (M.shellSections.find(s => s.kind === kind) || M.shellSections[0]).name;
+    const kindOf = (layer, a, b) => { const L = layer.toUpperCase();
+      if (/COL|KOLOM/.test(L)) return 'Column'; if (/BRAC|BRES/.test(L)) return 'Brace'; if (/BEAM|BALOK|GIRDER/.test(L)) return 'Beam';
+      const dz = Math.abs(b[2] - a[2]), dh = Math.hypot(b[0] - a[0], b[1] - a[1]); return dh < 1e-6 ? 'Column' : dz < 1e-6 ? 'Beam' : 'Brace'; };
+    const P = (p) => p.map(v => Math.round(v * f * 1000) / 1000);
+    const cnt = { Column: 0, Beam: 0, Brace: 0, Wall: 0, Slab: 0 }; let skipped = 0;
+    const seg = (a, b, layer) => { a = P(a); b = P(b); if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-3) return; const k = kindOf(layer, a, b);
+      let na = OS.getNode(M, ...a), nb = OS.getNode(M, ...b); if (k === 'Column' && a[2] > b[2]) [na, nb] = [nb, na];
+      if (OS.addFrame(M, na, nb, secOf(k), k)) cnt[k]++; };
+    ents.forEach(e => {
+      if (e.type === 'LINE') seg(e.pts[0], e.pts[1], e.layer);
+      else if (e.type === 'POLY') { for (let i = 0; i + 1 < e.pts.length; i++) seg(e.pts[i], e.pts[i + 1], e.layer); if (e.flag & 1 && e.pts.length > 2) seg(e.pts[e.pts.length - 1], e.pts[0], e.layer); }
+      else if (e.type === 'FACE') { const q = e.pts.map(P); if (q.length < 3) { skipped++; return; }
+        const L = e.layer.toUpperCase(), zs = q.map(p => p[2]), flat = Math.max(...zs) - Math.min(...zs) < 1e-3;
+        const k = /WALL|DINDING/.test(L) ? 'Wall' : /SLAB|PELAT|FLOOR/.test(L) ? 'Slab' : flat ? 'Slab' : 'Wall';
+        OS.addArea(M, q.map(p => OS.getNode(M, ...p)), shOf(k), k); cnt[k]++; }
+      else skipped++; });
+    // split frames at joints lying on them (lines drawn across intersections)
+    let nSplit = 0;
+    for (let pass = 0; pass < 3; pass++) { let any = false;
+      M.frames.slice().forEach(fr => { const a = M.nodes.find(n => n.id === fr.i), b = M.nodes.find(n => n.id === fr.j); if (!a || !b) return;
+        const d = [b.x - a.x, b.y - a.y, b.z - a.z], L2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+        const on = M.nodes.filter(n => n !== a && n !== b).map(n => { const t = ((n.x - a.x) * d[0] + (n.y - a.y) * d[1] + (n.z - a.z) * d[2]) / L2;
+          const e = Math.hypot(a.x + t * d[0] - n.x, a.y + t * d[1] - n.y, a.z + t * d[2] - n.z); return { n, t, e }; }).filter(o => o.t > 1e-6 && o.t < 1 - 1e-6 && o.e < 1e-3).sort((p, q) => p.t - q.t);
+        if (!on.length) return; any = true; M.frames.splice(M.frames.indexOf(fr), 1);
+        [a, ...on.map(o => o.n), b].reduce((p, q) => { OS.addFrame(M, p, q, fr.sec, fr.kind); nSplit++; return q; }); });
+      if (!any) break; }
+    if (!M.nodes.length) return { M, report: ['No LINE, POLYLINE or 3DFACE entities found.'] };
+    const zs = [...new Set(M.nodes.map(n => +n.z.toFixed(3)))].sort((p, q) => p - q), z0 = zs[0];
+    M.nodes.forEach(n => { if (Math.abs(n.z - z0) < 1e-6) n.restraint = [1, 1, 1, 1, 1, 1]; });
+    M.stories = zs.map((z, i) => ({ name: i ? 'Story' + i : 'Base', elev: z }));
+    const gx = [...new Set(M.nodes.map(n => +n.x.toFixed(3)))].sort((p, q) => p - q), gy = [...new Set(M.nodes.map(n => +n.y.toFixed(3)))].sort((p, q) => p - q);
+    M.grids = { x: gx.length <= 30 ? gx.map((c, i) => ({ id: String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ''), c })) : [], y: gy.length <= 30 ? gy.map((c, i) => ({ id: String(i + 1), c })) : [] };
+    M.stories.slice(1).forEach(s => { M.diaphragms[s.name] = M.areas.some(a => a.kind === 'Slab'); });
+    M.loads.frame = []; M.loads.area = [];
+    rep.unshift(`Imported from DXF: ${M.nodes.length} joints, ${M.frames.length} frames (columns ${cnt.Column}, beams ${cnt.Beam}, braces ${cnt.Brace}${nSplit ? `, split at ${nSplit} crossing joints` : ''}), ${M.areas.length} areas (walls ${cnt.Wall}, slabs ${cnt.Slab}), ${M.stories.length} levels.`);
+    if (skipped) rep.push(`${skipped} other entities (text, arcs, blocks …) ignored.`);
+    rep.push(`Joints at the lowest level (z = ${z0} m) are fixed. Sections: columns ${secOf('Column')}, beams / braces ${secOf('Beam')}, walls ${shOf('Wall')}, slabs ${shOf('Slab')} — assign the real ones (Assign › Frame / Shell). Loads are not imported.`);
+    return { M, report: rep };
+  };
+  IM.dxfDialog = () => {
+    const App = OS.App;
+    App.pickFile('.dxf,.DXF', (txt, fname) => {
+      let res; try { res = IM.dxf(txt, fname); } catch (e) { return OS.say('Could not read the DXF file: ' + e.message); }
+      if (!res.M.nodes.length) return OS.say(res.report.join('\n'));
+      App.replaceModel(OS.migrate ? OS.migrate(res.M) : res.M); OS.say(res.report.join('\n'));
+    });
+  };
   IM.dialog = () => {
     const App = OS.App;
     App.pickFile('.e2k,.E2K,.s2k,.S2K,.$2k,.$2K,.txt', (txt, fname) => {

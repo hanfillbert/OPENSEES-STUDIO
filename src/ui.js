@@ -90,7 +90,7 @@
       return [
         ['File', [['New Model…', () => D.newModel(), 'Ctrl+N'], ['Open…', () => this.openFile(), 'Ctrl+O'], ['Close (new empty model)…', () => D.newModel(), 'Shift+Ctrl+E'], '-',
           ['Save', () => this.saveFile(), 'Ctrl+S'], ['Save As…', () => this.saveAs(), 'Shift+Ctrl+S'], '-',
-          ['Import', [['ETABS (.e2k) / SAP2000 (.s2k) model…', () => OS.Import.dialog()], ['Analysis results (.json)…', () => this.importResults()]]],
+          ['Import', [['ETABS (.e2k) / SAP2000 (.s2k) model…', () => OS.Import.dialog()], ['AutoCAD DXF (lines, polylines, 3D faces)…', () => OS.Import.dxfDialog()], ['Analysis results (.json)…', () => this.importResults()]]],
           ['Export', [['OpenSeesPy script (.py)…', () => (D.exportPy || D.runDialog)()], ['Model tables to Excel…', () => OS.Tables.open()]]], '-',
           ['Create Video', [['Step animation (MP4 / WebM)…', () => OS.PostX.animate()], ['Response dashboard video…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); }]]],
           ['Capture Picture (current view, PNG)', () => this.capturePicture()], ['Create Report (HTML / PDF)…', () => OS.PostX.report()], '-',
