@@ -166,6 +166,7 @@
   add('Design', 'Concrete design: beams (ACI 318-19)', ({ R }) => OS.Design.concreteBeams(R), { needsR: true });
   add('Design', 'Concrete design: columns (ACI 318-19)', ({ R }) => OS.Design.concreteColumns(R), { needsR: true });
   add('Design', 'Steel design: frames (AISC 360-16)', ({ R }) => OS.Design.steelFrames(R), { needsR: true });
+  add('Design', 'Steel moment connections (AISC 358-16)', ({ R }) => OS.Design.steelConnections(R), { needsR: true });
   // ======================= CATEGORIES =======================
   const CAT = {
     'Story data': 'System Data', 'Grid lines': 'System Data',

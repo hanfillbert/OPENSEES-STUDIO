@@ -69,7 +69,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 
 | # | Butir | R/P | Status |
 |---|---|---|---|
-| H1 | Sambungan momen baja prakualifikasi AISC 358-16 (RBS, WUF-W, end-plate): cek desain + sendi nonlinear otomatis di lokasi sendi (RBS: IMK Lignos–Krawinkler pada penampang tereduksi) | R/P | ○ (didahulukan) |
+| H1 | Sambungan momen baja prakualifikasi AISC 358-16 (RBS, WUF-W, end-plate): cek desain + sendi nonlinear otomatis di lokasi sendi (RBS: IMK Lignos–Krawinkler pada penampang tereduksi) | R/P | ✓ 1.8 (RBS, WUF-W; end-plate belum; panel zone & las belum dicek) |
 | H2 | Pembanding desain–kinerja: rasio D/C desain ACI/AISC berdampingan dengan status sendi / fiber nonlinear per elemen (pushover, NLTHA), di tabel dan tampilan 3D | R/P | ○ (didahulukan) |
 | H3 | Desain kapasitas otomatis: kolom kuat–balok lemah dan panel zone (beton §18.8 joint shear, baja AISC 341 E3.6e doubler plate) dengan usulan perbaikan penampang | P | ◐ (SCWB sudah dipakai di desain otomatis G4/G5) |
 | H4 | Optimasi desain: penampang paling ringan / murah yang memenuhi ACI/AISC (dan opsional target drift nonlinear), iterasi desain–analisis otomatis | R/P | ○ |

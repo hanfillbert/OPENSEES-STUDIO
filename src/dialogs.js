@@ -360,12 +360,18 @@
         ['shNu', 'Axial load ratio P/(Ag f′c) for Vc and the drift limit', 'num', 'default 0.2', o => o.shearSpring === 'ya'], ['shDeg', 'Extra drift from shear failure to the residual strength', 'num', 'default 0.02 (program default — calibrate)', o => o.shearSpring === 'ya'],
         ['shRes', 'Residual shear strength / Vn', 'num', 'default 0.2', o => o.shearSpring === 'ya'],
         ['hdr', 'Lumped plastic hinges (zeroLength at the ends of an elastic element)', 'hdr', null, o => o.behavior === 'Hinge'],
-        ['hingeSrc', 'Hinge properties', 'select', o => rc(o) ? ['Automatic IMK from this section', 'Choose a material'] : ['Choose a material'], o => o.behavior === 'Hinge'],
-        ['hinNu', 'Axial load ratio ν = P/(Ag f′c) (beams 0)', 'num', '', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinL', 'Member length L (shear span L/2)', 'num', 'm', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
-        ['hinN', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinThu', 'Ultimate rotation θu', 'num', 'rad', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinAxis', 'Bending axis for M–φ', 'select', ['z', 'y'], o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
-        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial' && !/^(Damper|Gap|Wrapper)/.test(OS.uniCat(M(), m))).map(m => m.name)), o => o.behavior === 'Hinge' && !(rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section')],
+        ['hingeSrc', 'Hinge properties', 'select', o => rc(o) || o.shape === 'ISteel' ? ['Automatic IMK from this section', 'Choose a material'] : ['Choose a material'], o => o.behavior === 'Hinge'],
+        ['hinNu', 'Axial load ratio ν = P/(Ag f′c) (beams 0)', 'num', '', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinL', 'Member length L (shear span L/2)', 'num', 'm', o => o.behavior === 'Hinge' && (rc(o) || o.shape === 'ISteel') && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
+        ['hinN', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', o => o.behavior === 'Hinge' && (rc(o) || o.shape === 'ISteel') && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinThu', 'Ultimate rotation θu', 'num', 'rad', o => o.behavior === 'Hinge' && (rc(o) || o.shape === 'ISteel') && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinAxis', 'Bending axis for M–φ', 'select', ['z', 'y'], o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
+        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial' && !/^(Damper|Gap|Wrapper)/.test(OS.uniCat(M(), m))).map(m => m.name)), o => o.behavior === 'Hinge' && !((rc(o) || o.shape === 'ISteel') && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section')],
         ['hingeMat2', 'Hinge material M2 (blank = same)', 'select', () => [''].concat(M().materials.filter(m => m.type === 'Uniaxial' && !/^(Damper|Gap|Wrapper)/.test(OS.uniCat(M(), m))).map(m => m.name)), o => o.behavior === 'Hinge'],
         ['hingeEnds', 'Hinge location', 'select', ['both', 'i', 'j'], o => o.behavior === 'Hinge'],
+        ['hinLb', 'Unbraced length Lb of the beam (Lignos & Krawinkler: Lb/ry)', 'num', 'm', o => o.behavior === 'Hinge' && o.shape === 'ISteel' && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
+        ['hdr', 'Beam-to-column moment connection (AISC 358-16; Design › Steel Moment Connections)', 'hdr', null, o => o.shape === 'ISteel'],
+        ['conn', 'Prequalified connection', 'select', ['none', 'RBS', 'WUF-W'], o => o.shape === 'ISteel'],
+        ['rbsA', 'RBS a / bf (0.5–0.75): column face to start of cut', 'num', '', o => o.shape === 'ISteel' && o.conn === 'RBS'],
+        ['rbsB', 'RBS b / d (0.65–0.85): length of cut', 'num', '', o => o.shape === 'ISteel' && o.conn === 'RBS'],
+        ['rbsC', 'RBS c / bf (0.1–0.25): depth of cut at the centre', 'num', '', o => o.shape === 'ISteel' && o.conn === 'RBS'],
         ['hdr', 'Hinge acceptance criteria (IO / LS / CP)', 'hdr', null, o => o.behavior !== 'Elastic'],
         ['acType', 'Criteria source', 'select', OS.Hinge.types, o => o.behavior !== 'Elastic'],
         ['acNr', "Axial ratio P/(Ag·f'c)", 'num', '', o => o.behavior !== 'Elastic' && (o.acType === 'RC-Column' || (o.acType || 'Auto') === 'Auto' && rc(o))],
@@ -388,7 +394,7 @@
         ['frpEu', 'FRP rupture strain εju (coupon)', 'num', '', o => rc(o) && o.confModel === 'FRP jacket'], ['frpK', 'Hoop rupture strain / coupon εju (0.5–0.8)', 'num', 'circular', o => o.shape === 'CircRC' && o.confModel === 'FRP jacket'], ['frpRc', 'Corner radius rc', 'num', 'mm (ACI 440.2R)', o => o.shape === 'RectRC' && o.confModel === 'FRP jacket'],
         ['hdr', 'Stiffness modifiers (cracked)', 'hdr'], ['mod.A', 'Area A', 'num'], ['mod.I3', 'I33', 'num', 'SNI: columns 0.7, beams 0.35'], ['mod.I2', 'I22', 'num'], ['mod.J', 'Torsion J', 'num']],
       extra: (o, redraw) => {
-        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', hingeSrc: (o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M(), o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section', hinNu: OS.hingeDefaults(M(), o).nu, hinL: OS.hingeDefaults(M(), o).L, hinN: 10, hinThu: 0.2, hinAxis: 'z', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6, frpRc: 25 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', conn: 'none', rbsA: 0.625, rbsB: 0.75, rbsC: 0.2, hinLb: 0, hingeMat: '(choose)', hingeMat2: '', hingeSrc: (o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M(), o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section', hinNu: OS.hingeDefaults(M(), o).nu, hinL: OS.hingeDefaults(M(), o).L, hinN: 10, hinThu: 0.2, hinAxis: 'z', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6, frpRc: 25 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
         // automatic plastic hinge: the IMK material is created / updated from this section (M–φ + Haselton & Deierlein)
         let hingeBox = null;
         if (o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section' && OS.SecTools && OS.SecTools.imk) {
@@ -400,6 +406,19 @@
             Object.keys(mt).forEach(k => { if (k !== 'name') delete mt[k]; }); Object.assign(mt, r.mat, { autoFrom: o.name });
             o.hingeMat = nm; o.mod = Object.assign(o.mod || {}, { I3: r.mod, I2: r.mod });
             hingeBox = h('div', { class: 'okbox' }, `Plastic hinge ${nm} (IMKPeakOriented), updated from this section: My = ${r.bl.My.toFixed(1)} kNm, θy = ${(r.mat.Fy_pos / r.mat.Ke).toFixed(5)} rad, θp = ${r.hz.thp.toFixed(4)}, θpc = ${r.hz.thpc.toFixed(4)}, Mc/My = ${r.hz.McMy.toFixed(3)}, Ke = ${r.mat.Ke.toFixed(0)} kNm/rad; elastic member EI modifier = ${r.mod}. No need to define it in Materials — change ν, L or the reinforcement here and it is recomputed.`);
+          }
+        }
+        if (o.behavior === 'Hinge' && o.shape === 'ISteel' && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section' && OS.SecTools && OS.SecTools.imkSteel) {
+          const r = OS.SecTools.imkSteel(M(), o, { L: +(o.hinL || 6), Lb: +(o.hinLb || o.hinL || 6), n: +(o.hinN || 10), thu: +(o.hinThu || 0.2) });
+          if (r.error) hingeBox = h('div', { class: 'note' }, 'Automatic hinge not computed: ' + r.error);
+          else {
+            const nm = 'IMK_' + o.name; let mt = M().materials.find(x => x.name === nm);
+            if (!mt) { mt = { name: nm }; M().materials.push(mt); }
+            Object.keys(mt).forEach(k => { if (k !== 'name') delete mt[k]; }); Object.assign(mt, r.mat, { autoFrom: o.name });
+            o.hingeMat = nm; o.hingeM2 = false; o.mod = Object.assign(o.mod || {}, { I3: r.mod });
+            const q = r.info;
+            hingeBox = h('div', { class: 'okbox' }, `Steel beam hinge ${nm} (IMKPeakOriented, M3 only), Lignos & Krawinkler (2011) ${q.rbs ? 'RBS' : 'other-than-RBS'}: h/tw = ${q.htw.toFixed(1)}, bf/2tf = ${q.bft.toFixed(2)}, Lb/ry = ${q.lry.toFixed(0)}, L/d = ${q.Ld.toFixed(1)} (L = shear span = member length / 2), Fy,e = Ry·Fy = ${q.Fye.toFixed(0)} MPa → θp = ${q.thp.toFixed(4)}, θpc = ${q.thpc.toFixed(4)}, Λ = ${q.Lam.toFixed(2)}; ` +
+              `Mpe = Ry·Fy·${q.rbs ? 'Z_RBS' : 'Zx'} = ${q.Mpe.toFixed(1)} kNm, My* = 1.1·Mpe = ${q.My.toFixed(1)} kNm, Mc/My = 1.1, residual 0.3·My (Lignos et al. 2019, ATC), θu = ${r.mat.du_pos}; Ke = (n+1)·6EI/L = ${r.mat.Ke.toFixed(0)} kNm/rad, I33 modifier (n+1)/n = ${r.mod}. Beam equations — not for columns.`);
           }
         }
         const cv = h('canvas', { class: 'prev', style: { height: '230px' } });

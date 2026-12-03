@@ -40,17 +40,18 @@
   OS.syncAutoHinges = (M) => {
     const out = [];
     (M.frameSections || []).forEach(o => {
-      const rc = ['RectRC', 'CircRC', 'PolyRC'].includes(o.shape);
-      if (o.behavior !== 'Hinge' || !rc || !OS.SecTools || !OS.SecTools.imk) return;
+      const rc = ['RectRC', 'CircRC', 'PolyRC'].includes(o.shape), stl = o.shape === 'ISteel';
+      if (o.behavior !== 'Hinge' || !(rc || stl) || !OS.SecTools || !OS.SecTools.imk) return;
       const src = o.hingeSrc || ((o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M, o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section');
       if (src !== 'Automatic IMK from this section') return;
       const dh = OS.hingeDefaults(M, o); if (o.hinNu === undefined) o.hinNu = dh.nu; if (o.hinL === undefined) o.hinL = dh.L;
-      const r = OS.SecTools.imk(M, o, { nu: +o.hinNu, sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +o.hinL, n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
+      const r = stl ? OS.SecTools.imkSteel(M, o, { L: +o.hinL, Lb: +(o.hinLb || o.hinL), n: +(o.hinN || 10), thu: +(o.hinThu || 0.2) }) : OS.SecTools.imk(M, o, { nu: +o.hinNu, sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +o.hinL, n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
       if (r.error) { out.push(`Section ${o.name}: automatic hinge not computed (${r.error})`); return; }
       const nm = 'IMK_' + o.name; let mt = (M.materials || []).find(x => x.name === nm);
       if (!mt) { mt = { name: nm }; M.materials.push(mt); }
       Object.keys(mt).forEach(k => { if (k !== 'name') delete mt[k]; }); Object.assign(mt, r.mat, { autoFrom: o.name });
-      o.hingeSrc = src; o.hingeMat = nm; o.mod = Object.assign(o.mod || {}, { I3: r.mod, I2: r.mod });
+      o.hingeSrc = src; o.hingeMat = nm; o.mod = Object.assign(o.mod || {}, stl ? { I3: r.mod } : { I3: r.mod, I2: r.mod });
+      if (stl && o.hingeM2 === undefined) o.hingeM2 = false;   // steel beams: the IMK hinge acts on M3 (strong axis) only
     });
     return out;
   };

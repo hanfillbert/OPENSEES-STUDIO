@@ -32,6 +32,31 @@
 
   // same procedure as Section Tools › 3 (fiber M–φ → bilinear → Haselton & Deierlein 2008 → IMK spring), usable from scripts.
   // t: { nu: P/(Ag f'c), sTie (mm), legsX, L (member length, m), n (stiffness factor, 10), thu (rad), axis 'z'|'y' }
+  // Steel W-beam plastic hinge (IMKPeakOriented) from the section: θp, θpc, Λ from the regressions of Lignos & Krawinkler (2011)
+  // for "other-than-RBS" and RBS beams (d in mm, Fy in MPa: (d/533), (Fy/355); Fy taken as the expected Ry·Fy; L/d with L = shear span = L/2);
+  // effective yield My* = 1.1·Mpe, Mc/My = 1.1, residual 0.3·My (Lignos et al. 2019, ATC-114 / NIST GCR 17-917-46 recommendations for RBS,
+  // also used here for the other connections); Mpe = Ry·Fy·Z with Z = Z_RBS = Zx − 2c·tf·(d − tf) at an RBS (AISC 358-16 §5.8).
+  // Spring stiffness Ke = (n+1)·6EI/L as for the RC hinges (elastic element modified by (n+1)/n). OpenSees Lamda = Λ·θp (Et = Lamda·My).
+  // t: { L member length (m), Lb unbraced length (m), n, thu }
+  ST.imkSteel = (Mdl, o, t) => {
+    const mat = OS.matByName(Mdl, o.mat) || {}, Fy = +mat.fy || 250, E = +mat.E || 200000, Ry = +mat.Ry || (Fy <= 250 ? 1.5 : 1.1), Fye = Ry * Fy;
+    const g = OS.Design && OS.Design.steelGeo(o); if (!g || g.type !== 'I') return { error: 'automatic steel hinges need an ISteel (W / H) section' };
+    const rbs = o.conn === 'RBS', c = rbs ? (+o.rbsC || 0.2) * g.bf : 0, Z = g.Zx - 2 * c * g.tf * (g.d - g.tf);
+    const L = (+t.L || 6) * 1000, Lb = (+t.Lb || +t.L || 6) * 1000, n = +t.n || 10, thu = +t.thu || 0.2;
+    const htw = g.hw / g.tw, bft = g.lamF, lry = Lb / g.ry, Ld = (L / 2) / g.d, dd = g.d / 533, ff = Fye / 355;
+    const thp = rbs ? 0.19 * htw ** -0.314 * bft ** -0.1 * lry ** -0.185 * Ld ** 0.113 * dd ** -0.76 * ff ** -0.07
+      : 0.318 * htw ** -0.55 * bft ** -0.345 * lry ** -0.023 * Ld ** 0.09 * dd ** -0.33 * ff ** -0.13;
+    const thpc = rbs ? 9.52 * htw ** -0.513 * bft ** -0.863 * lry ** -0.108 * ff ** -0.36
+      : 7.5 * htw ** -0.61 * bft ** -0.71 * lry ** -0.11 * dd ** -0.161 * ff ** -0.32;
+    const Lam = rbs ? 585 * htw ** -1.14 * bft ** -0.632 * lry ** -0.205 * ff ** -0.391 : 536 * htw ** -1.26 * bft ** -0.525 * lry ** -0.13 * ff ** -0.291;
+    const Mpe = Fye * Z / 1e6, My = 1.1 * Mpe, EI = E * 1000 * g.Ix * 1e-12, K0 = (n + 1) * 6 * EI / (L / 1000), Lm = +(Lam * thp).toFixed(5);
+    const r5 = v => +v.toFixed(5);
+    return { info: { rbs, Z, Mpe, My, thp, thpc, Lam, htw, bft, lry, Ld, Ry, Fye },
+      mat: { type: 'Uniaxial', model: 'IMKPeakOriented', E: +K0.toFixed(1), Ke: +K0.toFixed(1), dp_pos: r5(thp), dpc_pos: r5(thpc), du_pos: thu, Fy_pos: +My.toFixed(2), FmaxFy_pos: 1.1, FresFy_pos: 0.3,
+        dp_neg: r5(thp), dpc_neg: r5(thpc), du_neg: thu, Fy_neg: +My.toFixed(2), FmaxFy_neg: 1.1, FresFy_neg: 0.3,
+        Lamda_S: Lm, Lamda_C: Lm, Lamda_A: Lm, Lamda_K: Lm, c_S: 1, c_C: 1, c_A: 1, c_K: 1, D_pos: 1, D_neg: 1 },
+      mod: +((n + 1) / n).toFixed(4) };
+  };
   ST.imk = (Mdl, o, t) => {
     const p = OS.secProps(o), mat = OS.matByName(Mdl, o.mat) || {}, fc = mat.fc || 30, rbm = OS.matByName(Mdl, o.rebarMat) || {};
     const P = -(+t.nu) * p.A * fc * 1000, phiMax = 0.12 / ((o.h || o.d || o.D || 500) / 1000);

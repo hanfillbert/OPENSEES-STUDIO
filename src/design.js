@@ -292,6 +292,53 @@
     });
     return w;
   };
+  // ======================= STEEL MOMENT CONNECTIONS (AISC 358-16) =======================
+  // RBS (Ch. 5) and WUF-W (Ch. 8) for SMF: Mpr = Cpr·Ry·Fy·Ze, Cpr = (Fy + Fu)/(2Fy) ≤ 1.2 (§2.4.3); Ze = Z_RBS = Zx − 2c·tf(d − tf) at the RBS centre,
+  // Zx for WUF-W; hinge at Sh = a + b/2 from the column face (RBS) or at the face (WUF-W, Sh = 0); Vu = 2Mpr/Lh + Vgravity (Lh between the hinges,
+  // Vgravity from 1.2D + 1.0L of the linear dead / live cases); Mf = Mpr + Vu·Sh ≤ φd·Mpe with Mpe = Ry·Fy·Zx, φd = 1.0 (RBS).
+  // Beam limits as summarised from AISC 358-16 §5.3.1 / §8.3.1 (rolled shapes): d ≤ W36 (920 mm); weight ≤ 447 kg/m (RBS) / 224 kg/m (WUF-W);
+  // tf ≤ 44 mm (RBS) / 25 mm (WUF-W); clear span / depth ≥ 7 (SMF); AISC 341-16 highly ductile width-to-thickness. RBS cut a = 0.5–0.75bf,
+  // b = 0.65–0.85d, c = 0.1–0.25bf. Panel zone, continuity plates, welds and column limits are not checked here.
+  DS.steelConnLimits = (conn, g, kgm) => {
+    const rbs = conn === 'RBS', fl = [];
+    if (g.d > 920) fl.push('d > 920 mm (W36)');
+    if (kgm > (rbs ? 447 : 224)) fl.push(`weight > ${rbs ? 447 : 224} kg/m`);
+    if (g.tf > (rbs ? 44.5 : 25.4)) fl.push(`tf > ${rbs ? 44 : 25} mm`);
+    return fl;
+  };
+  DS.steelConnection = (s, mt, Lmm, hc, Vg) => {
+    const g = DS.steelGeo(s); if (!g || g.type !== 'I') return null;
+    const Fy = +mt.fy || 250, Fu = +mt.fu || 0, E = +mt.E || 200000, Ry = +mt.Ry || (Fy <= 250 ? 1.5 : 1.1), rbs = s.conn === 'RBS';
+    const Cpr = Fu > 0 ? Math.min(1.2, (Fy + Fu) / (2 * Fy)) : 1.2;
+    const a = rbs ? (+s.rbsA || 0.625) * g.bf : 0, b = rbs ? (+s.rbsB || 0.75) * g.d : 0, c = rbs ? (+s.rbsC || 0.2) * g.bf : 0;
+    const Ze = rbs ? g.Zx - 2 * c * g.tf * (g.d - g.tf) : g.Zx, Sh = rbs ? a + b / 2 : 0;
+    const Mpr = Cpr * Ry * Fy * Ze / 1e6, Lclear = Lmm - hc, Lh = Lclear - 2 * Sh, Vu = 2 * Mpr * 1e3 / Lh + Vg, Mf = Mpr + Vu * Sh / 1e3, Mpe = Ry * Fy * g.Zx / 1e6;
+    const st = DS.steelStrength(g, Fy, E, Lmm, 0), kgm = g.A * 7850e-6;
+    const fl = DS.steelConnLimits(s.conn, g, kgm);
+    if (Fu <= 0) fl.push('Fu not given: Cpr = 1.2');
+    if (Lclear / g.d < 7) fl.push(`clear span / d = ${(Lclear / g.d).toFixed(1)} < 7 (SMF)`);
+    const k = Math.sqrt(E / (Ry * Fy)); if (g.lamF > 0.32 * k) fl.push(`bf/2tf ${g.lamF.toFixed(1)} > ${(0.32 * k).toFixed(1)} (AISC 341 highly ductile)`);
+    if (g.lamW > 2.57 * k) fl.push(`h/tw ${g.lamW.toFixed(1)} > ${(2.57 * k).toFixed(1)}`);
+    if (rbs) { const ra = a / g.bf, rb = b / g.d, rc = c / g.bf;
+      if (ra < 0.5 - 1e-9 || ra > 0.75 + 1e-9) fl.push('a outside 0.5–0.75bf'); if (rb < 0.65 - 1e-9 || rb > 0.85 + 1e-9) fl.push('b outside 0.65–0.85d'); if (rc < 0.1 - 1e-9 || rc > 0.25 + 1e-9) fl.push('c outside 0.1–0.25bf'); }
+    const rM = rbs ? Mf / (1.0 * Mpe) : null, rV = Vu / st.phiV;
+    return { g, Cpr, Ry, a, b, c, Ze, Sh, Mpr, Lh, Vu, Mf, Mpe, rM, rV, phiV: st.phiV, fl, ok: (rM == null || rM <= 1) && rV <= 1 && !fl.some(x => !/^Fu not given/.test(x)) };
+  };
+  DS.steelConnections = (R) => {
+    const m = M(), n = R.nst || 3, rows = [], gfac = DS.gravitySets(R);
+    byObject(R).forEach((els, fid) => {
+      const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s || f0.kind !== 'Beam' || !s.conn || s.conn === 'none') return;
+      const mi = DS.memberInfo(fid), Lmm = mi.L || els.reduce((a, e) => a + (+e.L || 0), 0) * 1000;
+      let Vg = 0; els.forEach(e => { const v = gravV(R, gfac, e.tag, n); if (v) Vg = Math.max(Vg, ...v.map(Math.abs)); });
+      const o = DS.steelConnection(s, matOf(m, s.mat), Lmm, 0.5 * ((mi.hcI || 0) + (mi.hcJ || 0)), Vg); if (!o) return;   // hc: half the column depths at both ends
+      rows.push([fid, s.name, s.conn, fix(o.Cpr, 3), fix(o.Ry, 2), Math.round(o.Ze / 1e3), s.conn === 'RBS' ? `${Math.round(o.a)} / ${Math.round(o.b)} / ${Math.round(o.c)}` : '', fix(o.Sh), fix(o.Mpr, 1), fix(o.Lh / 1000, 3), fix(Vg, 1), fix(o.Vu, 1), fix(o.Mf, 1), fix(o.Mpe, 1),
+        o.rM == null ? '' : fix(o.rM, 3), fix(o.phiV, 1), fix(o.rV, 3), o.fl.join('; '), o.ok ? 'OK' : 'NOT OK']);
+    });
+    return { head: ['Beam', 'Section', 'Connection', 'Cpr', 'Ry', 'Ze (10³ mm³)', 'RBS a / b / c (mm)', 'Sh (mm)', 'Mpr (kNm)', 'Lh (m)', 'Vgravity (kN)', 'Vu at hinge (kN)', 'Mf at column face (kNm)', 'Mpe = RyFyZx (kNm)', 'Mf / φdMpe', 'φVn (kN)', 'Vu / φVn', 'remarks', 'Check'], rows,
+      note: 'AISC 358-16 (SMF): Mpr = Cpr·Ry·Fy·Ze, Cpr = (Fy + Fu)/(2Fy) ≤ 1.2; RBS: Ze = Zx − 2c·tf(d − tf), Sh = a + b/2, Mf = Mpr + Vu·Sh ≤ φd·Mpe (φd = 1.0); WUF-W: hinge at the column face (Sh = 0). ' +
+        'Vu = 2Mpr/Lh + Vgravity (1.2D + 1.0L of the linear dead / live cases; AISC uses 1.2D + f1L + 0.2S), Lh = clear span − 2Sh (clear span = length − half the column depths at both ends). Beam limits summarised from AISC 358-16 §5.3.1 / §8.3.1 and AISC 341-16 Table D1.1 (highly ductile). ' +
+        'Not checked: panel zone (AISC 341 E3.6e), continuity plates, column-side limits, welds, shear tab, protected zone. Define the connection in the beam section (Moment connection). Nonlinear: Behavior = Hinge, Automatic IMK → Lignos & Krawinkler RBS / other-than-RBS hinge (at the joint; the RBS offset Sh is not modelled).' };
+  };
   DS.steelFrames = (R) => {
     const m = M(), { sets, src } = DS.loadSets(R), n = R.nst || 3, rows = [], pdelta = !!(m.settings || {}).pdelta;
     byObject(R).forEach((els, fid) => {
