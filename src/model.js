@@ -225,7 +225,14 @@
     if (s.shape === 'RectRC') {
       const yc = s.h / 2 - s.cover - s.tie - s.dia / 2, zc = s.b / 2 - s.cover - s.tie - s.dia / 2;
       const nB = Math.max(2, s.nbB | 0), nH = Math.max(2, s.nbH | 0);
-      for (let k = 0; k < nB; k++) { const z = -zc + 2 * zc * k / (nB - 1); bars.push([yc, z]); bars.push([-yc, z]); }
+      // beams designed with different top / bottom bars: nbTop at +y (local 2 = top), nbBot at −y; otherwise nbB on both faces
+      const nTop = +s.nbTop > 0 ? Math.max(2, s.nbTop | 0) : nB, nBot = +s.nbBot > 0 ? Math.max(2, s.nbBot | 0) : nB;
+      if (nTop === nB && nBot === nB) for (let k = 0; k < nB; k++) { const z = -zc + 2 * zc * k / (nB - 1); bars.push([yc, z]); bars.push([-yc, z]); }   // same order as before 1.8
+      else { for (let k = 0; k < nTop; k++) bars.push([yc, -zc + 2 * zc * k / (nTop - 1)]); for (let k = 0; k < nBot; k++) bars.push([-yc, -zc + 2 * zc * k / (nBot - 1)]); }
+      // optional second layer (beams): nbTop2 / nbBot2 bars, centre distance db + max(25 mm, db) inside the outer layer (§25.2.2)
+      const y2 = yc - s.dia - Math.max(25, s.dia), n2T = Math.max(0, s.nbTop2 | 0), n2B = Math.max(0, s.nbBot2 | 0);
+      const row = (n, y) => { for (let k = 0; k < n; k++) bars.push([y, n === 1 ? 0 : -zc + 2 * zc * k / (n - 1)]); };
+      if (n2T) row(n2T, y2); if (n2B) row(n2B, -y2);
       for (let k = 1; k < nH - 1; k++) { const y = -yc + 2 * yc * k / (nH - 1); bars.push([y, zc]); bars.push([y, -zc]); }
     } else if (s.shape === 'CircRC') {
       const r = s.D / 2 - s.cover - s.tie - s.dia / 2, n = Math.max(4, s.nbars | 0);

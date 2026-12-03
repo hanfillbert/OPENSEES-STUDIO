@@ -59,11 +59,22 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 |---|---|---|---|
 | G1 | Pustaka material baja OpenSees 3.8 lengkap untuk gedung: Steel4 (isotropik + kinematik), UVCuniaxial (Hartloper–de Castro–Lignos), Dodd_Restrepo dan ReinforcingSteel dengan tekuk tulangan (DMBuck/GABuck) dan fatigue untuk tulangan, SteelFractureDI (fraktur bresing), Hardening — hanya yang benar-benar ada di OpenSees 3.8 (dicek dengan OpenSeesPy 3.8) | R/P | ✓ 1.8 (SteelBRB tidak dipakai karena tidak terdokumentasi; BRB memakai Steel4) |
 | G2 | Label desain ACI 318-19 / AISC 360-16 di menu, tabel dan laporan (pengecekan lama dipertahankan) | P | ○ |
-| G3 | Desain otomatis balok beton SRPMK (ACI 318-19 §9, §18.6): tulangan atas/bawah per ujung–tengah, sengkang, syarat daktail | P | ○ |
+| G3 | Desain otomatis balok beton SRPMK (ACI 318-19 §9, §18.6): tulangan atas/bawah per ujung–tengah, sengkang, syarat daktail | P | ▶ |
 | G4 | Desain otomatis kolom beton (ACI 318-19 §10, §18.7): tulangan memanjang dari P–M–M, sengkang Ash, kolom kuat–balok lemah 1,2 | P | ○ |
 | G5 | Desain otomatis baja (AISC 360-16 Ch. E/F/G/H + AISC 341-16 SMF/SCBF): profil teringan dari database yang lolos, rasio kekompakan seismik, SCWB, kelangsingan bresing | P | ○ |
 | G6 | Hasil desain → model nonlinear satu klik: fiber beton terkekang Mander dari sengkang hasil desain, sendi IMK otomatis, fiber baja Steel02/Steel4/UVC; siklus desain–analisis ulang sampai stabil | R/P | ○ |
 | G7 | Laporan desain (per elemen, rasio, tulangan / profil terpilih) siap cetak | P | ○ |
+
+## Fase H — melengkapi alur desain → kinerja (permintaan 3 Des 2026, setelah fase G)
+
+| # | Butir | R/P | Status |
+|---|---|---|---|
+| H1 | Sambungan momen baja prakualifikasi AISC 358-16 (RBS, WUF-W, end-plate): cek desain + sendi nonlinear otomatis di lokasi sendi (RBS: IMK Lignos–Krawinkler pada penampang tereduksi) | R/P | ○ (didahulukan) |
+| H2 | Pembanding desain–kinerja: rasio D/C desain ACI/AISC berdampingan dengan status sendi / fiber nonlinear per elemen (pushover, NLTHA), di tabel dan tampilan 3D | R/P | ○ (didahulukan) |
+| H3 | Desain kapasitas otomatis: kolom kuat–balok lemah dan panel zone (beton §18.8 joint shear, baja AISC 341 E3.6e doubler plate) dengan usulan perbaikan penampang | P | ◐ (SCWB sudah dipakai di desain otomatis G4/G5) |
+| H4 | Optimasi desain: penampang paling ringan / murah yang memenuhi ACI/AISC (dan opsional target drift nonlinear), iterasi desain–analisis otomatis | R/P | ○ |
+| H5 | Perkiraan kuantitas material: volume beton, berat tulangan (dari tulangan hasil desain), berat baja; tabel per lantai / per jenis elemen | P | ○ |
+| H6 | Desain pelat dua arah dan fondasi ACI 318-19 (footing, pile cap) | P | ○ |
 
 ## Fase C — fitur riset
 
@@ -104,4 +115,4 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1–H2** → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.

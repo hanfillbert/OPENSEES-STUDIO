@@ -30,6 +30,7 @@
     return fac;
   };
   const gravV = (R, fac, tag, n) => { let v = null; fac.forEach(([k, f]) => { const F = (R.cases[k].forces.max || {})[tag]; if (!F) return; const V = comp(F, 1, n); v = v ? v.map((x, i) => x + f * V[i]) : V.map(x => f * x); }); return v; };
+  DS.comp = comp; DS.gravV = (R, fac, tag, n) => gravV(R, fac, tag, n); DS.byObject = (R) => byObject(R);
   const byObject = (R) => { const g = new Map(); (R.model.frames || []).forEach(f => { if (!g.has(f.fid)) g.set(f.fid, []); g.get(f.fid).push(f); }); return g; };
 
   // ---------- concrete helpers (N, mm) ----------
@@ -48,9 +49,13 @@
   // ======================= CONCRETE BEAMS =======================
   DS.beamCheck = (s, fc, fy, env, info) => {   // pure calculation (also used by the hand-calculation test)
     const fyt = fy, b = +s.b, hh = +s.h, cov = +s.cover || 40, db = +s.dia || 19, dt = +s.tie || 10;
-    const d = hh - cov - dt - db / 2, bars = OS.rebarBars ? OS.rebarBars(s) : [], ymax = Math.max(...bars.map(q => q[0]), 0), ymin = Math.min(...bars.map(q => q[0]), 0);
-    const AsT = bars.filter(q => Math.abs(q[0] - ymax) < 1).reduce((a, q) => a + q[2], 0) || (+s.nbB || 2) * Math.PI * db * db / 4;
-    const AsB = bars.filter(q => Math.abs(q[0] - ymin) < 1).reduce((a, q) => a + q[2], 0) || AsT;
+    const bars = OS.rebarBars ? OS.rebarBars(s) : [], ymax = Math.max(...bars.map(q => q[0]), 0), ymin = Math.min(...bars.map(q => q[0]), 0);
+    // bars of each face: the outer layer and a second layer within db + max(25, db) of it; d from the centroid of the face bars
+    const tol = db + Math.max(25, db) + 1, top = bars.filter(q => q[0] >= ymax - tol && q[0] > 0), bot = bars.filter(q => q[0] <= ymin + tol && q[0] < 0);
+    const cen = (g) => g.reduce((a, q) => a + q[0] * q[2], 0) / Math.max(1e-9, g.reduce((a, q) => a + q[2], 0));
+    const d1 = hh - cov - dt - db / 2, d = top.length && bot.length ? Math.min(d1, hh / 2 + cen(top), hh / 2 - cen(bot)) : d1;
+    const AsT = top.reduce((a, q) => a + q[2], 0) || (+s.nbB || 2) * Math.PI * db * db / 4;
+    const AsB = bot.reduce((a, q) => a + q[2], 0) || AsT;
     const o = { d, AsT, AsB };
     o.asMin = Math.max(0.25 * Math.sqrt(fc) / fy, 1.4 / fy) * b * d;
     const rq = (Mu) => { const a = DS.asReq(Mu, b, d, fc, fy); return Mu ? Math.max(a, Math.min(o.asMin, 4 / 3 * a)) : 0; };
@@ -86,19 +91,24 @@
     o.flags = fl; o.ok = o.gov[1] <= 1 && !fl.some(x => /TOO SMALL|TORSION/.test(x));
     return o;
   };
+  // envelope of a beam member (all its analysis elements and stations): M3 max / min, |V2|, |T|, gravity shear Vg (1.2D + 1.0L)
+  DS.beamDemand = (R, els, fid, sets, n, gfac) => {
+    let mp = { v: 0 }, mn = { v: 0 }, vu = { v: 0 }, tu = { v: 0 };
+    sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return;
+      comp(F, 5, n).forEach(v => { if (v > mp.v) mp = { v, k: ls.key }; if (v < mn.v) mn = { v, k: ls.key }; });
+      comp(F, 1, n).forEach(v => { if (Math.abs(v) > vu.v) vu = { v: Math.abs(v), k: ls.key }; });
+      comp(F, 3, n).forEach(v => { if (Math.abs(v) > tu.v) tu = { v: Math.abs(v), k: ls.key }; }); }));
+    let Vg = 0; els.forEach(e => { const v = gravV(R, gfac, e.tag, n); if (v) Vg = Math.max(Vg, ...v.map(Math.abs)); });
+    const Lel = els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, mi = DS.memberInfo(fid);   // length from the analysis elements if the model object is not found
+    return { mp, mn, vu, tu, Vg, info: { L: mi.L || Lel, hcI: mi.hcI || 0, hcJ: mi.hcJ || 0 } };
+  };
   DS.concreteBeams = (R) => {
     const m = M(), { sets, src } = DS.loadSets(R), n = R.nst || 3, rows = [], gfac = DS.gravitySets(R);
     byObject(R).forEach((els, fid) => {
       const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s || s.shape !== 'RectRC' || f0.kind !== 'Beam') return;
       const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420;
-      let mp = { v: 0 }, mn = { v: 0 }, vu = { v: 0 }, tu = { v: 0 };
-      sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return;
-        comp(F, 5, n).forEach(v => { if (v > mp.v) mp = { v, k: ls.key }; if (v < mn.v) mn = { v, k: ls.key }; });
-        comp(F, 1, n).forEach(v => { if (Math.abs(v) > vu.v) vu = { v: Math.abs(v), k: ls.key }; });
-        comp(F, 3, n).forEach(v => { if (Math.abs(v) > tu.v) tu = { v: Math.abs(v), k: ls.key }; }); }));
-      let Vg = 0; els.forEach(e => { const v = gravV(R, gfac, e.tag, n); if (v) Vg = Math.max(Vg, ...v.map(Math.abs)); });
-      const Lel = els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, mi = DS.memberInfo(fid);   // length from the analysis elements if the model object is not found
-      const o = DS.beamCheck(s, fc, fy, { Mpos: mp.v, Mneg: mn.v, Vu: vu.v, Tu: tu.v, Vg }, { L: mi.L || Lel, hcI: mi.hcI || 0, hcJ: mi.hcJ || 0 });
+      const { mp, mn, vu, tu, Vg, info } = DS.beamDemand(R, els, fid, sets, n, gfac);
+      const o = DS.beamCheck(s, fc, fy, { Mpos: mp.v, Mneg: mn.v, Vu: vu.v, Tu: tu.v, Vg }, info);
       rows.push([fid, s.name, fix(mp.v), mp.k || '', fix(mn.v), mn.k || '', Math.round(o.reqB), Math.round(o.reqT), Math.round(o.AsB), Math.round(o.AsT), fix(o.phiMnB, 1), fix(o.phiMnT, 1),
         fix(vu.v), fix(Vg), fix(o.Mpr, 1), fix(o.ln / 1000, 3), fix(o.Ve), o.VcE === 0 ? 'Vc = 0' : 'Vc', fix(Math.max(o.avsReq, o.avsReqE), 3), fix(o.avsProv, 3), Math.floor(o.sMaxH),
         fix(tu.v), fix(0.75 * o.Tth), fix(o.atsReq, 4), Math.round(o.alReq), fix(o.gov[1], 3), o.gov[0], o.flags.join('; '), o.ok ? 'OK' : 'NOT OK']);
@@ -135,50 +145,66 @@
     return { Mn: Math.abs(r.Mm) / 1e6, phi, et, c };
   };
   // ======================= CONCRETE COLUMNS =======================
+  // demand points of a column: every station of every load set, magnified (nonsway §6.6.4.5) when P-Δ is off.
+  // They do not depend on the reinforcement ((EI)eff = 0.4EcIg/(1 + βdns) uses the gross section), so a design can reuse them.
+  DS.columnDemand = (m, s, els, sets, n, fid, pdelta) => {
+    const fc = +matOf(m, s.mat).fc || 30, Ec = 4700 * Math.sqrt(fc);
+    const p = OS.secProps(s), Ag = p.A * 1e6, Ig3 = p.I3 * 1e12, Ig2 = p.I2 * 1e12;
+    // slenderness §6.2.5 / §6.6.4 (only when the analysis has no P-Δ): k = 1, lu = length − depth of the beams at the top, r = √(I/A)
+    const mi = DS.memberInfo(fid), Lm = mi.L || els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, lu = Math.max(0.5 * Lm, Lm - Math.max(mi.hbJ || 0, mi.hbI || 0));
+    const r3 = Math.sqrt(Ig3 / Ag), r2 = Math.sqrt(Ig2 / Ag), sl3 = lu / r3, sl2 = lu / r2;
+    const EI3 = 0.4 * Ec * Ig3 / 1.6, EI2 = 0.4 * Ec * Ig2 / 1.6, Pc3 = Math.PI ** 2 * EI3 / lu ** 2 / 1e3, Pc2 = Math.PI ** 2 * EI2 / lu ** 2 / 1e3;  // kN, βdns = 0.6
+    const hmm = s.shape === 'CircRC' ? +s.D : +s.h, bmm = s.shape === 'CircRC' ? +s.D : +s.b;
+    // Cm (§6.6.4.5.3): M1/M2 positive in double curvature (end moments of opposite sign along the member)
+    const cmOf = (a, b_) => { const M2_ = Math.max(Math.abs(a), Math.abs(b_)); if (M2_ < 1e-9) return 1; const r = Math.min(Math.abs(a), Math.abs(b_)) / M2_ * (a * b_ < 0 ? 1 : -1); return 0.6 - 0.4 * r; };
+    const pts = [];
+    sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; const N = comp(F, 0, n), M2 = comp(F, 4, n), M3 = comp(F, 5, n);
+      const cm3 = cmOf(M3[0], M3[n - 1]), cm2 = cmOf(M2[0], M2[n - 1]);
+      for (let i = 0; i < n; i++) {
+        const Pu = Math.max(0, -N[i]); let mu3 = Math.abs(M3[i]), mu2 = Math.abs(M2[i]), d3 = 1, d2 = 1;
+        if (!pdelta) {
+          if (sl3 > 22) { d3 = Pu >= 0.75 * Pc3 ? Infinity : Math.max(1, cm3 / (1 - Pu / (0.75 * Pc3))); mu3 = d3 * Math.max(mu3, Pu * (15 + 0.03 * hmm) / 1e3); }
+          if (sl2 > 22) { d2 = Pu >= 0.75 * Pc2 ? Infinity : Math.max(1, cm2 / (1 - Pu / (0.75 * Pc2))); mu2 = d2 * Math.max(mu2, Pu * (15 + 0.03 * bmm) / 1e3); }
+        }
+        pts.push({ Pu, M2: mu2, M3: mu3, d2, d3, k: ls.key, N: N[i] });
+      } }));
+    let vmax = 0; sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; comp(F, 1, n).concat(comp(F, 2, n)).forEach(v => { vmax = Math.max(vmax, Math.abs(v)); }); }));
+    return { pts, vmax, lu, sl3, sl2, hmm, bmm, Ag, pdelta };
+  };
+  // P–M–M (sum of the uniaxial ratios, conservative), shear and detailing of one RC column for the demand D
+  DS.columnCheck = (s, fc, fy, D) => {
+    const Ag = D.Ag, hmm = D.hmm, bmm = D.bmm, lu = D.lu;
+    const Ast = (OS.rebarBars ? OS.rebarBars(s) : []).reduce((a, q) => a + q[2], 0), rho = Ast / Ag;
+    const P0 = (0.85 * fc * (Ag - Ast) + fy * Ast) / 1e3, phiPmax = 0.65 * 0.8 * P0;   // §22.4.2 (tied)
+    let g = { r: -1 };
+    D.pts.forEach(q => {
+      const a3 = DS.aciPM(s, fc, fy, 'z', q.Pu), a2 = DS.aciPM(s, fc, fy, 'y', q.Pu), ph = Math.min(a3.phi, a2.phi), m3 = a3.Mn * a3.phi, m2 = a2.Mn * a2.phi;
+      const rP = q.Pu / phiPmax, rM = (m3 > 0 ? q.M3 / m3 : Infinity) + (m2 > 0 ? q.M2 / m2 : Infinity), r = Math.max(rP, rM);
+      if (r > g.r) g = Object.assign({}, q, { r, m2, m3, ph });
+    });
+    // capacity design shear §18.7.6: Ve = 2·Mpr/lu, Mpr ≈ 1.25·Mn(Pu) (φ = 1), ≥ analysis shear; Vc = 0 if Pu < Ag·f′c/20
+    const MprC = DS.aciPM(s, fc, 1.25 * fy, 'z', g.Pu || 0).Mn, Ve = Math.max(2 * MprC * 1e3 / lu, D.vmax);   // Mpr with 1.25 fy at the governing axial load
+    const dcol = hmm - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2, Vc = (g.Pu || 0) * 1e3 < Ag * fc / 20 ? 0 : 0.17 * (1 + (g.Pu || 0) * 1e3 / (14 * Ag)) * Math.sqrt(fc) * bmm * dcol / 1e3;
+    const legs = +(s.legsX || s.legsY) || 2, Av = legs * Math.PI * (+s.tie || 10) ** 2 / 4, sp = +s.sTie || 100;   // shear along h (Ve from M3): legs parallel to h = legsX
+    const phiVn = 0.75 * (Vc + Math.min(Av * fy * dcol / sp / 1e3, 0.66 * Math.sqrt(fc) * bmm * dcol / 1e3));
+    const sMax = Math.min(Math.min(bmm, hmm) / 4, 6 * (+s.dia || 19), 150);
+    const fl = [];
+    if (rho < 0.01) fl.push('ρ < 1 %'); if (rho > 0.06) fl.push('ρ > 6 % (§18.7.4.1)');
+    if (sp > sMax) fl.push(`hoop s ${sp} > ${Math.floor(sMax)} mm in lo (§18.7.5.3)`);
+    if (Math.min(bmm, hmm) < 300) fl.push('least dimension < 300 mm (§18.7.2.1)');
+    if (!D.pdelta && (D.sl3 > 100 || D.sl2 > 100)) fl.push('klu/r > 100');
+    if (g.d3 === Infinity || g.d2 === Infinity) fl.push('BUCKLING: Pu ≥ 0.75 Pc');
+    const rv = Ve / phiVn, rMax = Math.max(g.r, rv);
+    return { g, rho, Ast, phiPmax, MprC, Ve, Vc, phiVn, dcol, sMax, fl, rv, rMax, ok: rMax <= 1 && !fl.some(x => /BUCKLING|ρ </.test(x)) };
+  };
   DS.concreteColumns = (R) => {
     const m = M(), { sets, src } = DS.loadSets(R), n = R.nst || 3, rows = [], pdelta = !!(m.settings || {}).pdelta;
     byObject(R).forEach((els, fid) => {
       const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s || !/RectRC|CircRC/.test(s.shape) || f0.kind !== 'Column') return;
-      const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420, Ec = 4700 * Math.sqrt(fc);
-      const p = OS.secProps(s), Ag = p.A * 1e6, Ig3 = p.I3 * 1e12, Ig2 = p.I2 * 1e12;
-      const Ast = (OS.rebarBars ? OS.rebarBars(s) : []).reduce((a, q) => a + q[2], 0), rho = Ast / Ag;
-      const P0 = (0.85 * fc * (Ag - Ast) + fy * Ast) / 1e3, phiPmax = 0.65 * 0.8 * P0;   // §22.4.2 (tied)
-      // slenderness §6.2.5 / §6.6.4 (only when the analysis has no P-Δ): k = 1, lu = length − depth of the beams at the top, r = √(I/A)
-      const mi = DS.memberInfo(fid), Lm = mi.L || els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, lu = Math.max(0.5 * Lm, Lm - Math.max(mi.hbJ || 0, mi.hbI || 0));
-      const r3 = Math.sqrt(Ig3 / Ag), r2 = Math.sqrt(Ig2 / Ag), sl3 = lu / r3, sl2 = lu / r2;
-      const EI3 = 0.4 * Ec * Ig3 / 1.6, EI2 = 0.4 * Ec * Ig2 / 1.6, Pc3 = Math.PI ** 2 * EI3 / lu ** 2 / 1e3, Pc2 = Math.PI ** 2 * EI2 / lu ** 2 / 1e3;  // kN, βdns = 0.6
-      const hmm = s.shape === 'CircRC' ? +s.D : +s.h, bmm = s.shape === 'CircRC' ? +s.D : +s.b;
-      // Cm (§6.6.4.5.3): M1/M2 positive in double curvature (end moments of opposite sign along the member)
-      const cmOf = (a, b_) => { const M2_ = Math.max(Math.abs(a), Math.abs(b_)); if (M2_ < 1e-9) return 1; const r = Math.min(Math.abs(a), Math.abs(b_)) / M2_ * (a * b_ < 0 ? 1 : -1); return 0.6 - 0.4 * r; };
-      let g = { r: -1 };
-      sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; const N = comp(F, 0, n), M2 = comp(F, 4, n), M3 = comp(F, 5, n);
-        const cm3 = cmOf(M3[0], M3[n - 1]), cm2 = cmOf(M2[0], M2[n - 1]);
-        for (let i = 0; i < n; i++) {
-          const Pu = Math.max(0, -N[i]); let mu3 = Math.abs(M3[i]), mu2 = Math.abs(M2[i]), d3 = 1, d2 = 1;
-          if (!pdelta) {
-            if (sl3 > 22) { d3 = Pu >= 0.75 * Pc3 ? Infinity : Math.max(1, cm3 / (1 - Pu / (0.75 * Pc3))); mu3 = d3 * Math.max(mu3, Pu * (15 + 0.03 * hmm) / 1e3); }
-            if (sl2 > 22) { d2 = Pu >= 0.75 * Pc2 ? Infinity : Math.max(1, cm2 / (1 - Pu / (0.75 * Pc2))); mu2 = d2 * Math.max(mu2, Pu * (15 + 0.03 * bmm) / 1e3); }
-          }
-          const a3 = DS.aciPM(s, fc, fy, 'z', Pu), a2 = DS.aciPM(s, fc, fy, 'y', Pu), ph = Math.min(a3.phi, a2.phi), m3 = a3.Mn * a3.phi, m2 = a2.Mn * a2.phi;
-          const rP = Pu / phiPmax, rM = (m3 > 0 ? mu3 / m3 : Infinity) + (m2 > 0 ? mu2 / m2 : Infinity), r = Math.max(rP, rM);
-          if (r > g.r) g = { r, k: ls.key, Pu, M2: mu2, M3: mu3, m2, m3, ph, d2, d3, N: N[i] };
-        } }));
-      let vmax = 0; sets.forEach(ls => els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; comp(F, 1, n).concat(comp(F, 2, n)).forEach(v => { vmax = Math.max(vmax, Math.abs(v)); }); }));
-      // capacity design shear §18.7.6: Ve = 2·Mpr/lu, Mpr ≈ 1.25·Mn(Pu) (φ = 1), ≥ analysis shear; Vc = 0 if Pu < Ag·f′c/20
-      const MprC = DS.aciPM(s, fc, 1.25 * fy, 'z', g.Pu || 0).Mn, Ve = Math.max(2 * MprC * 1e3 / lu, vmax);   // Mpr with 1.25 fy at the governing axial load
-      const dcol = hmm - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2, Vc = (g.Pu || 0) * 1e3 < Ag * fc / 20 ? 0 : 0.17 * (1 + (g.Pu || 0) * 1e3 / (14 * Ag)) * Math.sqrt(fc) * bmm * dcol / 1e3;
-      const legs = +(s.legsY || s.legsX) || 2, Av = legs * Math.PI * (+s.tie || 10) ** 2 / 4, sp = +s.sTie || 100;
-      const phiVn = 0.75 * (Vc + Math.min(Av * fy * dcol / sp / 1e3, 0.66 * Math.sqrt(fc) * bmm * dcol / 1e3));
-      const sMax = Math.min(Math.min(bmm, hmm) / 4, 6 * (+s.dia || 19), 150);
-      const fl = [];
-      if (rho < 0.01) fl.push('ρ < 1 %'); if (rho > 0.06) fl.push('ρ > 6 % (§18.7.4.1)');
-      if (sp > sMax) fl.push(`hoop s ${sp} > ${Math.floor(sMax)} mm in lo (§18.7.5.3)`);
-      if (Math.min(bmm, hmm) < 300) fl.push('least dimension < 300 mm (§18.7.2.1)');
-      if (!pdelta && (sl3 > 100 || sl2 > 100)) fl.push('klu/r > 100');
-      if (g.d3 === Infinity || g.d2 === Infinity) fl.push('BUCKLING: Pu ≥ 0.75 Pc');
-      const rv = Ve / phiVn, rMax = Math.max(g.r, rv);
-      rows.push([fid, s.name, g.k || '', fix(g.Pu, 1), fix(g.M2), fix(g.M3), fix(g.m2, 1), fix(g.m3, 1), fix(g.ph, 3), fix(phiPmax, 0), pdelta ? 'P-Δ in analysis' : `${fix(sl3, 1)} / ${fix(sl2, 1)}`, pdelta ? '' : `${fix(g.d3, 3)} / ${fix(g.d2, 3)}`,
-        fix(rho * 100), fix(vmax, 1), fix(MprC, 1), fix(Ve, 1), Vc === 0 ? 'Vc = 0' : fix(Vc, 1), fix(phiVn, 1), Math.floor(sMax), fix(g.r, 3), fix(rv, 3), fix(rMax, 3), fl.join('; '), rMax <= 1 && !fl.some(x => /BUCKLING|ρ </.test(x)) ? 'OK' : 'NOT OK']);
+      const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420;
+      const D = DS.columnDemand(m, s, els, sets, n, fid, pdelta), c = DS.columnCheck(s, fc, fy, D), g = c.g;
+      rows.push([fid, s.name, g.k || '', fix(g.Pu, 1), fix(g.M2), fix(g.M3), fix(g.m2, 1), fix(g.m3, 1), fix(g.ph, 3), fix(c.phiPmax, 0), pdelta ? 'P-Δ in analysis' : `${fix(D.sl3, 1)} / ${fix(D.sl2, 1)}`, pdelta ? '' : `${fix(g.d3, 3)} / ${fix(g.d2, 3)}`,
+        fix(c.rho * 100), fix(D.vmax, 1), fix(c.MprC, 1), fix(c.Ve, 1), c.Vc === 0 ? 'Vc = 0' : fix(c.Vc, 1), fix(c.phiVn, 1), Math.floor(c.sMax), fix(g.r, 3), fix(c.rv, 3), fix(c.rMax, 3), c.fl.join('; '), c.ok ? 'OK' : 'NOT OK']);
     });
     return { head: ['Column', 'Section', 'Governing combo', 'Pu (kN, + comp.)', 'Mu2 (kNm)', 'Mu3 (kNm)', 'φMn2 at Pu (kNm)', 'φMn3 at Pu (kNm)', 'φ', 'φPn,max (kN)', 'klu/r (3 / 2)', 'δns (3 / 2)', 'ρ (%)', 'Vu max (kN)', 'Mpr (kNm)', 'Ve (kN)', 'Vc (kN)', 'φVn (kN)', 's max lo (mm)', 'P–M–M ratio', 'shear ratio', 'D/C ratio', 'remarks', 'Check'], rows,
       note: `ACI 318-19 (identical to SNI 2847:2019), special moment frame columns. Mn(Pu) by strain compatibility §22.2 (εcu = 0.003, 0.85f′c block over β1c, elastic–perfectly plastic bars, displaced concrete subtracted); φ from the net tensile strain εt, Table 21.2.2 (0.65 → 0.90); φPn,max = 0.65·0.80·[0.85f′c(Ag − Ast) + fy·Ast] (§22.4.2); biaxial Mu2/φMn2 + Mu3/φMn3 ≤ 1 (conservative linear). ` +
@@ -199,7 +225,8 @@
     return null;
   };
   // AISC 360-16 member strengths (N, mm → kN, kNm)
-  DS.steelStrength = (g, Fy, E, L) => {
+  DS.steelStrength = (g, Fy, E, L, Lb) => {   // L: member length for compression (K = 1); Lb: unbraced length for LTB (default L)
+    if (Lb == null) Lb = L;
     const rt = Math.sqrt(E / Fy), cls = {};
     let Q = 1;   // E7: Qs (unstiffened, AISC 360-10 E7.1) × Qa (stiffened, effective width)
     if (g.type === 'I') { const lf = g.lamF, lw = g.lamW;
@@ -217,7 +244,7 @@
       const lpf = 0.38 * rt, lrf = 1.0 * rt, lpw = 3.76 * rt, lrw = 5.70 * rt;
       cls.flexF = g.lamF <= lpf ? 'compact' : g.lamF <= lrf ? 'noncompact' : 'slender'; cls.flexW = g.lamW <= lpw ? 'compact' : g.lamW <= lrw ? 'noncompact' : 'slender';
       const Mp = Fy * g.Zx, c = 1, Lp = 1.76 * g.ry * rt, Lr = 1.95 * g.rts * (E / (0.7 * Fy)) * Math.sqrt(g.J * c / (g.Sx * g.ho) + Math.sqrt((g.J * c / (g.Sx * g.ho)) ** 2 + 6.76 * (0.7 * Fy / E) ** 2));
-      let Mltb = Mp; if (L > Lp && L <= Lr) Mltb = Mp - (Mp - 0.7 * Fy * g.Sx) * (L - Lp) / (Lr - Lp); else if (L > Lr) { const Fcr2 = Math.PI ** 2 * E / (L / g.rts) ** 2 * Math.sqrt(1 + 0.078 * g.J * c / (g.Sx * g.ho) * (L / g.rts) ** 2); Mltb = Fcr2 * g.Sx; }
+      let Mltb = Mp; if (Lb > Lp && Lb <= Lr) Mltb = Mp - (Mp - 0.7 * Fy * g.Sx) * (Lb - Lp) / (Lr - Lp); else if (Lb > Lr) { const Fcr2 = Math.PI ** 2 * E / (Lb / g.rts) ** 2 * Math.sqrt(1 + 0.078 * g.J * c / (g.Sx * g.ho) * (Lb / g.rts) ** 2); Mltb = Fcr2 * g.Sx; }
       let Mflb = Mp;
       if (cls.flexF === 'noncompact') Mflb = Mp - (Mp - 0.7 * Fy * g.Sx) * (g.lamF - lpf) / (lrf - lpf);
       else if (cls.flexF === 'slender') { const kc = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(g.lamW))); Mflb = 0.9 * E * kc * g.Sx / (g.lamF * g.lamF); }
@@ -238,28 +265,40 @@
     else phiV = 0.9 * 0.6 * Fy * g.Aw / 1e3;
     return { phiPc: 0.9 * Fcr * g.A / 1e3, phiPt: 0.9 * Fy * g.A / 1e3, phiMx: 0.9 * Mnx / 1e6, phiMy: 0.9 * Mny / 1e6, phiV, Q, sl, Fe, Fcr, Pe1x: Math.PI ** 2 * E * g.Ix / (L * L) / 1e3, Pe1y: Math.PI ** 2 * E * g.Iy / (L * L) / 1e3, cls };
   };
+  // member forces per load set (all stations of all analysis elements of the member, in order)
+  DS.steelDemand = (els, sets, n) => {
+    const out = [];
+    sets.forEach(ls => {
+      const N = [], V2 = [], M2 = [], M3 = [];
+      els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; N.push(...comp(F, 0, n)); V2.push(...comp(F, 1, n)); M2.push(...comp(F, 4, n)); M3.push(...comp(F, 5, n)); });
+      if (N.length) out.push({ k: ls.key, N, V2, M2, M3 });
+    });
+    return out;
+  };
+  // governing H1-1 / G2 ratio of a member with strengths st (from DS.steelStrength) for the demand dem (DS.steelDemand)
+  DS.steelRatio = (st, dem) => {
+    let w = { r: -1 };
+    dem.forEach(({ k, N, V2, M2, M3 }) => {
+      // Cm (A-8-4) = 0.6 − 0.4 M1/M2, M1/M2 positive in reverse (double) curvature
+      const Cm = (A_) => { const a = A_[0], b = A_[A_.length - 1], Mx = Math.max(Math.abs(a), Math.abs(b)); if (Mx < 1e-9) return 1; const r = Math.min(Math.abs(a), Math.abs(b)) / Mx * (a * b < 0 ? 1 : -1); return 0.6 - 0.4 * r; };
+      const cm3 = Cm(M3), cm2 = Cm(M2);
+      for (let i = 0; i < N.length; i++) {
+        const Pr = N[i], Pc = Pr < 0 ? st.phiPc : st.phiPt, pc = Math.max(0, -Pr);
+        const B1x = pc > 0 ? (pc >= st.Pe1x ? Infinity : Math.max(1, cm3 / (1 - pc / st.Pe1x))) : 1, B1y = pc > 0 ? (pc >= st.Pe1y ? Infinity : Math.max(1, cm2 / (1 - pc / st.Pe1y))) : 1;
+        const mr3 = Math.abs(M3[i]) * B1x, mr2 = Math.abs(M2[i]) * B1y;
+        const pr = Math.abs(Pr) / Pc, mr = mr3 / st.phiMx + mr2 / st.phiMy, h1 = pr >= 0.2 ? pr + 8 / 9 * mr : pr / 2 + mr, rv = Math.abs(V2[i]) / st.phiV, r = Math.max(h1, rv);
+        if (r > w.r) w = { r, k, P: Pr, M2: mr2, M3: mr3, V: V2[i], B1: Math.max(B1x, B1y), eq: rv > h1 ? 'G2 shear' : pr >= 0.2 ? 'H1-1a' : 'H1-1b' };
+      }
+    });
+    return w;
+  };
   DS.steelFrames = (R) => {
     const m = M(), { sets, src } = DS.loadSets(R), n = R.nst || 3, rows = [], pdelta = !!(m.settings || {}).pdelta;
     byObject(R).forEach((els, fid) => {
       const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s) return; const g = DS.steelGeo(s); if (!g) return;
       const mt = matOf(m, s.mat), Fy = +mt.fy || 250, E = +mt.E || 200000, L = els.reduce((a, e) => a + (+e.L || 0), 0) * 1000;
       const st = DS.steelStrength(g, Fy, E, L);
-      let w = { r: -1 };
-      sets.forEach(ls => {
-        const N = [], V2 = [], M2 = [], M3 = [];
-        els.forEach(e => { const F = ls.F[e.tag]; if (!F) return; N.push(...comp(F, 0, n)); V2.push(...comp(F, 1, n)); M2.push(...comp(F, 4, n)); M3.push(...comp(F, 5, n)); });
-        if (!N.length) return;
-        // Cm (A-8-4) = 0.6 − 0.4 M1/M2, M1/M2 positive in reverse (double) curvature
-        const Cm = (A_) => { const a = A_[0], b = A_[A_.length - 1], Mx = Math.max(Math.abs(a), Math.abs(b)); if (Mx < 1e-9) return 1; const r = Math.min(Math.abs(a), Math.abs(b)) / Mx * (a * b < 0 ? 1 : -1); return 0.6 - 0.4 * r; };
-        const cm3 = Cm(M3), cm2 = Cm(M2);
-        for (let i = 0; i < N.length; i++) {
-          const Pr = N[i], Pc = Pr < 0 ? st.phiPc : st.phiPt, pc = Math.max(0, -Pr);
-          const B1x = pc > 0 ? (pc >= st.Pe1x ? Infinity : Math.max(1, cm3 / (1 - pc / st.Pe1x))) : 1, B1y = pc > 0 ? (pc >= st.Pe1y ? Infinity : Math.max(1, cm2 / (1 - pc / st.Pe1y))) : 1;
-          const mr3 = Math.abs(M3[i]) * B1x, mr2 = Math.abs(M2[i]) * B1y;
-          const pr = Math.abs(Pr) / Pc, mr = mr3 / st.phiMx + mr2 / st.phiMy, h1 = pr >= 0.2 ? pr + 8 / 9 * mr : pr / 2 + mr, rv = Math.abs(V2[i]) / st.phiV, r = Math.max(h1, rv);
-          if (r > w.r) w = { r, k: ls.key, P: Pr, M2: mr2, M3: mr3, V: V2[i], B1: Math.max(B1x, B1y), eq: rv > h1 ? 'G2 shear' : pr >= 0.2 ? 'H1-1a' : 'H1-1b' };
-        }
-      });
+      const w = DS.steelRatio(st, DS.steelDemand(els, sets, n));
       const fl = []; if (st.cls.compF === 'slender' || st.cls.compW === 'slender') fl.push(`slender in compression (Q = ${st.Q.toFixed(3)})`);
       if (st.cls.flexF && st.cls.flexF !== 'compact') fl.push(`flange ${st.cls.flexF} in flexure`); if (st.cls.flexW && st.cls.flexW !== 'compact') fl.push(`web ${st.cls.flexW} in flexure`);
       if (st.sl > 200) fl.push('KL/r > 200');
