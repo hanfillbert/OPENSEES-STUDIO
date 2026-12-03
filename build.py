@@ -2,7 +2,7 @@ import json, pathlib
 src = pathlib.Path(__file__).parent / 'src'
 css = (src/'style.css').read_text(encoding='utf-8')
 py = (src/'runner.py').read_text(encoding='utf-8')
-js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','xlsx.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','select.js','groups.js','design.js','autodesign.js','combogen.js','tables.js','tables2.js','designtables.js','report3d.js','report.js','labtest.js','specimen.js','inspect.js','sectools.js','db.js','importer.js','post.js','post2.js','fiberview.js','perf.js','local.js','splash.js','dash.js'])
+js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','xlsx.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','select.js','groups.js','design.js','autodesign.js','combogen.js','tables.js','tables2.js','designtables.js','report3d.js','report.js','labtest.js','specimen.js','specimen_edit.js','inspect.js','sectools.js','db.js','importer.js','post.js','post2.js','fiberview.js','perf.js','local.js','splash.js','dash.js'])
 import subprocess, datetime
 try: sha = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, cwd=pathlib.Path(__file__).parent).stdout.strip()
 except Exception: sha = ''

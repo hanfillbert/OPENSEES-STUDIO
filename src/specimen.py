@@ -75,6 +75,8 @@ def build():
         ops.beamIntegration(b['type'], int(b['tag']), int(b['sec']), int(b['np']))
     for e in SPEC['elements']:
         ops.element(e['type'], int(e['tag']), *e['args'])
+    for eq in SPEC.get('equal', []):   # end releases with a zero-length spring: translations tied
+        ops.equalDOF(int(eq[0]), int(eq[1]), *[int(d) for d in eq[2:]])
     for m, s in SPEC.get('rigid', []):   # rigid joint: rigidLink beam from the joint centre
         ops.rigidLink('beam', int(m), int(s))
 

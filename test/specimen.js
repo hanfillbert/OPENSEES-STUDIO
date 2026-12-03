@@ -1,7 +1,7 @@
 // Laboratory specimen 2D (V3): model builder for column, beam–column joint (BeamColumnJoint / Joint2D / rigid), wall (MVLEM / SFI_MVLEM).
 // Structure checks always; with OpenSeesPy installed, a short cyclic run of each model (set SPEC_RUN=0 to skip).
 global.window = globalThis;
-require('../src/model.js'); const OS = globalThis.OS; require('../src/labtest.js'); require('../src/specimen.js');
+require('../src/model.js'); const OS = globalThis.OS; require('../src/labtest.js'); require('../src/specimen.js'); require('../src/specimen_edit.js');
 const fs = require('fs'), path = require('path'), cp = require('child_process'), S = OS.Spec;
 OS.SPECIMEN_PY = fs.readFileSync(path.join(__dirname, '../src/specimen.py'), 'utf8');
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
@@ -27,13 +27,26 @@ const sf = B({ type: 'wall', wmodel: 'SFI_MVLEM' }); ok(sf.nd.length === 2 && sf
 // protocol at the control point: ACI 374.1 to 3.5 % drift of 1500 mm = 52.5 mm
 const c = B({ type: 'column' }); near(Math.max(...c.path.map(Math.abs)), 52.5, 1e-9, 'column path max (mm)'); ok(c.path[0] > 0, 'first half-cycle push');
 ok(S.script(c).includes('"elements"') && !S.script(c).includes('__SPEC_JSON__'), 'script embeds the specimen');
+// drawn specimens (free editor): a template converted to a drawing gives the same OpenSees model size and the same control / height
+for (const o of [{ type: 'column' }, { type: 'joint' }, { type: 'joint', jmodel: 'Joint2D' }, { type: 'joint', jmodel: 'rigid' }, { type: 'joint', jtype: 'exterior' }, { type: 'wall' }]) {
+  const t = Object.assign(S.defaults(o.type), o), a = S.build(t), b = S.build(S.toCustom(t));
+  ok(a.nodes.length === b.nodes.length && a.elements.length === b.elements.length && a.H === b.H && JSON.stringify(a.path) === JSON.stringify(b.path) && a.elements.map(e => e.type).sort().join() === b.elements.map(e => e.type).sort().join(), `drawing from template ${o.type} ${o.jmodel || o.jtype || ''}: same model`);
+}
+{ const o = S.defaults('custom'), g = o.g; let err = ''; try { S.build(o); } catch (e) { err = e.message; } ok(/Draw/.test(err), 'empty drawing: clear message');
+  g.nodes.push({ id: 'N1', x: 0, y: 0 }, { id: 'N2', x: 0, y: 1500 }); g.members.push({ id: 'F1', i: 'N1', j: 'N2', sec: 'Column 400x400', nEle: 1, sI: 'Rotational spring' }); g.supports.N1 = [1, 1, 1];
+  try { S.build(o); } catch (e) { err = e.message; } ok(/actuator/i.test(err), 'missing actuator: clear message');
+  g.control = { node: 'N2', dof: 1 }; g.monitors.push({ type: 'spring', member: 'F1', end: 'i', name: 'rot' }, { type: 'lvdt', node: 'N1', node2: 'N2', name: 'L' });
+  const sp = S.build(o); ok(sp.equal.length === 1 && sp.elements.some(e => e.type === 'zeroLength' && e.args.includes('-dir')) && sp.H === 1500, 'member-end rotational spring: equalDOF 1 2 + zeroLength dir 3');
+  ok(sp.monitors.some(m => m.name === 'rot' && m.resp[0] === 'material') && sp.monitors.some(m => m.kind === 'rel'), 'spring and LVDT monitors');
+  g.joints.push({ id: 'J1', node: 'N2', model: 'BeamColumnJoint' }); try { S.build(o); err = ''; } catch (e) { err = e.message; } ok(/joint panel/.test(err), 'actuator inside a BeamColumnJoint panel is refused with a message'); }
 // short runs with OpenSees
 const hasOps = process.env.SPEC_RUN !== '0' && cp.spawnSync('python3', ['-c', 'import openseespy.opensees'], { stdio: 'ignore' }).status === 0;
 if (hasOps) {
   const dir = fs.mkdtempSync('/tmp/spec_test_');
   const runs = [['column', { type: 'column' }], ['BCJ', { type: 'joint' }], ['Joint2D', { type: 'joint', jmodel: 'Joint2D' }], ['rigid', { type: 'joint', jmodel: 'rigid' }], ['MVLEM', { type: 'wall' }]];
+  runs.push(['drawn joint', S.toCustom(Object.assign(S.defaults('joint'), { jtype: 'exterior' }))]);
   for (const [n, o] of runs) {
-    const sp = B(Object.assign({ protocol: 'table', punit: 'drift%', ptable: '0.25 1\n0.5 1\n1.0 1', steps: 120 }, o)), f = path.join(dir, n + '.py'); fs.writeFileSync(f, S.script(sp));
+    const sp = B(Object.assign({}, o, { protocol: 'table', punit: 'drift%', ptable: '0.25 1\n0.5 1\n1.0 1', steps: 120 })), f = path.join(dir, n + '.py'); fs.writeFileSync(f, S.script(sp));
     cp.spawnSync('python3', [f], { stdio: 'ignore', timeout: 300000 }); let r = null; try { r = JSON.parse(fs.readFileSync(f.replace(/\.py$/, '_results.json'), 'utf8')); } catch (e) { /* */ }
     const cs = r && r.cases.CYCLIC; ok(cs && cs.ok && Math.abs(Math.max(...cs.curve.disp.map(Math.abs)) - sp.H * 0.01 / 1000) < 1e-6 && Math.max(...cs.curve.shear) > 0 && Math.min(...cs.curve.shear) < 0, `${n}: OpenSees run to ±1 % drift (${cs ? cs.msg + ', Fmax ' + Math.max(...cs.curve.shear).toFixed(1) + ' kN' : 'no results'})`);
     if (cs) ok(Object.values(cs.mon.series).every(v => v.length === cs.curve.disp.length && v.every(isFinite)), `${n}: monitoring points recorded every step`);

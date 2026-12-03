@@ -61,7 +61,9 @@
   };
 
   // ---------- model builder → SPEC for specimen.py (forceBeamColumn with -iter 50 1e-10: more element iterations, fewer convergence stops in cyclic softening) ----------
+  S._h = { conc02, concCM, st02, stMPF, rcSec, r6 };
   S.build = (o0) => {
+    if (o0.type === 'custom') return S.buildCustom(o0);
     const o = Object.assign(S.defaults(o0.type), o0), sp = { name: String(o.name || 'specimen').replace(/[^\w\- .]/g, '_'), nodes: [], fix: [], uniax: [], nd: [], sections: [], transf: [], integ: [], elements: [], rigid: [], monitors: [], axial: [], view: { lines: [], supports: [], panel: null }, notes: [] };
     const N = (t, x, y) => { sp.nodes.push([t, r6(x), r6(y)]); return t; };
     const xy = t => sp.nodes.find(n => n[0] === t);
@@ -183,7 +185,7 @@
     const logBox = h('pre', { class: 'rblog', style: { maxHeight: '130px', overflow: 'auto' } }), cmpBox = h('div'), info = h('div', { class: 'small' });
     const vs = { mx: 'control displacement (mm)', my: 'Panel shear stress τ (MPa)' };
     const plotRes = () => {
-      const r = cur.result, ser = [], ex = cur.exp ? OS.Lab.readExp(cur.exp, { dUnit: cur.expD, fUnit: cur.expF, flipD: cur.flipD, flipF: cur.flipF, h: (S.build(cur).H || 1) / 1000 }) : { d: [], f: [] };
+      const r = cur.result, ser = [], ex = cur.exp ? OS.Lab.readExp(cur.exp, { dUnit: cur.expD, fUnit: cur.expF, flipD: cur.flipD, flipF: cur.flipF, h: ((() => { try { return S.build(cur).H; } catch (e) { return 1000; } })()) / 1000 }) : { d: [], f: [] };
       if (ex.d.length) ser.push({ name: 'Experiment', x: ex.d.map(v => 1000 * v), y: ex.f, color: '#222', w: 1.3 });
       if (r) ser.push({ name: `OpenSees${r.ok ? '' : ' (stopped: ' + r.msg + ')'}`, x: r.d.map(v => 1000 * v), y: r.f, color: '#d9480f', w: 1.7 });
       OS.Lab.plot(ch, ser, { xl: 'control (actuator) displacement (mm)', yl: 'actuator force (kN)' });
@@ -198,9 +200,13 @@
     };
     const monSel = h('div', { class: 'btns', style: { alignItems: 'center', flexWrap: 'wrap' } });
     const redraw = () => {
-      body.innerHTML = ''; let sp = null, err = ''; try { sp = S.build(cur); } catch (e) { err = e.message; }
+      body.innerHTML = ''; let sp = null, err = ''; const noteBox = h('div'), custom = cur.type === 'custom';
+      const refresh = () => { sp = null; err = ''; try { sp = S.build(cur); } catch (e) { err = e.message; } noteBox.innerHTML = '';
+        noteBox.append(sp ? h('div', { class: 'okbox small' }, ...sp.notes.map(t => h('div', {}, t)), h('div', {}, `${sp.nodes.length} nodes, ${sp.elements.length} elements, protocol ${sp.path.length} target points, max |Δ| = ${r6(Math.max(0, ...sp.path.map(Math.abs)))} mm (${r6(100 * Math.max(0, ...sp.path.map(Math.abs)) / sp.H)} % drift of ${r6(sp.H)} mm). Monitoring points: ${sp.monitors.map(x => x.name).join('; ')}.`)) : h('div', { class: 'err' }, err));
+        if (sp && !custom) setTimeout(() => S.sketch(cv, sp), 0); };
+      refresh();
       const list = h('select', { onchange: e => { cur = m.specimens[+e.target.value]; redraw(); } }, ...m.specimens.map((s, i) => h('option', { value: i }, `${s.name} (${s.type})`))); list.value = m.specimens.indexOf(cur);
-      const addB = (t) => h('button', { class: 'btn', onclick: () => { cur = S.defaults(t); cur.name += ' (' + (m.specimens.length + 1) + ')'; m.specimens.push(cur); redraw(); } }, '+ ' + t);
+      const addB = (t, lb) => h('button', { class: 'btn', onclick: () => { cur = S.defaults(t); cur.name += ' (' + (m.specimens.length + 1) + ')'; m.specimens.push(cur); redraw(); } }, lb || '+ ' + t);
       const F = [['name', 'Specimen name', 'text']];
       if (cur.type === 'column') F.push(['_h', 'Cantilever column (fixed base, actuator at the top)', 'hdr'], ['L', 'Height to actuator L', 'num', 'mm'], ['b', 'Width b (out of plane)', 'num', 'mm'], ['h', 'Depth h (loading direction)', 'num', 'mm'], ['cov', 'Cover to bar centre', 'num', 'mm'], ['nT', 'Bars on +y face', 'num'], ['nB', 'Bars on −y face', 'num'], ['nS', 'Intermediate bars per side face', 'num'], ['db', 'Bar diameter', 'num', 'mm'], ['nEle', 'Elements along the height', 'num'], ['np', 'Integration points (Lobatto)', 'num'], ['pdelta', 'P-Delta', 'check']);
       if (cur.type === 'joint') F.push(['_h', 'Beam–column joint subassembly (column pinned at the base, beams on rollers, actuator at the column top)', 'hdr'], ['jtype', 'Joint', 'select', ['interior', 'exterior']], ['jmodel', 'Joint model', 'select', S.JMODELS], ['Hc', 'Column height between pins', 'num', 'mm'], ['Lb', 'Beam length, column centre to support', 'num', 'mm'],
@@ -215,7 +221,9 @@
       F.push(['_h', 'Materials', 'hdr'], ['fc', "Concrete f'c", 'num', 'MPa'], ['K', 'Confinement factor of the core / boundary concrete', 'num'], ['ftR', 'Tensile strength / f\'c', 'num'], ['fy', 'Steel fy', 'num', 'MPa'], ['fu', 'Steel fu', 'num', 'MPa'], ['Es', 'Steel Es', 'num', 'MPa'], ['bh', 'Strain-hardening ratio b', 'num'],
         ['_h', 'Loading (laboratory protocol)', 'hdr'], ['P', 'Constant axial load (compression)', 'num', 'kN'], ['protocol', 'Loading protocol', 'select', ['ACI 374.1', 'FEMA 461', 'table', 'history', 'mono']], ['punit', 'Table / history unit', 'select', ['drift%', 'drift', 'mm'], o => ['table', 'history'].includes(o.protocol)],
         ['target', 'Target (drift ratio, or mm when ≥ 0.2)', 'num', '', o => ['ACI 374.1', 'FEMA 461', 'mono'].includes(o.protocol)], ['d0', 'First drift ratio Δ0', 'num', '', o => ['ACI 374.1', 'FEMA 461'].includes(o.protocol)], ['pfac', 'Factor between levels (1.25–1.5)', 'num', '', o => o.protocol === 'ACI 374.1'], ['steps', 'Analysis steps (total)', 'num']);
-      const form = D.form(cur, F, () => redraw());
+      if (custom) { const drop = new Set(['fc', 'K', 'ftR', 'fy', 'fu', 'Es', 'bh', 'P']); for (let i = F.length - 1; i >= 0; i--) if (drop.has(F[i][0]) || (F[i][2] === 'hdr' && F[i][1] === 'Materials')) F.splice(i, 1);
+        F.splice(1, 0, ['_h', 'Drawn specimen', 'hdr'], ['Hd', 'Height for drift (empty = actuator height above the lowest support)', 'num', 'mm'], ['pdelta', 'P-Delta', 'check']); }
+      const form = D.form(cur, F, (k) => custom && k !== 'protocol' ? refresh() : redraw());
       const extra = ['table', 'history'].includes(cur.protocol) ? OS.Lab.caseExtra(cur, redraw) : h('div');
       const expTA = h('textarea', { rows: 5, style: { width: '100%', fontFamily: 'monospace' }, placeholder: 'displacement  force   (or: step  displacement  force)', onchange: e => { cur.exp = e.target.value; plotRes(); } }); expTA.value = cur.exp || '';
       const expF = D.form(cur, [['expD', 'Test displacement unit', 'select', ['mm', 'm', 'drift']], ['expF', 'Test force unit', 'select', ['kN', 'N', 'MN']], ['flipD', 'Reverse displacement sign', 'check'], ['flipF', 'Reverse force sign', 'check']], () => plotRes());
@@ -224,10 +232,12 @@
         runB.disabled = true; logBox.textContent = ''; status.textContent = 'running…';
         try { const res = await S.run(sp, (l, st) => { if (!/^@@/.test(l)) logBox.textContent += l + '\n'; logBox.scrollTop = 1e9; status.textContent = st.progress && st.progress.total != null ? `running… ${Math.round(100 * st.progress.total)} %` : 'running…'; }); cur.result = S.slim(res); status.textContent = 'done'; plotRes(); }
         catch (e) { status.textContent = 'failed: ' + e.message; } runB.disabled = false; } }, '▶ Run specimen');
-      body.append(h('div', { class: 'btns', style: { alignItems: 'center', flexWrap: 'wrap' } }, h('b', {}, 'Specimen: '), list, addB('column'), addB('joint'), addB('wall'),
+      body.append(h('div', { class: 'btns', style: { alignItems: 'center', flexWrap: 'wrap' } }, h('b', {}, 'Specimen: '), list, addB('column'), addB('joint'), addB('wall'), addB('custom', '+ draw your own'),
+        custom ? null : h('button', { class: 'btn', title: 'Copy this template into a drawing you can edit freely', onclick: () => { cur = S.toCustom(cur); m.specimens.push(cur); redraw(); } }, 'Edit as drawing'),
         h('button', { class: 'btn', onclick: () => { if (m.specimens.length < 2) return; m.specimens.splice(m.specimens.indexOf(cur), 1); cur = m.specimens[0]; redraw(); } }, 'Delete')),
-        h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(330px,1fr) minmax(300px,1fr)', gap: '14px' } }, h('div', {}, form, extra), h('div', {}, cv,
-          sp ? h('div', { class: 'okbox small' }, ...sp.notes.map(t => h('div', {}, t)), h('div', {}, `${sp.nodes.length} nodes, ${sp.elements.length} elements, protocol ${sp.path.length} target points, max |Δ| = ${r6(Math.max(0, ...sp.path.map(Math.abs)))} mm (${r6(100 * Math.max(0, ...sp.path.map(Math.abs)) / sp.H)} % drift). Monitoring points: ${sp.monitors.map(x => x.name).join('; ')}.`)) : h('div', { class: 'err' }, err),
+        custom ? S.editor(cur, refresh) : null,
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(330px,1fr) minmax(300px,1fr)', gap: '14px' } }, h('div', {}, form, extra), h('div', {}, custom ? null : cv,
+          noteBox,
           h('div', { class: 'btns', style: { alignItems: 'center', flexWrap: 'wrap' } }, runB, status,
             h('button', { class: 'btn', onclick: () => sp && App.download(sp.name.replace(/\W+/g, '_') + '.py', S.script(sp), 'text/x-python') }, 'Export .py'),
             h('button', { class: 'btn', onclick: () => App.pickFile('.json', t => { try { cur.result = S.slim(OS.parseResults(t)); plotRes(); } catch (e) { OS.say('Invalid results file: ' + e.message); } }) }, 'Import results…'),
@@ -235,7 +245,7 @@
           h('h4', {}, 'Hysteresis — actuator force vs displacement (with the experiment when given)'), ch, info, cmpBox, monSel, ch2)),
         h('details', {}, h('summary', {}, 'Experiment (paste columns from Excel or import CSV)'), expF, expTA, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => App.pickFile('.csv,.txt,.dat', t => { cur.exp = t; expTA.value = t; plotRes(); }) }, 'Import CSV / TXT…'))),
         h('div', { class: 'note' }, 'Model units N, mm, MPa; results in kN, mm and the units shown. Joint panel spring: moment = τ·(bj·hc·hb) against shear distortion γ (Hysteretic backbone: cracking, peak, residual). beamColumnJoint (Lowes & Altoontash): BarSlip springs from f\'c, fy, Es, fu, Eh = b·Es, bar diameter, anchorage length (beam bars: hc, column bars: hb), number of bars, member width and depth; interface shear springs rigid. Joint2D: rigid interfaces, panel spring only. MVLEM: Concrete02 / Steel02 fibers and an elastic shear spring; SFI_MVLEM: FSAM panels (ConcreteCM, SteelMPF) with shear–flexure interaction. A layered-shell wall specimen can be modelled in the 3D model with the cyclic protocol and a control joint.'));
-      if (sp) setTimeout(() => S.sketch(cv, sp), 0); setTimeout(plotRes, 0);
+      setTimeout(plotRes, 0);
     };
     redraw();
     D.open('Laboratory specimen 2D (column, beam–column joint, wall)', body, [h('button', { class: 'btn', onclick: () => D.cancel() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => D.close() }, 'OK')], 'min(1250px,98vw)');
