@@ -127,7 +127,7 @@
           ['Loads (joints / frames / shells together)…', () => D.assignLoad()], '-', ['Assign Objects to Group…', () => OS.Groups.assignGroup()], '-', ['Quick Assign…', () => OS.Edit.quickAssign()]]],
         ['Analyze', [['Check Model…', () => D.checkModel()], '-', ['Set Load Cases To Run…', () => D.runCases()], ['Analysis Options (output, computer)…', () => D.analysisOptions()], ['Solver Settings…', () => D.solverSettings()], '-',
           ['Run Analysis', () => D.runDialog(), 'F5'], ['Merge / Open Analysis Results…', () => OS.Local.openRuns()], '-',
-          ['Show Analysis Messages…', () => this.analysisMessages()], ['Last Analysis Run Log…', () => this.analysisMessages(true)], '-', ['Export OpenSeesPy Script…', () => (D.exportPy || D.runDialog)()]]],
+          ['Show Analysis Messages…', () => this.analysisMessages()], ['Last Analysis Run Log…', () => this.analysisMessages(true)], '-', ['Export OpenSeesPy Script…', () => (D.exportPy || D.runDialog)()], ['OpenSees Command Inspector…', () => OS.Inspect.dialog()]]],
         ['Display', [['Undeformed Shape', () => this.setMode('model'), 'F4'], ['Load Assigns', [['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; }]]], '-',
           ['Deformed Shape / Contours / Force Diagrams', () => this.setMode('post'), 'F6'],
           ['Modal Results & Mode Shapes…', () => { if (!this.R) return OS.say('Run an analysis with a Modal case first.'); if (this.mode !== 'post') this.setMode('post'); OS.Post.modalWindow(); }], '-',
