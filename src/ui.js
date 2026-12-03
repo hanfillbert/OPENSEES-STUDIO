@@ -88,27 +88,70 @@
     menuDef() {
       const D = OS.Dlg;
       return [
-        ['File', [['New Model (Template)…', () => D.newModel(), 'Ctrl+N'], ['Open Model (.json)…', () => this.openFile()], ['Save Model (.json)', () => this.saveFile(), 'Ctrl+S'], '-',
-          ['Import ETABS (.e2k) / SAP2000 (.s2k)…', () => OS.Import.dialog()], ['Export Script OpenSeesPy (.py)…', () => (D.exportPy || D.runDialog)()], ['Open Run Results (all cases of a run)…', () => OS.Local.openRuns()], ['Import Analysis Results (.json)…', () => this.importResults()], '-', ['Example: Building + core wall', () => this.loadExample('core')], ['Example: 3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Example: Base isolation', () => this.loadExample('iso')]]],
-        ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Move…', () => OS.Edit.move(), 'Ctrl+M'], ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], '-', ['Delete Selected', () => this.deleteSel(), 'Del'], ['Replicate to Other Stories…', () => D.replicate()], ['Select All', () => this.selectAll(), 'Ctrl+A'], ['Select By…', () => D.selectBy()], ['Clear Selection', () => { this.sel.clear(); this.refreshSel(); }, 'Esc'], '-', ['Interactive Database (model tables)…', () => D.dbTables()], ['Edit Stories & Grids…', () => D.storiesGrids()]]],
+        ['File', [['New Model…', () => D.newModel(), 'Ctrl+N'], ['Open…', () => this.openFile(), 'Ctrl+O'], ['Close (new empty model)…', () => D.newModel(), 'Shift+Ctrl+E'], '-',
+          ['Save', () => this.saveFile(), 'Ctrl+S'], ['Save As…', () => this.saveAs(), 'Shift+Ctrl+S'], '-',
+          ['Import', [['ETABS (.e2k) / SAP2000 (.s2k) model…', () => OS.Import.dialog()], ['Analysis results (.json)…', () => this.importResults()]]],
+          ['Export', [['OpenSeesPy script (.py)…', () => (D.exportPy || D.runDialog)()], ['Model tables to Excel…', () => OS.Tables.open()]]], '-',
+          ['Create Video', [['Step animation (MP4 / WebM)…', () => OS.PostX.animate()], ['Response dashboard video…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); }]]],
+          ['Capture Picture (current view, PNG)', () => this.capturePicture()], ['Create Report (HTML / PDF)…', () => OS.PostX.report()], '-',
+          ['Project Information…', () => this.projectInfo()], ['Show Run Folders & Logs (input / output files)…', () => OS.Local.openRuns(), 'Shift+Ctrl+F'], '-',
+          ['Examples', [['Building + core wall', () => this.loadExample('core')], ['3D frame (NLTHA exercise)', () => this.loadExample('portal')], ['Base isolation', () => this.loadExample('iso')]]]]],
+        ['Edit', [['Undo', () => this.doUndo(), 'Ctrl+Z'], ['Redo', () => this.doRedo(), 'Ctrl+Y'], '-', ['Copy', () => OS.Edit.copy(), 'Ctrl+C'], ['Paste…', () => OS.Edit.paste(), 'Ctrl+V'], ['Delete', () => this.deleteSel(), 'Delete'], '-',
+          ['Edit Stories and Grid Systems…', () => D.storiesGrids()], '-', ['Interactive Database…', () => D.dbTables(), 'Ctrl+E'], '-',
+          ['Replicate (linear)…', () => OS.Edit.replicate(), 'Ctrl+D'], ['Replicate to Other Stories…', () => D.replicate(), 'Ctrl+R'], ['Move Joints / Frames / Shells…', () => OS.Edit.move(), 'Ctrl+M']]],
+        ['View', [['Set 3D View', () => this.viewer.setView('3D'), 'Shift+Ctrl+F3'], ['Set Plan View…', () => D.pickPlan(), 'Shift+Ctrl+F1'], ['Set Elevation View…', () => D.pickElev(), 'Shift+Ctrl+F2'],
+          ['3D View Presets', [['Isometric', () => this.viewer.preset('iso')], ['Top (XY)', () => this.viewer.preset('top')], ['Front (XZ)', () => this.viewer.preset('front')], ['Side (YZ)', () => this.viewer.preset('side')]]], '-',
+          ['Set Display Options…', () => this.displayOptions(), 'Ctrl+W'], '-',
+          ['Restore Full View', () => this.viewer.fit(), 'F3'], ['Zoom In One Step', () => this.viewer.zoomBy(1.25), 'Shift+F2'], ['Zoom Out One Step', () => this.viewer.zoomBy(0.8), 'Shift+F3'], ['Pan', () => this.setNav('pan'), 'F10'], ['Orbit', () => this.setNav('orbit')], '-',
+          ['Show Axes', () => { this.viewer.opts.axes = !this.viewer.opts.axes; this.viewer.dirty = true; }], ['Show Grid Lines', () => { this.viewer.opts.grid = !this.viewer.opts.grid; this.viewer.dirty = true; }], '-',
+          ['Show Selected Objects Only', () => OS.Sel.showSelectedOnly(), 'Shift+Ctrl+J'], ['Invert Visibility of Objects', () => OS.Sel.invertVisibility()], ['Make Selected Objects Invisible', () => OS.Sel.hideSelected()], ['Restore Previous Visibility', () => OS.Sel.prevVisibility()], ['Show All Objects', () => OS.Sel.showAll(), 'Shift+Ctrl+A'], '-',
+          ['Refresh View', () => { this.viewer.dirty = true; this.refreshTree && this.refreshTree(); }, 'Shift+Ctrl+V']]],
+        ['Define', [['Material Properties…', () => D.materials()],
+          ['Section Properties', [['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab / Wall)…', () => D.shellSections()], ['Rebar / Profile / Grade Database…', () => D.database()]]],
+          ['Spring Properties', [['Hinges, Springs, Gaps & Dampers (uniaxial laws)…', () => D.uniaxial()], ['Link / Support Spring Properties…', () => D.links()]]],
+          ['Diaphragms…', () => D.diaphragms()], '-',
+          ['Functions', [['Response Spectrum & Time History…', () => D.functions()], ['Import Ground Motion Record…', () => D.importGM ? D.importGM() : D.functions()]]], '-',
+          ['Mass Source…', () => D.massSource()], '-', ['Load Patterns…', () => D.patterns()], ['Load Cases…', () => D.cases()], ['Load Combinations…', () => D.combos()], ['Generate Code Combinations (SNI 1727 / 1726)…', () => D.genCombos ? D.genCombos() : D.combos()], '-',
+          ['Stories & Grids…', () => D.storiesGrids()]]],
+        ['Draw', [['Select Object', () => this.setTool('select')], '-',
+          ['Draw Beam / Column / Brace Objects', [['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Brace', () => this.setTool('drawBrace')]]],
+          ['Draw Floor / Wall Objects', [['Floor slab (grid bay or polygon)', () => this.setTool('drawSlab')], ['Shear wall', () => this.setTool('drawWall')], ['Opening in slab / wall', () => this.setTool('drawOpening')]]],
+          ['Draw Links', () => this.setTool('drawLink')], '-', ['Draw Grids (Stories & Grids)…', () => D.storiesGrids()], '-',
+          ['Snap Options…', () => OS.Edit.snapMenu(document.querySelector('#tbSnap') || document.querySelector('#menubar'))], ['Ortho On / Off', () => { this.viewer.snapOpt.ortho = !this.viewer.snapOpt.ortho; this.updateToolbar(); this.toast('Ortho ' + (this.viewer.snapOpt.ortho ? 'on' : 'off'), 1200); }, 'F8'], '-',
+          ['Story Scope', [['One story', () => OS.Sel.setScope('one')], ['All stories', () => OS.Sel.setScope('all')], ['Similar stories', () => OS.Sel.setScope('similar')]]]]],
         ['Select', OS.Sel.menu()],
-        ['Define', [['#Properties'], ['Rebar / Profile / Grade Database…', () => D.database()], ['Material (concrete, steel)…', () => D.materials()], ['Hinges, Springs, Gaps & Dampers…', () => D.uniaxial()], ['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab/Wall)…', () => D.shellSections()], ['Link / Spring…', () => D.links()], '-', ['#Loads'], ['Functions (Spectrum & Time History)…', () => D.functions()], ['Load Pattern…', () => D.patterns()], ['Load Case…', () => D.cases()], ['Load Combination…', () => D.combos()], ['Mass Source…', () => D.massSource()], '-', ['Floor Diaphragms…', () => D.diaphragms()], ['Stories & Grids…', () => D.storiesGrids()]]],
-        ['Draw', [['Select', () => this.setTool('select')], '-', ['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Braces', () => this.setTool('drawBrace')], ['Floor Slab (any polygon)', () => this.setTool('drawSlab')], ['Shear Wall', () => this.setTool('drawWall')], ['Bukaan (Opening)', () => this.setTool('drawOpening')], ['2-Joint Link', () => this.setTool('drawLink')]]],
-        ['Assign', [['Loads… (joints / frames / areas)', () => D.assignLoad()], '-', ['#Joint'], ['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Joint Loads…', () => D.assignNodalLoad()], ['Monitor Joints (history)…', () => D.assignMonitor()], '-', ['#Frame'], ['Frame Sections…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axis Angle…', () => D.assignAngle()], ['Frame Distributed Loads…', () => D.assignFrameLoad()], '-', ['#Shell'], ['Shell Section…', () => D.assignShellSection()], ['Area Uniform Loads…', () => D.assignAreaLoad()]]],
-        ['Analyze', [['Check Model', () => D.checkModel()], ['Analysis Options…', () => D.analysisOptions()], ['Solver Settings…', () => D.solverSettings()], ['Set Load Cases to Run…', () => D.runCases()], '-', ['Run Analysis…', () => D.runDialog(), 'F5'], ['Export Script .py…', () => (D.exportPy || D.runDialog)()], ['Import Results…', () => this.importResults()], '-', ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()], ['Create Report (HTML/PDF)…', () => OS.PostX.report()], ['Modal Results (periods, frequencies, mass participation)…', () => { if (!this.R) return OS.say('Run an analysis with a Modal case first.'); if (this.mode !== 'post') this.setMode('post'); OS.Post.modalWindow(); }], ['Response Dashboard (3D + story profiles + history)…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); }], ['Export Step Animation (MP4 / WebM)…', () => OS.PostX.animate()]]],
-        ['View', [['Show Tables… (model & results, Excel)', () => OS.Tables.open(), 'Ctrl+T'], '-', ['Model Explorer (left panel) — show / hide', () => this.toggleLeft(), 'Ctrl+E'], ['Properties / Results Panel (right) — show / hide', () => this.toggleRight(), 'Ctrl+Shift+E'], '-', ['3D View', () => this.viewer.setView('3D')], ['Plan View…', () => D.pickPlan()], ['Elevation View…', () => D.pickElev()], '-', ['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; this.toast(this.viewer.opts.showDist ? 'Membrane slab load distribution shown (choose the pattern in Show Loads)' : 'Distribution hidden'); }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }], ['Extrude Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Color by Section/Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], '-', ['Results: Deformed Shape / Modes / Forces', () => this.setMode('post')]]],
-        ['Help', [['Start Screen…', () => OS.Splash.show()], ['Quick Guide', () => D.help()], ['About', () => D.about()]]],
+        ['Assign', [['Joint', [['Restraints…', () => D.assignRestraint()], ['Support Springs…', () => D.assignSpring()], ['Monitor Joints (history)…', () => D.assignMonitor()]]],
+          ['Frame', [['Section Property…', () => D.assignFrameSection()], ['End Releases…', () => D.assignReleases()], ['Local Axes…', () => D.assignAngle()]]],
+          ['Shell', [['Section Property…', () => D.assignShellSection()]]], '-',
+          ['Joint Loads', [['Forces / Moments…', () => D.assignNodalLoad()]]], ['Frame Loads', [['Distributed…', () => D.assignFrameLoad()]]], ['Shell Loads', [['Uniform…', () => D.assignAreaLoad()]]],
+          ['Loads (joints / frames / shells together)…', () => D.assignLoad()], '-', ['Quick Assign…', () => OS.Edit.quickAssign()]]],
+        ['Analyze', [['Check Model…', () => D.checkModel()], '-', ['Set Load Cases To Run…', () => D.runCases()], ['Analysis Options (output, computer)…', () => D.analysisOptions()], ['Solver Settings…', () => D.solverSettings()], '-',
+          ['Run Analysis', () => D.runDialog(), 'F5'], ['Merge / Open Analysis Results…', () => OS.Local.openRuns()], '-',
+          ['Show Analysis Messages…', () => this.analysisMessages()], ['Last Analysis Run Log…', () => this.analysisMessages(true)], '-', ['Export OpenSeesPy Script…', () => (D.exportPy || D.runDialog)()]]],
+        ['Display', [['Undeformed Shape', () => this.setMode('model'), 'F4'], ['Load Assigns', [['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; }]]], '-',
+          ['Deformed Shape / Contours / Force Diagrams', () => this.setMode('post'), 'F6'],
+          ['Modal Results & Mode Shapes…', () => { if (!this.R) return OS.say('Run an analysis with a Modal case first.'); if (this.mode !== 'post') this.setMode('post'); OS.Post.modalWindow(); }], '-',
+          ['Story Response Plots (dashboard)…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); else OS.say('No results loaded.'); }],
+          ['Static Pushover Curve & Performance Point…', () => D.performancePoint()], ['Hinge Results…', () => OS.Tables.view(['Plastic hinges'])], '-',
+          ['Show Tables…', () => OS.Tables.open(), 'Ctrl+T']]],
+        ['Design', [['#Checks from the analysis results (no member design yet)'], ['Story Drift Check (cases & combinations)…', () => OS.Tables.view(['Drift check: all cases & combinations'])], ['Soft Story Check (SNI 1726 Table 13)…', () => OS.Tables.view(['Story stiffness & soft story check'])],
+          ['Torsional Irregularity Check…', () => OS.Tables.view(['Torsional irregularity (max / average drift)'])], ['Strong Column – Weak Beam (SNI 2847 §18.7.3.2)…', () => OS.Tables.view(['Strong column – weak beam'])], '-',
+          ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()]]],
+        ['Options', [['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
+          ['Computer: Processes & Threads…', () => D.analysisOptions()], '-', ['Show Start Page', () => OS.Splash.show()], ['Show Model Explorer', () => this.toggleLeft(), 'Ctrl+L'], ['Show Properties / Results Panel', () => this.toggleRight(), 'Ctrl+Shift+L']]],
+        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
       ];
     },
     buildMenus() {
       const bar = $('#menubar'); bar.innerHTML = '';
       this.menuDef().forEach(([name, items]) => {
-        const dd = h('div', { class: 'dd' });
-        items.forEach(it => {
+        const fill = (dd, items) => items.forEach(it => {
           if (it === '-') dd.append(h('hr'));
           else if (it[0].startsWith('#')) dd.append(h('div', { class: 'grp' }, it[0].slice(1)));
+          else if (Array.isArray(it[1])) { const sub = h('div', { class: 'dd sub' }); fill(sub, it[1]); dd.append(h('div', { class: 'hassub' }, h('button', { onclick: e => e.stopPropagation() }, it[0], h('kbd', {}, '▸')), sub)); }
           else dd.append(h('button', { onclick: (e) => { e.stopPropagation(); bar.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); it[1](); } }, it[0], it[2] ? h('kbd', {}, it[2]) : null));
         });
+        const dd = h('div', { class: 'dd' }); fill(dd, items);
         const m = h('div', { class: 'menu' }, h('button', { onclick: (e) => { e.stopPropagation(); const o = m.classList.contains('open'); bar.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open')); if (!o) m.classList.add('open'); }, onmouseenter: () => { if (bar.querySelector('.menu.open') && !m.classList.contains('open')) { bar.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open')); m.classList.add('open'); } } }, name), dd);
         bar.append(m);
       });
@@ -470,15 +513,33 @@
       if (e.ctrlKey && k === 'z') { e.preventDefault(); this.doUndo(); }
       else if (e.ctrlKey && k === 'y') { e.preventDefault(); this.doRedo(); }
       else if (e.ctrlKey && !e.shiftKey && k === 's') { e.preventDefault(); this.saveFile(); }
-      else if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); OS.Sel.dialog(); }
+      else if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); this.saveAs(); }
+      else if (e.ctrlKey && e.shiftKey && k === 'a') { e.preventDefault(); OS.Sel.showAll(); }
       else if (e.ctrlKey && k === 't') { e.preventDefault(); OS.Tables.open(); }
-      else if (e.ctrlKey && k === 'p') { e.preventDefault(); OS.Sel.previous(); }
       else if (e.ctrlKey && k === 'a') { e.preventDefault(); OS.Sel.remember(); this.selectAll(); }
       else if (e.ctrlKey && k === 'c') { e.preventDefault(); OS.Edit.copy(); }
       else if (e.ctrlKey && k === 'v') { e.preventDefault(); OS.Edit.paste(); }
       else if (e.ctrlKey && k === 'd') { e.preventDefault(); OS.Edit.replicate(); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); OS.Edit.move(); }
-      else if (e.ctrlKey && k === 'e') { e.preventDefault(); if (e.shiftKey) this.toggleRight(); else this.toggleLeft(); }
+      else if (e.ctrlKey && k === 'e') { e.preventDefault(); OS.Dlg.dbTables(); }
+      else if (e.ctrlKey && k === 'l') { e.preventDefault(); if (e.shiftKey) this.toggleRight(); else this.toggleLeft(); }
+      else if (e.ctrlKey && k === 'k') { e.preventDefault(); OS.Sel.invert(); }
+      else if (e.ctrlKey && e.shiftKey && k === 'j') { e.preventDefault(); OS.Sel.showSelectedOnly(); }
+      else if (e.ctrlKey && k === 'j') { e.preventDefault(); OS.Sel.previous(); }
+      else if (e.ctrlKey && k === 'q') { e.preventDefault(); OS.Sel.clear(); }
+      else if (e.ctrlKey && k === 'r') { e.preventDefault(); OS.Dlg.replicate(); }
+      else if (e.ctrlKey && k === 'w') { e.preventDefault(); this.displayOptions(); }
+      else if (e.ctrlKey && k === 'o') { e.preventDefault(); this.openFile(); }
+      else if (e.ctrlKey && e.shiftKey && k === 'f') { e.preventDefault(); OS.Local.openRuns(); }
+      else if (e.ctrlKey && e.shiftKey && k === 'v') { e.preventDefault(); this.viewer.dirty = true; }
+      else if (e.ctrlKey && e.shiftKey && (k === 'f1' || k === 'f2' || k === 'f3')) { e.preventDefault(); if (k === 'f1') OS.Dlg.pickPlan(); else if (k === 'f2') OS.Dlg.pickElev(); else this.viewer.setView('3D'); }
+      else if (e.shiftKey && k === 'f2') { e.preventDefault(); this.viewer.zoomBy(1.25); }
+      else if (e.shiftKey && k === 'f3') { e.preventDefault(); this.viewer.zoomBy(0.8); }
+      else if (k === 'f1') { e.preventDefault(); OS.Dlg.help(); }
+      else if (k === 'f3') { e.preventDefault(); this.viewer.fit(); }
+      else if (k === 'f4') { e.preventDefault(); this.setMode('model'); }
+      else if (k === 'f6') { e.preventDefault(); this.setMode('post'); }
+      else if (k === 'f10') { e.preventDefault(); this.setNav('pan'); }
       else if (k === 'f8') { e.preventDefault(); this.viewer.snapOpt.ortho = !this.viewer.snapOpt.ortho; this.updateToolbar(); this.toast('Ortho ' + (this.viewer.snapOpt.ortho ? 'on' : 'off'), 1200); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); OS.Dlg.newModel(); }
       else if (k === 'enter' && this.viewer.poly && this.drawPts.length >= 3) this.finishPoly();
@@ -497,6 +558,30 @@
       const b = data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }); const a = h('a', { href: URL.createObjectURL(b), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
     saveFile() { this.download((this.M.name || 'model') + '.oss.json', JSON.stringify(this.M, null, 1), 'application/json'); this.toast('Model saved (download)'); },
     pickFile(accept, cb) { const i = h('input', { type: 'file', accept, style: { display: 'none' }, onchange: () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(r.result, f.name); r.readAsText(f); i.remove(); } }); document.body.append(i); i.click(); },
+    saveAs() {
+      const D = OS.Dlg, o = { name: this.M.name || 'model' };
+      D.open('Save As', D.form(o, [['name', 'Model name (file name)', 'text']]), [h('button', { class: 'btn', onclick: () => D.close() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { this.M.name = String(o.name || 'model').trim() || 'model'; D.close(); this.saveFile(); this.refreshTitle && this.refreshTitle(); } }, 'Save')]);
+    },
+    capturePicture() { try { this.viewer.draw(); const url = this.viewer.cv.toDataURL('image/png'); const a = document.createElement('a'); a.href = url; a.download = (this.M.name || 'model').replace(/\W+/g, '_') + '_view.png'; document.body.append(a); a.click(); a.remove(); } catch (e) { OS.say('Could not capture the view: ' + e.message); } },
+    projectInfo() {
+      const D = OS.Dlg, inf = this.M.info = this.M.info || {}; const o = Object.assign({ name: this.M.name || '', project: '', client: '', engineer: '', company: '', location: '', notes: '' }, inf, { name: this.M.name || '' });
+      D.open('Project Information', D.form(o, [['name', 'Model name', 'text'], ['project', 'Project', 'text'], ['client', 'Client', 'text'], ['engineer', 'Engineer', 'text'], ['company', 'Company', 'text'], ['location', 'Location', 'text'], ['notes', 'Notes / comments', 'textE']]),
+        [h('button', { class: 'btn', onclick: () => D.cancel() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { this.pushUndo && this.pushUndo(); this.M.name = o.name || this.M.name; Object.assign(this.M.info, o); delete this.M.info.name; D.close(); } }, 'OK')]);
+    },
+    displayOptions() {
+      const D = OS.Dlg, v = this.viewer.opts, o = { labels: v.labels ? 'yes' : 'no', extrude: v.extrude ? 'yes' : 'no', colorBy: v.colorBy, supports: v.supports ? 'yes' : 'no', grid: v.grid ? 'yes' : 'no', axes: v.axes ? 'yes' : 'no', showDist: v.showDist ? 'yes' : 'no' };
+      const yn = ['yes', 'no'];
+      D.open('Set Display Options', D.form(o, [['labels', 'Section labels', 'select', yn], ['extrude', 'Extruded sections (solid)', 'select', yn], ['colorBy', 'Colour objects by', 'select', ['kind', 'section']], ['supports', 'Supports', 'select', yn], ['grid', 'Grid lines', 'select', yn], ['axes', 'Global axes', 'select', yn], ['showDist', 'Slab load distribution', 'select', yn]]),
+        [h('button', { class: 'btn', onclick: () => D.close() }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { ['labels', 'extrude', 'supports', 'grid', 'axes', 'showDist'].forEach(k => { v[k] = o[k] === 'yes'; }); v.colorBy = o.colorBy; this.viewer.dirty = true; D.close(); } }, 'OK')]);
+    },
+    analysisMessages(full) {
+      const D = OS.Dlg, R = this.R; if (!R) return OS.say('No analysis results loaded (Analyze › Run Analysis, or Merge / Open Analysis Results).');
+      const rows = Object.entries(R.cases).map(([k, c]) => [k, c.caseType || '', c.ok ? 'OK' : c.partial ? 'PARTIAL' : 'FAILED', c.msg || '', c.time ?? '']);
+      const tb = h('table', { class: 't' }, h('tr', {}, ...['Case', 'Type', 'Status', 'Message', 'Time (s)'].map(x => h('th', {}, x))), ...rows.map(r => h('tr', {}, ...r.map(x => h('td', {}, String(x))))));
+      const log = h('pre', { style: { maxHeight: '45vh', overflow: 'auto', fontSize: '11px', background: 'var(--bg2, #f4f6f9)', padding: '6px' } }, (R.log || []).join('\n'));
+      D.open(full ? 'Last Analysis Run Log' : 'Analysis Messages', h('div', {}, h('div', { class: 'small muted' }, `${(R.meta || {}).name || ''} · ${(R.meta || {}).date || ''} · OpenSees ${(R.meta || {}).opensees || ''} · run time ${(R.meta || {}).runtime || ''} s`), tb, full ? log : (R.log || []).filter(l => /!|warn|fail|error|not conver/i.test(l)).length ? h('pre', { style: { maxHeight: '30vh', overflow: 'auto', fontSize: '11px' } }, (R.log || []).filter(l => /!|warn|fail|error|not conver/i.test(l)).join('\n')) : h('div', { class: 'small' }, 'No warnings in the log.')),
+        [h('button', { class: 'btn', onclick: () => D.copyText((R.log || []).join('\n')) }, 'Copy log'), h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], '900px');
+    },
     openFile() {
       this.pickFile('.json', (txt) => {
         try { const o = JSON.parse(txt); if (o.format === 'opensees-studio-results') return this.loadResults(o); this.replaceModel(OS.migrate(o)); this.toast('Model opened: ' + (this.M.name || '')); }

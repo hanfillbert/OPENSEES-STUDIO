@@ -137,45 +137,128 @@
     return { head: ['Frame (tag)', 'Object', 'Type', 'Section', 'L (m)', ...COMP.map(c => `|${c}| max ${/M|T/.test(c) ? '(kNm)' : '(kN)'}`)],
       rows: R.model.frames.map(fr => { const F = f[fr.tag]; if (!F) return null; return [fr.tag, fr.fid || '', fr.kind, fr.sec, fr.L, ...COMP.map((c, k) => +Math.max(...F.slice(k * n, k * n + n).map(Math.abs)).toFixed(3))]; }).filter(Boolean) }; }, { needsR: true, needsCase: true });
   add('Results', 'Plastic hinges', ({ r }) => { const t = OS.PostX && OS.PostX.tables ? OS.PostX.tables('hinges', r) : null; return t || { head: [], rows: [] }; }, { needsR: true, needsCase: true });
+  add('Results', 'Strong column – weak beam', ({ key }) => { const rows = OS.PostX && OS.PostX.scwb ? OS.PostX.scwb(key) : [];
+    return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Direction', 'n beams', 'n columns', 'ΣMnb (kNm)', 'ΣMnc (kNm)', 'ΣMnc/ΣMnb', 'Check'], rows: rows.map(o => [o.node, o.x, o.y, o.z, o.dir, o.nb, o.nc, o.Mnb, o.Mnc, o.ratio ?? '-', o.ok ? 'OK (≥ 1.2)' : 'NOT OK']),
+      note: 'Mn from the fiber interaction diagram (εcu = 0.003) — columns at the axial load of the case, beams at P = 0. SNI 2847:2019 §18.7.3.2: ΣMnc ≥ (6/5)·ΣMnb. Slab contribution not included.' }; }, { needsR: true, needsCase: true });
   add('Results', 'Pushover capacity curve', ({ r }) => (r && r.curve ? { head: ['Step', 'Roof displacement (m)', 'Base shear (kN)'], rows: r.curve.disp.map((x, i) => [i, x, r.curve.shear[i]]) } : { head: [], rows: [], note: 'Choose a pushover case.' }), { needsR: true, needsCase: true });
   add('Results', 'Time history: peak story response', ({ r }) => (r && r.driftEnv ? { head: ['Story', 'Peak drift', 'Residual drift', 'Peak floor acceleration (g)'], rows: Object.keys(r.driftEnv).reverse().map(k => [k, r.driftEnv[k], (r.residualDrift || {})[k] ?? '', (r.pfa || {})[k] ?? '']) } : { head: [], rows: [], note: 'Choose a time-history case.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
 
-  // ======================= WINDOW =======================
+  // ======================= CATEGORIES =======================
+  const CAT = {
+    'Story data': 'System Data', 'Grid lines': 'System Data',
+    'Materials (concrete, steel)': 'Property Definitions', 'Hinges, springs, gaps & dampers': 'Property Definitions', 'Frame sections': 'Property Definitions', 'Shell sections (slab / wall)': 'Property Definitions', 'Link / spring properties': 'Property Definitions',
+    'Load patterns': 'Load Pattern Definitions', 'Joint loads': 'Load Pattern Definitions', 'Frame distributed loads': 'Load Pattern Definitions', 'Area uniform loads': 'Load Pattern Definitions',
+    'Load cases': 'Load Case Definitions', 'Load combinations': 'Load Case Definitions', 'Mass source': 'Load Case Definitions',
+    'Joints: coordinates & supports': 'Connectivity Data', 'Frame assignments': 'Connectivity Data', 'Area assignments (slabs / walls)': 'Connectivity Data',
+    'Mass summary by story': 'Miscellaneous Data', 'Assembled joint masses': 'Miscellaneous Data', 'Material quantities (take-off)': 'Miscellaneous Data',
+    'Analysis summary (cases)': 'Run Information',
+    'Joint reactions': 'Joint Output', 'Joint displacements': 'Joint Output',
+    'Frame forces (max |value| per element)': 'Element Output', 'Plastic hinges': 'Element Output', 'Strong column – weak beam': 'Element Output',
+  };
+  T.list.forEach(t => { t.cat = CAT[t.name] || (t.group === 'Model' ? 'Miscellaneous Data' : 'Structure Output'); });
+  const ID_COL = { 'Joints: coordinates & supports': 0, 'Frame assignments': 0, 'Area assignments (slabs / walls)': 0, 'Joint loads': 0, 'Frame distributed loads': 0, 'Area uniform loads': 0, 'Frame forces (max |value| per element)': 2 };
+  const PAT_COL = { 'Load patterns': 0, 'Joint loads': 1, 'Frame distributed loads': 1, 'Area uniform loads': 1 };
+  const CASE_COL = { 'Analysis summary (cases)': 0, 'Base reactions': 0, 'Drift check: all cases & combinations': 0 };
+
+  const st = () => (T.st = T.st || { tick: new Set(['Story data', 'Analysis summary (cases)', 'Modal participating mass ratios', 'Base reactions', 'Story drifts']), open: new Set(['Structure Output']), pats: null, cases: null, combos: null, selOnly: false, cur: null, story: '', q: '' });
+  const allKeys = (R) => ({ cases: R ? Object.keys(R.cases) : [], combos: R ? Object.keys(R.combos || {}) : [] });
+
+  // rows of one table for the chosen cases / combinations (results) or patterns (model), with the case column in front
+  T.compute = (t) => {
+    const S = st(), R = A().R, m = M();
+    if (t.needsR && !R) return { head: [], rows: [], note: 'No analysis results loaded. Run the analysis (or Analyze › Merge / Open Analysis Results) first.' };
+    let o;
+    try {
+      if (t.needsCase) {
+        const K = allKeys(R), keys = (S.cases || K.cases).filter(k => K.cases.includes(k)).concat((S.combos || K.combos).filter(k => K.combos.includes(k)));
+        let head = null, rows = [], note = '';
+        keys.forEach(key => { const isC = !R.cases[key], r = R.cases[key] || R.combos[key]; const sides = isC ? ['max', 'min'] : [null];
+          sides.forEach(sd => { const out = t.build({ m, R, r, key, sd: sd || 'max' }) || {}; if (!out.head || !out.head.length) return; const hh = ['Output case', 'Step'].concat(out.head); if (!head || hh.length > head.length) head = hh; note = note || out.note || '';
+            (out.rows || []).forEach(rw => rows.push([key, sd ? sd.toUpperCase() : ''].concat(rw))); }); });
+        if (head) rows.forEach(rw => { while (rw.length < head.length) rw.push(''); });
+        o = { head: head || [], rows, note, shift: 2 };
+      } else {
+        o = Object.assign({ shift: 0 }, t.build({ m, R, sd: 'max' }) || { head: [], rows: [] });
+        if (CASE_COL[t.name] != null && R) { const K = allKeys(R), keep = new Set((S.cases || K.cases).concat(S.combos || K.combos)); o.rows = (o.rows || []).filter(rw => keep.has(rw[CASE_COL[t.name]])); }
+      }
+    } catch (e) { return { head: [], rows: [], note: 'Could not build this table: ' + e.message }; }
+    let rows = o.rows || [];
+    if (PAT_COL[t.name] != null && S.pats) rows = rows.filter(rw => S.pats.includes(rw[PAT_COL[t.name]]));
+    if (S.selOnly && ID_COL[t.name] != null) { const sel = A().sel; rows = rows.filter(rw => sel.has(rw[ID_COL[t.name] + (o.shift || 0)])); }
+    if (S.story && t.story) rows = rows.filter(rw => t.story(rw.slice(o.shift || 0), S.story));
+    if (S.q) { const q = S.q.toLowerCase(); rows = rows.filter(rw => rw.some(v => String(v).toLowerCase().includes(q))); }
+    return Object.assign({}, o, { rows });
+  };
+
+  const pickList = (title, all, cur, onOk) => { // small chooser (patterns / cases / combinations)
+    const D = OS.Dlg, set = new Set(cur || all), box = h('div', { style: { maxHeight: '50vh', overflow: 'auto', minWidth: '320px' } });
+    const draw = () => { box.innerHTML = ''; all.forEach(k => box.append(h('label', { class: 'ck', style: { display: 'block' } }, h('input', { type: 'checkbox', checked: set.has(k), onchange: e => { e.target.checked ? set.add(k) : set.delete(k); } }), ' ' + k))); };
+    draw();
+    const host = h('div', { style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.25)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' } });
+    const close = () => host.remove();
+    host.append(h('div', { style: { background: 'var(--panel, #fff)', border: '1px solid var(--line)', borderRadius: '8px', padding: '12px', boxShadow: '0 10px 30px rgba(0,0,0,.25)' } }, h('h4', { style: { margin: '0 0 6px' } }, title), box,
+      h('div', { class: 'btns', style: { marginTop: '8px', display: 'flex', gap: '6px', justifyContent: 'flex-end' } }, btn('All', () => { all.forEach(k => set.add(k)); draw(); }), btn('None', () => { set.clear(); draw(); }), btn('Cancel', close), btn('OK', () => { close(); onOk(all.filter(k => set.has(k))); }, 'pri'))));
+    document.body.append(host);
+  };
+
+  // ---------- 1. choose the tables (tree), patterns, cases, combinations, options ----------
   T.open = (pre) => {
-    const D = OS.Dlg, R = A().R, m = M();
-    const st = T.st = T.st || { cur: pre || 'Story data', tick: new Set(), key: null, sd: 'max', story: '', q: '' };
-    if (pre) st.cur = pre;
-    const keys = R ? Object.keys(R.cases).concat(Object.keys(R.combos || {})) : [];
-    if (!keys.includes(st.key)) st.key = (OS.Post && OS.Post.st && keys.includes(OS.Post.st.key)) ? OS.Post.st.key : keys[0] || null;
-    const tree = h('div', { style: { overflow: 'auto', maxHeight: '68vh', minWidth: '250px', borderRight: '1px solid #d6dce5', paddingRight: '6px' } });
-    const view = h('div', { style: { overflow: 'auto', maxHeight: '60vh' } }), info = h('div', { class: 'small muted' }), bar = h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '6px' } });
-    const ctx = () => { const r = R && st.key ? (R.cases[st.key] || (R.combos || {})[st.key]) : null; return { m, R, r, key: st.key, sd: st.sd }; };
-    const compute = (t) => { if (t.needsR && !R) return { head: [], rows: [], note: 'No analysis results loaded. Run the analysis (or File › Open Run Results) first.' }; try { const o = t.build(ctx()) || { head: [], rows: [] }; let rows = o.rows || [];
-      if (st.story && t.story) rows = rows.filter(rw => t.story(rw, st.story)); if (st.q) { const q = st.q.toLowerCase(); rows = rows.filter(rw => rw.some(v => String(v).toLowerCase().includes(q))); } return Object.assign({}, o, { rows }); } catch (e) { return { head: [], rows: [], note: 'Could not build this table: ' + e.message }; } };
-    const drawTree = () => { tree.innerHTML = ''; ['Model', 'Results'].forEach(g => { tree.append(h('div', { style: { fontWeight: 700, margin: '6px 0 2px' } }, g === 'Model' ? 'Model definition' : 'Analysis results' + (R ? '' : ' (no results loaded)')));
-      T.list.filter(t => t.group === g).forEach(t => tree.append(h('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', padding: '1px 3px', borderRadius: '4px', background: st.cur === t.name ? '#e7f0ff' : '', cursor: 'pointer', opacity: t.needsR && !R ? 0.5 : 1 } },
-        h('input', { type: 'checkbox', title: 'Include in "Export ticked → Excel"', checked: st.tick.has(t.name), onchange: e => { e.target.checked ? st.tick.add(t.name) : st.tick.delete(t.name); } }),
-        h('span', { class: 'small', onclick: () => { st.cur = t.name; drawTree(); drawView(); } }, t.name)))); }); };
-    const drawView = () => {
-      const t = T.list.find(x => x.name === st.cur) || T.list[0]; bar.innerHTML = '';
-      bar.append(h('b', {}, t.name));
-      if (t.needsCase && R) { const s = h('select', { onchange: e => { st.key = e.target.value; drawView(); } }, ...keys.map(k => h('option', { value: k }, k))); s.value = st.key || ''; bar.append(h('label', { class: 'small' }, 'Case ', s));
-        const r = ctx().r, sides = r ? [...new Set(['disp', 'reac', 'forces'].flatMap(k => r[k] ? Object.keys(r[k]) : []))] : []; if (sides.length > 1) { const s2 = h('select', { onchange: e => { st.sd = e.target.value; drawView(); } }, ...sides.map(k => h('option', { value: k }, k))); s2.value = sides.includes(st.sd) ? st.sd : sides[0]; bar.append(h('label', { class: 'small' }, 'Value ', s2)); } }
-      if (t.story) { const s = h('select', { onchange: e => { st.story = e.target.value; drawView(); } }, h('option', { value: '' }, 'All stories'), ...m.stories.slice().reverse().map(x => h('option', { value: x.name }, x.name))); s.value = st.story; bar.append(h('label', { class: 'small' }, 'Story ', s)); }
-      const qi = h('input', { placeholder: 'filter rows…', value: st.q, style: { width: '140px' }, onchange: e => { st.q = e.target.value; drawView(); } }); bar.append(qi);
-      const o = compute(t), rows = o.rows || [];
-      bar.append(btn('Excel', () => OS.XLSX.save(t.name, [{ name: t.name, rows: [o.head, ...rows] }])), btn('CSV', () => A().download(t.name.replace(/\W+/g, '_') + '.csv', OS.XLSX.csv([o.head, ...rows]), 'text/csv')), btn('Copy', () => OS.Dlg.copyText([o.head, ...rows].map(r => r.join('\t')).join('\n'))));
-      view.innerHTML = ''; info.textContent = (o.note ? o.note + ' · ' : '') + `${rows.length} rows · units kN, m, t, s` + (t.needsCase && st.key ? ` · case ${st.key}` : '');
-      if (!rows.length) { view.append(h('div', { class: 'muted' }, 'No data for this table / case.')); return; }
-      const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...o.head.map(x => h('th', { style: { position: 'sticky', top: 0 } }, x))));
-      rows.slice(0, 2000).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', {}, typeof v === 'number' ? OS.fmt(v) : String(v ?? ''))))));
-      view.append(tb); if (rows.length > 2000) view.append(h('div', { class: 'small muted' }, `Showing 2000 of ${rows.length} rows — Excel / CSV contain all rows.`));
+    const D = OS.Dlg, R = A().R, m = M(), S = st();
+    if (pre) { S.tick.add(pre); S.cur = pre; }
+    const K = allKeys(R);
+    const tree = h('div', { style: { overflow: 'auto', height: '62vh', minWidth: '520px', border: '1px solid var(--line)', padding: '6px 8px', fontSize: '13px' } });
+    const right = h('div', { style: { width: '300px', display: 'flex', flexDirection: 'column', gap: '10px' } });
+    const groupBox = (g) => { const ts = T.list.filter(t => t.group === g), cats = [...new Set(ts.map(t => t.cat))];
+      const n = ts.filter(t => S.tick.has(t.name)).length, allOn = n === ts.length;
+      const head = h('div', { style: { fontWeight: 700, margin: '4px 0' } }, h('input', { type: 'checkbox', checked: allOn, onchange: e => { ts.forEach(t => e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name)); draw(); } }),
+        ` ${g === 'Model' ? 'MODEL DEFINITION' : 'ANALYSIS RESULTS'}  (${n} of ${ts.length} tables selected)` + (g === 'Results' && !R ? ' — no results loaded' : ''));
+      const body = h('div', { style: { marginLeft: '14px' } });
+      cats.forEach(c => { const ct = ts.filter(t => t.cat === c), k = ct.filter(t => S.tick.has(t.name)).length, open = S.open.has(c);
+        const cb = h('input', { type: 'checkbox', checked: k === ct.length, onchange: e => { ct.forEach(t => e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name)); draw(); } }); cb.indeterminate = k > 0 && k < ct.length;
+        body.append(h('div', {}, h('span', { style: { cursor: 'pointer', display: 'inline-block', width: '16px', fontFamily: 'monospace' }, onclick: () => { open ? S.open.delete(c) : S.open.add(c); draw(); } }, open ? '⊟' : '⊞'), cb, ' ', h('span', { style: { cursor: 'pointer' }, onclick: () => { open ? S.open.delete(c) : S.open.add(c); draw(); } }, c), k ? h('span', { class: 'small muted' }, `  (${k} of ${ct.length})`) : null));
+        if (open) ct.forEach(t => body.append(h('div', { style: { marginLeft: '36px', opacity: t.needsR && !R ? 0.5 : 1 } }, h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: S.tick.has(t.name), onchange: e => { e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name); draw(); } }), ' ' + t.name))));
+      });
+      return h('div', {}, head, body); };
+    const draw = () => {
+      tree.innerHTML = ''; tree.append(groupBox('Model'), groupBox('Results'));
+      right.innerHTML = '';
+      const sec = (title, ...kids) => h('fieldset', { style: { border: '1px solid var(--line)', borderRadius: '6px', padding: '6px 10px' } }, h('legend', { class: 'small', style: { color: 'var(--acc, #1c5fd1)' } }, title), ...kids);
+      const cnt = (sel, all) => `${sel ? sel.filter(x => all.includes(x)).length : all.length} of ${all.length} selected`;
+      right.append(
+        sec('Load Patterns (Model Def.)', btn('Select Load Patterns…', () => pickList('Load patterns', m.patterns.map(p => p.name), S.pats, v => { S.pats = v; draw(); })), h('div', { class: 'small' }, cnt(S.pats, m.patterns.map(p => p.name)))),
+        sec('Load Cases (Results)', btn('Select Load Cases…', () => pickList('Load cases (results)', K.cases, S.cases, v => { S.cases = v; draw(); })), h('div', { class: 'small' }, R ? cnt(S.cases, K.cases) : 'no results'),
+          btn('Select Combos…', () => pickList('Load combinations (results)', K.combos, S.combos, v => { S.combos = v; draw(); })), h('div', { class: 'small' }, R ? cnt(S.combos, K.combos) : '')),
+        sec('Options', h('label', { class: 'ck', style: { display: 'block' } }, h('input', { type: 'checkbox', checked: S.selOnly, disabled: !A().sel.size, onchange: e => { S.selOnly = e.target.checked; } }), ' Selection only' + (A().sel.size ? ` (${A().sel.size} objects)` : ' (nothing selected)'))),
+        h('div', { class: 'small muted' }, 'Results tables list every chosen case and combination (column Output case; combinations as MAX and MIN). Units: kN, m, t, s; materials MPa.'));
     };
-    const exportTicked = () => { const names = st.tick.size ? [...st.tick] : [st.cur]; const sheets = names.map(n => { const t = T.list.find(x => x.name === n), o = compute(t); return { name: n, rows: [o.head, ...(o.rows || [])] }; });
-      OS.XLSX.save(((m.name || 'model') + '_tables').replace(/\W+/g, '_'), sheets); };
-    drawTree(); drawView();
+    draw();
+    D.open('Choose Tables for Display', h('div', { style: { display: 'flex', gap: '12px' } }, tree, right),
+      [btn('Cancel', () => D.close()), btn('OK', () => { const names = T.list.filter(t => S.tick.has(t.name)).map(t => t.name); if (!names.length) return OS.say('Tick at least one table.'); D.close(); T.view(names); }, 'pri')], 'min(1000px,98vw)');
+  };
+
+  // ---------- 2. show the chosen tables (one at a time, switch with the list), export ----------
+  T.view = (names) => {
+    const D = OS.Dlg, S = st(), m = M();
+    names = names.filter(n => T.list.some(t => t.name === n)); if (!names.length) return T.open();
+    if (!names.includes(S.cur)) S.cur = names[0];
+    const bar = h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '6px' } }), view = h('div', { style: { overflow: 'auto', height: '60vh', border: '1px solid var(--line)' } }), info = h('div', { class: 'small muted', style: { marginTop: '4px' } });
+    const draw = () => {
+      const t = T.list.find(x => x.name === S.cur); bar.innerHTML = '';
+      const ts = h('select', { style: { minWidth: '320px', fontWeight: 600 }, onchange: e => { S.cur = e.target.value; draw(); } }, ...names.map(n => h('option', { value: n }, `${T.list.find(x => x.name === n).group === 'Model' ? 'Model' : 'Results'} › ${n}`))); ts.value = S.cur;
+      bar.append(ts);
+      if (t.story) { const s = h('select', { onchange: e => { S.story = e.target.value; draw(); } }, h('option', { value: '' }, 'All stories'), ...m.stories.slice().reverse().map(x => h('option', { value: x.name }, x.name))); s.value = S.story; bar.append(h('label', { class: 'small' }, 'Story ', s)); }
+      bar.append(h('input', { placeholder: 'filter rows…', value: S.q, style: { width: '150px' }, onchange: e => { S.q = e.target.value; draw(); } }));
+      const o = T.compute(t), rows = o.rows || [];
+      bar.append(btn('Excel', () => OS.XLSX.save(t.name, [{ name: t.name, rows: [o.head, ...rows] }])), btn('CSV', () => A().download(t.name.replace(/\W+/g, '_') + '.csv', OS.XLSX.csv([o.head, ...rows]), 'text/csv')), btn('Copy', () => OS.Dlg.copyText([o.head, ...rows].map(r => r.join('\t')).join('\n'))));
+      view.innerHTML = ''; info.textContent = (o.note ? o.note + ' · ' : '') + `${rows.length} rows`;
+      if (!rows.length) { view.append(h('div', { class: 'muted', style: { padding: '10px' } }, 'No data for this table with the chosen cases / patterns / options.')); return; }
+      const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...o.head.map(x => h('th', { style: { position: 'sticky', top: 0, zIndex: 1 } }, x))));
+      rows.slice(0, 3000).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', { style: /EXCEEDS|NOT OK|soft story|Torsional|FAILED/.test(String(v)) ? { color: '#c92a2a', fontWeight: 600 } : {} }, typeof v === 'number' ? OS.fmt(v) : String(v ?? ''))))));
+      view.append(tb); if (rows.length > 3000) view.append(h('div', { class: 'small muted' }, `Showing 3000 of ${rows.length} rows — Excel / CSV contain all rows.`));
+    };
+    draw();
     D._commitOnX = true;
-    D.open('Show Tables', h('div', {}, h('div', { style: { display: 'flex', gap: '10px' } }, tree, h('div', { style: { flex: 1, minWidth: 0 } }, bar, view, info))),
-      [btn('Tick all', () => { T.list.forEach(t => { if (!t.needsR || R) st.tick.add(t.name); }); drawTree(); }), btn('Tick none', () => { st.tick.clear(); drawTree(); }), btn('Export ticked → Excel (one sheet each)', exportTicked), btn('Close', () => D.close(), 'pri')], 'min(1400px,98vw)');
+    D.open('Tables', h('div', {}, bar, view, info),
+      [btn('◂ Choose tables…', () => { D.close(); T.open(); }), btn('Export all shown tables → Excel (one sheet each)', () => OS.XLSX.save(((m.name || 'model') + '_tables').replace(/\W+/g, '_'), names.map(n => { const o = T.compute(T.list.find(x => x.name === n)); return { name: n, rows: [o.head, ...(o.rows || [])] }; }))), btn('Close', () => D.close(), 'pri')], 'min(1400px,98vw)');
   };
 })(window);

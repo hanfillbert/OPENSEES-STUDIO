@@ -94,8 +94,9 @@
       if (this.opts.grid && !(ov && ov.noGrid)) this.drawGrid(ctx);
       if (ov && ov.replace) { ov.draw(ctx, this); if (this.opts.axes) this.drawTriad(ctx); return; }
       const sel = this.app.sel;
-      const prims = [];
+      const prims = [], HID = this.app.hidden && this.app.hidden.size ? this.app.hidden : null;   // View › visibility of objects
       M.areas.forEach(a => {
+        if (HID && HID.has(a.id)) return;
         const pts = a.nodes.map(id => P[id]); if (pts.some(p => !p)) return;
         const vis = this.inSlice(pts);
         const spts = a.nodes.map(id => this.proj(XY(id)));
@@ -103,12 +104,13 @@
         prims.push({ t: 'area', o: a, s: spts, depth: depth - (a.kind === 'Opening' ? 0.005 : 0), faded: !vis });
       });
       M.frames.forEach(f => {
+        if (HID && HID.has(f.id)) return;
         const a = P[f.i], b = P[f.j]; if (!a || !b) return;
         const vis = this.inSlice([a, b]); const dot = this.planColumnsAt([a, b]);
         const s = [this.proj(XY(f.i)), this.proj(XY(f.j))];
         prims.push({ t: 'frame', o: f, s, depth: (s[0][2] + s[1][2]) / 2 - 0.01, faded: !vis && !dot, dot });
       });
-      M.linkEls.forEach(l => { const a = P[l.i], b = P[l.j]; if (!a || !b) return; const s = [this.proj(XY(l.i)), this.proj(XY(l.j))]; prims.push({ t: 'link', o: l, s, depth: (s[0][2] + s[1][2]) / 2 - 0.02, faded: !this.inSlice([a, b]) }); });
+      M.linkEls.forEach(l => { if (HID && HID.has(l.id)) return; const a = P[l.i], b = P[l.j]; if (!a || !b) return; const s = [this.proj(XY(l.i)), this.proj(XY(l.j))]; prims.push({ t: 'link', o: l, s, depth: (s[0][2] + s[1][2]) / 2 - 0.02, faded: !this.inSlice([a, b]) }); });
       prims.sort((p, q) => q.depth - p.depth);
       const isSel = (o) => sel.has(o.id);
       if (this.opts.extrude && !ov) { this.drawSolid(ctx, prims, P, XY, isSel); this.prims = prims; prims.length = prims.length; }
@@ -153,6 +155,7 @@
       const showNodes = this.view.type !== '3D' || M.nodes.length < 4000;
       this.nodeScr = [];
       M.nodes.forEach(n => {
+        if (HID && HID.has(n.id)) return;
         const p = XY(n.id), s = this.proj(p); const vis = this.inSlice([P[n.id]]);
         this.nodeScr.push([n, s, vis]);
         if (!vis && this.view.type !== '3D') return;

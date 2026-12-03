@@ -111,13 +111,27 @@
     upd();
   };
 
+  // ---------- visibility (View menu) ----------
+  const VIS = () => { const a = A(); a.hidden = a.hidden || new Set(); return a.hidden; };
+  const setHidden = (ids) => { S.prevHidden = [...VIS()]; const hs = VIS(); hs.clear(); ids.forEach(i => hs.add(i)); A().viewer.dirty = true; A().toast(hs.size ? `${hs.size} objects hidden — View › Show All Objects (Shift+Ctrl+A) shows them again` : 'All objects shown', 2200); };
+  S.showSelectedOnly = () => { const sel = A().sel; if (!sel.size) return OS.say('Select the objects to keep visible first.'); const keep = new Set(sel);
+    // keep the joints of the kept frames / shells / links visible too
+    S.objects().forEach(x => { if (keep.has(x.o.id) && x.t !== 'node') (x.t === 'area' ? x.o.nodes : [x.o.i, x.o.j]).forEach(n => keep.add(n)); });
+    setHidden(S.objects().map(x => x.o.id).filter(id => !keep.has(id))); };
+  S.hideSelected = () => { const sel = A().sel; if (!sel.size) return OS.say('Select the objects to hide first.'); setHidden([...VIS(), ...sel]); S.clear(); };
+  S.invertVisibility = () => { const hs = VIS(); setHidden(S.objects().map(x => x.o.id).filter(id => !hs.has(id))); };
+  S.prevVisibility = () => setHidden(S.prevHidden || []);
+  S.showAll = () => setHidden([]);
+
   // ---------- menu (inserted by ui.js) ----------
+  const items = (op) => [
+    ...(op === 'add' ? [['All', () => { S.remember(); A().selectAll(); }, 'Ctrl+A']] : []),
+    ['Joints', () => S.byKind(['Joint'], op)], ['Supports', () => S.supports(op)], ['Columns', () => S.byKind(['Column'], op)], ['Beams', () => S.byKind(['Beam'], op)], ['Braces', () => S.byKind(['Brace'], op)],
+    ['Floors (slabs)', () => S.byKind(['Slab'], op)], ['Walls', () => S.byKind(['Wall'], op)], ['Links', () => S.byKind(['Link'], op)], '-',
+    ['By Properties (type × story × section × material × grid × load)…', () => S.dialog({ op })], ['Objects on Story…', () => S.dialog({ op })], ['Objects along Grid Line…', () => S.dialog({ op })]];
   S.menu = () => [
-    ['Select All', () => { S.remember(); A().selectAll(); }, 'Ctrl+A'], ['Clear Selection', () => S.clear(), 'Esc'], ['Invert Selection', () => S.invert()], ['Previous Selection', () => S.previous(), 'Ctrl+P'], '-',
-    ['#By object type (adds to the selection)'], ['Joints', () => S.byKind(['Joint'])], ['Supports', () => S.supports()], ['Columns', () => S.byKind(['Column'])], ['Beams', () => S.byKind(['Beam'])], ['Braces', () => S.byKind(['Brace'])],
-    ['Slabs (floors)', () => S.byKind(['Slab'])], ['Walls', () => S.byKind(['Wall'])], ['Links', () => S.byKind(['Link'])], '-',
-    ['#By story / property'], ['Select / Deselect by Properties…', () => S.dialog(), 'Ctrl+Shift+S'],
-    ['Objects of Story…', () => S.dialog({ op: 'add' })], ['Along Grid Line…', () => S.dialog({ op: 'add' })], '-',
-    ['#Story scope (drawing and selection in plan view)'], ['One story', () => S.setScope('one')], ['All stories', () => S.setScope('all')], ['Similar stories', () => S.setScope('similar')],
+    ['Select', items('add')], ['Deselect', items('remove')], '-',
+    ['Invert Selection', () => S.invert(), 'Ctrl+K'], ['Get Previous Selection', () => S.previous(), 'Ctrl+J'], ['Clear Selection', () => S.clear(), 'Ctrl+Q'], '-',
+    ['Story Scope (plan view)', [['One story', () => S.setScope('one')], ['All stories', () => S.setScope('all')], ['Similar stories', () => S.setScope('similar')]]],
   ];
 })(window);

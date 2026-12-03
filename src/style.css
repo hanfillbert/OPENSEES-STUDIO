@@ -309,3 +309,10 @@ html[data-theme=dark] #runbar{background:#1b1f25}
 #noresults{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:#fff;border:1px solid var(--line);border-radius:8px;padding:22px 28px;box-shadow:0 8px 28px rgba(20,40,70,.15);text-align:center;font-size:13px;color:#3a4757;z-index:8;max-width:460px}
 #noresults b{display:block;font-size:17px;color:#16233a;margin-bottom:6px}
 #noresults .btns{justify-content:center;margin-top:14px}
+
+/* submenus (menu items with ▸) */
+.dd .hassub{position:relative}
+.dd .hassub > .dd.sub{display:none;position:absolute;left:100%;top:-5px;min-width:230px;background:#fff;border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.15);padding:4px 0;z-index:61}
+.dd .hassub:hover > .dd.sub{display:block}
+.dd .hassub > button kbd{margin-left:16px}
+html[data-theme=dark] .dd .hassub > .dd.sub{background:var(--panel)}

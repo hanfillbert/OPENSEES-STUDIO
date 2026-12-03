@@ -1000,7 +1000,8 @@
 <h4>5 · Draw, assign, loads</h4>
 <ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan).</li>
 <li><b>Stories</b> (toolbar): <i>One story</i> / <i>All stories</i> / <i>Similar stories</i> — drawing and clicking / box-selecting in Plan act on that set of stories. Similar stories are set in Define › Stories &amp; Grids (column <i>Similar to</i>).</li>
-<li><b>Select</b> menu: joints, supports, columns, beams, braces, slabs, walls, links; invert; previous selection (Ctrl+P); <b>Select / Deselect by Properties</b> (Ctrl+Shift+S): object type × story × section × material × grid line × loaded pattern, operation add / remove / replace.</li>
+<li><b>Select</b> menu: Select ▸ / Deselect ▸ joints, supports, columns, beams, braces, floors, walls, links, by properties (object type × story × section × material × grid line × loaded pattern); Invert (Ctrl+K), Get Previous Selection (Ctrl+J), Clear (Ctrl+Q).</li>
+<li><b>View</b> › Show Selected Objects Only (Shift+Ctrl+J), Make Selected Invisible, Invert Visibility, Show All Objects (Shift+Ctrl+A).</li>
 <li>Assign: select objects → sections, releases, restraints, springs, loads, monitors.</li>
 <li>Load patterns, mass source (Define), rigid diaphragms; ground motions in Functions (El Centro and Chi-Chi included).</li></ul>
 
@@ -1016,9 +1017,10 @@
 <li><b>Analyze › Modal Results</b>: T, f, ω, Γ, effective masses, mass participation and the mode where 90 % is reached; click a mode to see its shape.</li>
 <li>Charts: + Add Chart; every chart has <b>Backbone</b>, <b>Excel</b>, CSV, PNG. <b>⤓ Export all data to Excel</b> for the whole case.</li>
 <li><b>Response dashboard</b>: 3D + profiles + histories; style Studio or <b>Paper (clean)</b>; ⚙ per panel (title, labels, ranges, colours, legend); templates; PNG, MP4 (16:9, 9:16, 4:5, 1:1), Data → Excel.</li>
-<li><b>View › Show Tables</b> (Ctrl+T): all model tables (stories, materials, sections, joints, frames, areas, loads, cases, mass per story, centre of mass, joint masses, quantities) and result tables (summary, periods, mass participation, base / joint reactions, joint displacements, story displacements, drifts, story shear, story stiffness &amp; soft story, torsional irregularity, frame forces, hinges, capacity curve, NLTHA peaks) — filter by case / story, Excel / CSV, or tick several tables → one Excel file.</li>
+<li><b>Display › Show Tables</b> (Ctrl+T): tick the tables in the tree (model definition / analysis results), choose load patterns, load cases and combinations (combinations shown as MAX and MIN), optionally <i>Selection only</i> → OK. Tables: all model tables (stories, materials, sections, joints, frames, areas, loads, cases, mass per story, centre of mass, joint masses, quantities) and result tables (summary, periods, mass participation, base / joint reactions, joint displacements, story displacements, drifts, story shear, story stiffness &amp; soft story, torsional irregularity, frame forces, hinges, capacity curve, NLTHA peaks) — filter by case / story, Excel / CSV, or tick several tables → one Excel file.</li>
 <li><b>File › Open Run Results</b>: every run with all its processes (state, files, log) — load the merged results again later.</li></ul>
 
+<h4>Menus</h4><p>File · Edit · View · Define · Draw · Select · Assign · Analyze · Display · Design (checks: drift, soft story, torsion, strong column–weak beam, performance point) · Options · Help. Shortcuts: Ctrl+N/O/S, Shift+Ctrl+S save as, Ctrl+E interactive database, Ctrl+R replicate to stories, Ctrl+W display options, F3 full view, F4 undeformed, F5 run, F6 deformed / results, Ctrl+T tables, Ctrl+L model explorer, F1 this guide.</p>
 <h4>Mouse</h4><p>Right-drag = orbit · middle-drag or Shift+right = pan · wheel = zoom · left-drag = box select (left→right inside, right→left crossing) · double-click = edit.</p>
 <h4>Conventions</h4><p>Units kN–m–t–s; materials MPa, section dimensions mm. Compression negative inside OpenSees (entered positive in the dialogs). Frame local axes follow OpenSees: beams local 2 up, columns local 3 along global X.</p>
 <p class="small muted">Values from codes and papers (SNI, ACI, ASCE 41, Haselton, Mander, Teng …) are starting values — check them against the source and your test data before design or assessment. Help › About shows the program and OpenSees versions.</p>
