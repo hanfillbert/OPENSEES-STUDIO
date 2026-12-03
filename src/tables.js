@@ -155,6 +155,10 @@
   add('Results', 'Pushover capacity curve', ({ r }) => (r && r.curve ? { head: ['Step', 'Roof displacement (m)', 'Base shear (kN)'], rows: r.curve.disp.map((x, i) => [i, x, r.curve.shear[i]]) } : { head: [], rows: [], note: 'Choose a pushover case.' }), { needsR: true, needsCase: true });
   add('Results', 'Time history: peak story response', ({ r }) => (r && r.driftEnv ? { head: ['Story', 'Peak drift', 'Residual drift', 'Peak floor acceleration (g)'], rows: Object.keys(r.driftEnv).reverse().map(k => [k, r.driftEnv[k], (r.residualDrift || {})[k] ?? '', (r.pfa || {})[k] ?? '']) } : { head: [], rows: [], note: 'Choose a time-history case.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
 
+  // ======================= DESIGN (checks with the chosen combinations) =======================
+  add('Design', 'Concrete design: beams (SNI 2847)', ({ R }) => OS.Design.concreteBeams(R), { needsR: true });
+  add('Design', 'Concrete design: columns (SNI 2847)', ({ R }) => OS.Design.concreteColumns(R), { needsR: true });
+  add('Design', 'Steel design: frames (SNI 1729 / AISC 360)', ({ R }) => OS.Design.steelFrames(R), { needsR: true });
   // ======================= CATEGORIES =======================
   const CAT = {
     'Story data': 'System Data', 'Grid lines': 'System Data',
@@ -168,7 +172,7 @@
     'Frame forces (max |value| per element)': 'Element Output', 'Plastic hinges': 'Element Output', 'Strong column – weak beam': 'Element Output', 'Pier forces': 'Element Output', 'Spandrel forces': 'Element Output', 'Section cut forces': 'Structure Output',
     'Group definitions': 'Other Definitions', 'Pier & spandrel labels': 'Other Definitions', 'Section cut definitions': 'Other Definitions',
   };
-  T.list.forEach(t => { t.cat = CAT[t.name] || (t.group === 'Model' ? 'Miscellaneous Data' : 'Structure Output'); });
+  T.list.forEach(t => { t.cat = CAT[t.name] || (t.group === 'Model' ? 'Miscellaneous Data' : t.group === 'Design' ? (/Steel/.test(t.name) ? 'Steel Frame Design' : 'Concrete Frame Design') : 'Structure Output'); });
   const ID_COL = { 'Joints: coordinates & supports': 0, 'Frame assignments': 0, 'Area assignments (slabs / walls)': 0, 'Joint loads': 0, 'Frame distributed loads': 0, 'Area uniform loads': 0, 'Frame forces (max |value| per element)': 2 };
   const PAT_COL = { 'Load patterns': 0, 'Joint loads': 1, 'Frame distributed loads': 1, 'Area uniform loads': 1 };
   const CASE_COL = { 'Analysis summary (cases)': 0, 'Base reactions': 0, 'Drift check: all cases & combinations': 0 };
@@ -224,7 +228,7 @@
     const groupBox = (g) => { const ts = T.list.filter(t => t.group === g), cats = [...new Set(ts.map(t => t.cat))];
       const n = ts.filter(t => S.tick.has(t.name)).length, allOn = n === ts.length;
       const head = h('div', { style: { fontWeight: 700, margin: '4px 0' } }, h('input', { type: 'checkbox', checked: allOn, onchange: e => { ts.forEach(t => e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name)); draw(); } }),
-        ` ${g === 'Model' ? 'MODEL DEFINITION' : 'ANALYSIS RESULTS'}  (${n} of ${ts.length} tables selected)` + (g === 'Results' && !R ? ' — no results loaded' : ''));
+        ` ${g === 'Model' ? 'MODEL DEFINITION' : g === 'Design' ? 'DESIGN DATA' : 'ANALYSIS RESULTS'}  (${n} of ${ts.length} tables selected)` + (g !== 'Model' && !R ? ' — no results loaded' : ''));
       const body = h('div', { style: { marginLeft: '14px' } });
       cats.forEach(c => { const ct = ts.filter(t => t.cat === c), k = ct.filter(t => S.tick.has(t.name)).length, open = S.open.has(c);
         const cb = h('input', { type: 'checkbox', checked: k === ct.length, onchange: e => { ct.forEach(t => e.target.checked ? S.tick.add(t.name) : S.tick.delete(t.name)); draw(); } }); cb.indeterminate = k > 0 && k < ct.length;
@@ -233,7 +237,7 @@
       });
       return h('div', {}, head, body); };
     const draw = () => {
-      tree.innerHTML = ''; tree.append(groupBox('Model'), groupBox('Results'));
+      tree.innerHTML = ''; tree.append(groupBox('Model'), groupBox('Results'), groupBox('Design'));
       right.innerHTML = '';
       const sec = (title, ...kids) => h('fieldset', { style: { border: '1px solid var(--line)', borderRadius: '6px', padding: '6px 10px' } }, h('legend', { class: 'small', style: { color: 'var(--acc, #1c5fd1)' } }, title), ...kids);
       const cnt = (sel, all) => `${sel ? sel.filter(x => all.includes(x)).length : all.length} of ${all.length} selected`;
@@ -249,6 +253,24 @@
       [btn('Cancel', () => D.close()), btn('OK', () => { const names = T.list.filter(t => S.tick.has(t.name)).map(t => t.name); if (!names.length) return OS.say('Tick at least one table.'); D.close(); T.view(names); }, 'pri')], 'min(1000px,98vw)');
   };
 
+  // ---------- display units (tables and their exports; the model and the analysis stay in kN, m, s) ----------
+  T.UNITS = { 'kN, m': [1, 'kN', 1, 'm'], 'kN, mm': [1, 'kN', 1000, 'mm'], 'N, mm': [1000, 'N', 1000, 'mm'], 'kgf, cm': [101.9716, 'kgf', 100, 'cm'], 'tonf, m': [0.1019716, 'tonf', 1, 'm'] };
+  T.unit = () => { try { return localStorage.getItem('oss-units') || 'kN, m'; } catch (e) { return 'kN, m'; } };
+  T.setUnit = (u) => { try { localStorage.setItem('oss-units', u); } catch (e) { /* ignore */ } };
+  T.convert = (o) => {
+    const u = T.UNITS[T.unit()]; if (!u || T.unit() === 'kN, m' || !o.head) return o;
+    const [F, Fl, L, Ll] = u, map = { 'kNm/rad': [F * L, `${Fl}${Ll}/rad`], 'kNm': [F * L, `${Fl}${Ll}`], 'kN/m³': [F / L ** 3, `${Fl}/${Ll}³`], 'kN/m²': [F / L ** 2, `${Fl}/${Ll}²`], 'kN/m': [F / L, `${Fl}/${Ll}`], 'kN': [F, Fl], 'm⁴': [L ** 4, `${Ll}⁴`], 'm³': [L ** 3, `${Ll}³`], 'm²': [L ** 2, `${Ll}²`], 'm': [L, Ll] };
+    const re = /\((kNm\/rad|kNm|kN\/m³|kN\/m²|kN\/m|kN|m⁴|m³|m²|m)([,)\s])/;
+    const fac = o.head.map(hd => { const mm = String(hd).match(re); return mm ? map[mm[1]][0] : 1; });
+    const head = o.head.map(hd => String(hd).replace(re, (all, k, tail) => '(' + map[k][1] + tail));
+    const rows = (o.rows || []).map(rw => rw.map((v, i) => typeof v === 'number' && fac[i] !== 1 ? +(v * fac[i]).toPrecision(6) : v));
+    return Object.assign({}, o, { head, rows });
+  };
+  T.unitsDialog = () => {
+    const D = OS.Dlg, o = { u: T.unit() };
+    D.open('Display Units', h('div', {}, D.form(o, [['u', 'Force, length', 'select', Object.keys(T.UNITS)]]), h('div', { class: 'small muted' }, 'Used by Show Tables, design tables and their Excel / CSV export. The model input and OpenSees work in kN, m, s (sections mm, materials MPa) whatever is chosen here.')),
+      [btn('Cancel', () => D.close()), btn('OK', () => { T.setUnit(o.u); D.close(); A().toast('Display units: ' + o.u); }, 'pri')]);
+  };
   // ---------- 2. show the chosen tables (one at a time, switch with the list), export ----------
   T.view = (names) => {
     const D = OS.Dlg, S = st(), m = M();
@@ -257,21 +279,21 @@
     const bar = h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '6px' } }), view = h('div', { style: { overflow: 'auto', height: '60vh', border: '1px solid var(--line)' } }), info = h('div', { class: 'small muted', style: { marginTop: '4px' } });
     const draw = () => {
       const t = T.list.find(x => x.name === S.cur); bar.innerHTML = '';
-      const ts = h('select', { style: { minWidth: '320px', fontWeight: 600 }, onchange: e => { S.cur = e.target.value; draw(); } }, ...names.map(n => h('option', { value: n }, `${T.list.find(x => x.name === n).group === 'Model' ? 'Model' : 'Results'} › ${n}`))); ts.value = S.cur;
+      const ts = h('select', { style: { minWidth: '320px', fontWeight: 600 }, onchange: e => { S.cur = e.target.value; draw(); } }, ...names.map(n => h('option', { value: n }, `${T.list.find(x => x.name === n).group} › ${n}`))); ts.value = S.cur;
       bar.append(ts);
       if (t.story) { const s = h('select', { onchange: e => { S.story = e.target.value; draw(); } }, h('option', { value: '' }, 'All stories'), ...m.stories.slice().reverse().map(x => h('option', { value: x.name }, x.name))); s.value = S.story; bar.append(h('label', { class: 'small' }, 'Story ', s)); }
       bar.append(h('input', { placeholder: 'filter rows…', value: S.q, style: { width: '150px' }, onchange: e => { S.q = e.target.value; draw(); } }));
-      const o = T.compute(t), rows = o.rows || [];
+      const o = T.convert(T.compute(t)), rows = o.rows || [];
       bar.append(btn('Excel', () => OS.XLSX.save(t.name, [{ name: t.name, rows: [o.head, ...rows] }])), btn('CSV', () => A().download(t.name.replace(/\W+/g, '_') + '.csv', OS.XLSX.csv([o.head, ...rows]), 'text/csv')), btn('Copy', () => OS.Dlg.copyText([o.head, ...rows].map(r => r.join('\t')).join('\n'))));
-      view.innerHTML = ''; info.textContent = (o.note ? o.note + ' · ' : '') + `${rows.length} rows`;
+      view.innerHTML = ''; info.textContent = (o.note ? o.note + ' · ' : '') + `${rows.length} rows · display units ${T.unit()}`;
       if (!rows.length) { view.append(h('div', { class: 'muted', style: { padding: '10px' } }, 'No data for this table with the chosen cases / patterns / options.')); return; }
       const tb = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...o.head.map(x => h('th', { style: { position: 'sticky', top: 0, zIndex: 1 } }, x))));
-      rows.slice(0, 3000).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', { style: /EXCEEDS|NOT OK|soft story|Torsional|FAILED/.test(String(v)) ? { color: '#c92a2a', fontWeight: 600 } : {} }, typeof v === 'number' ? OS.fmt(v) : String(v ?? ''))))));
+      rows.slice(0, 3000).forEach(rw => tb.append(h('tr', {}, ...rw.map(v => h('td', { style: /EXCEEDS|NOT OK|soft story|Torsional|FAILED|TOO SMALL|NON-COMPACT|ρ [<>]/.test(String(v)) ? { color: '#c92a2a', fontWeight: 600 } : {} }, typeof v === 'number' ? (Number.isInteger(v) ? String(v) : OS.fmt(v)) : String(v ?? ''))))));
       view.append(tb); if (rows.length > 3000) view.append(h('div', { class: 'small muted' }, `Showing 3000 of ${rows.length} rows — Excel / CSV contain all rows.`));
     };
     draw();
     D._commitOnX = true;
     D.open('Tables', h('div', {}, bar, view, info),
-      [btn('◂ Choose tables…', () => { D.close(); T.open(); }), btn('Export all shown tables → Excel (one sheet each)', () => OS.XLSX.save(((m.name || 'model') + '_tables').replace(/\W+/g, '_'), names.map(n => { const o = T.compute(T.list.find(x => x.name === n)); return { name: n, rows: [o.head, ...(o.rows || [])] }; }))), btn('Close', () => D.close(), 'pri')], 'min(1400px,98vw)');
+      [btn('◂ Choose tables…', () => { D.close(); T.open(); }), btn('Export all shown tables → Excel (one sheet each)', () => OS.XLSX.save(((m.name || 'model') + '_tables').replace(/\W+/g, '_'), names.map(n => { const o = T.convert(T.compute(T.list.find(x => x.name === n))); return { name: n, rows: [o.head, ...(o.rows || [])] }; }))), btn('Close', () => D.close(), 'pri')], 'min(1400px,98vw)');
   };
 })(window);

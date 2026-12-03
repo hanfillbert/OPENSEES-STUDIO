@@ -29,11 +29,10 @@
   GR.assignGroup = () => {
     const m = ensure(), D = OS.Dlg, so = pickSel(['node', 'frame', 'area', 'link']);
     if (!so.length) return OS.say('Select the objects first.');
-    if (!m.groups.length) m.groups.push({ name: 'Group1' });
-    const o = { group: m.groups[0].name, op: 'add', newName: '' };
+    const o = { group: (m.groups[0] || {}).name || '', op: 'add', newName: m.groups.length ? '' : 'Group1' };
     D.open('Assign Objects to Group', h('div', {}, h('div', { class: 'small' }, so.length + ' selected objects'), D.form(o, [['group', 'Group', 'select', () => M().groups.map(g => g.name)], ['newName', 'or a new group named', 'text'], ['op', 'Operation', 'select', ['add', 'remove', 'replace (group = selection)']]])),
       [btn('Cancel', () => D.cancel()), btn('OK', () => {
-        A().snapshot(); let g = o.group; if (o.newName && o.newName.trim()) { g = o.newName.trim(); if (!m.groups.some(x => x.name === g)) m.groups.push({ name: g }); }
+        A().snapshot(); let g = o.group; if (!g && !(o.newName || '').trim()) return OS.say('Choose a group or type a new name.'); if (o.newName && o.newName.trim()) { g = o.newName.trim(); if (!m.groups.some(x => x.name === g)) m.groups.push({ name: g }); }
         if (o.op.startsWith('replace')) objs().forEach(x => { if (x.groups) x.groups = x.groups.filter(n => n !== g); });
         so.forEach(x => { x.groups = (x.groups || []).filter(n => n !== g); if (o.op !== 'remove') x.groups.push(g); if (!x.groups.length) delete x.groups; });
         D.close(); A().refreshAll && A().refreshAll(); A().toast(`${so.length} objects ${o.op === 'remove' ? 'removed from' : 'in'} group ${g}`);

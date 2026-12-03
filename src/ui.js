@@ -134,10 +134,11 @@
           ['Story Response Plots (dashboard)…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); else OS.say('No results loaded.'); }],
           ['Static Pushover Curve & Performance Point…', () => D.performancePoint()], ['Hinge Results…', () => OS.Tables.view(['Plastic hinges'])], '-',
           ['Show Tables…', () => OS.Tables.open(), 'Ctrl+T']]],
-        ['Design', [['#Checks from the analysis results (no member design yet)'], ['Story Drift Check (cases & combinations)…', () => OS.Tables.view(['Drift check: all cases & combinations'])], ['Soft Story Check (SNI 1726 Table 13)…', () => OS.Tables.view(['Story stiffness & soft story check'])],
+        ['Design', [['Concrete Frame Design (SNI 2847)', [['Beams: flexure & shear…', () => OS.Tables.view(['Concrete design: beams (SNI 2847)'])], ['Columns: P–M–M & shear…', () => OS.Tables.view(['Concrete design: columns (SNI 2847)'])], ['Beams and columns…', () => OS.Tables.view(['Concrete design: beams (SNI 2847)', 'Concrete design: columns (SNI 2847)'])]]],
+          ['Steel Frame Design (SNI 1729 / AISC 360)…', () => OS.Tables.view(['Steel design: frames (SNI 1729 / AISC 360)'])], ['Select Design Combinations…', () => OS.Tables.open()], '-', ['#Structure checks'], ['Story Drift Check (cases & combinations)…', () => OS.Tables.view(['Drift check: all cases & combinations'])], ['Soft Story Check (SNI 1726 Table 13)…', () => OS.Tables.view(['Story stiffness & soft story check'])],
           ['Torsional Irregularity Check…', () => OS.Tables.view(['Torsional irregularity (max / average drift)'])], ['Strong Column – Weak Beam (SNI 2847 §18.7.3.2)…', () => OS.Tables.view(['Strong column – weak beam'])], '-',
           ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()]]],
-        ['Options', [['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
+        ['Options', [['Display Units…', () => OS.Tables.unitsDialog(), 'Ctrl+U'], ['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
           ['Computer: Processes & Threads…', () => D.analysisOptions()], '-', ['Show Start Page', () => OS.Splash.show()], ['Show Model Explorer', () => this.toggleLeft(), 'Ctrl+L'], ['Show Properties / Results Panel', () => this.toggleRight(), 'Ctrl+Shift+L']]],
         ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
       ];
@@ -528,6 +529,7 @@
       else if (e.ctrlKey && k === 'j') { e.preventDefault(); OS.Sel.previous(); }
       else if (e.ctrlKey && k === 'q') { e.preventDefault(); OS.Sel.clear(); }
       else if (e.ctrlKey && k === 'r') { e.preventDefault(); OS.Dlg.replicate(); }
+      else if (e.ctrlKey && k === 'u') { e.preventDefault(); OS.Tables.unitsDialog(); }
       else if (e.ctrlKey && k === 'w') { e.preventDefault(); this.displayOptions(); }
       else if (e.ctrlKey && k === 'o') { e.preventDefault(); this.openFile(); }
       else if (e.ctrlKey && e.shiftKey && k === 'f') { e.preventDefault(); OS.Local.openRuns(); }
