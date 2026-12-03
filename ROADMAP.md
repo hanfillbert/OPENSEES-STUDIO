@@ -1,6 +1,6 @@
 # OpenSees Studio — Roadmap (mulai versi 1.8, 3 Desember 2026)
 
-Tujuan: OpenSees Studio dapat dipakai **untuk riset** (S3: studi parametrik, fragilitas, validasi eksperimen) dan
+Fokus: **gedung beton bertulang dan baja** (rangka, dinding, bresing, komposit). Tujuan: OpenSees Studio dapat dipakai **untuk riset** (S3: studi parametrik, fragilitas, validasi eksperimen) dan
 **untuk proyek praktis** (pemodelan cepat, pengecekan SNI, laporan). Satuan tetap kN, m, s (material MPa, penampang mm);
 tekan negatif di OpenSees. Setiap butir: commit kecil, uji Node + uji dengan OpenSees asli, CHANGELOG diperbarui.
 
@@ -15,21 +15,38 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | A2 | Peringatan FRP fl/f′c < 0,08 (ACI 440.2R-17 §12.1) | R/P | ✓ 1.8 |
 | A3 | Command Inspector: perintah OpenSees per objek + ekspor skrip .py / .tcl yang mudah dibaca | R | ✓ 1.8 |
 | A4 | Rigid end offset / zona kaku joint balok–kolom (`geomTransf ... -jntOffset`) | P | ✓ 1.8 |
-| A5 | Pemeriksa model sebelum Run (mekanisme dari eigen, node lepas, massa nol, material/penampang hilang) | P | ○ |
-| A6 | Fiber section viewer: tegangan/regangan semua serat per step, garis netral, leleh/crushing | R | ○ |
-| A7 | Import DXF (grid, frame); Display Units untuk dialog input dan grafik | P | ○ |
+| A5 | Pemeriksa model sebelum Run (mekanisme dari eigen, node lepas, massa nol, material/penampang hilang) | P | ✓ 1.8 |
+| A6 | Fiber section viewer: tegangan/regangan semua serat per step, garis netral, leleh/crushing | R | ✓ 1.8 |
+| A7 | Import DXF (grid, frame); Display Units untuk dialog input dan grafik | P | ◐ 1.8 (DXF + isian dialog selesai; grafik belum) |
 
 ## Fase B — pemodelan nonlinear lanjut
 
 | # | Butir | R/P | Status |
 |---|---|---|---|
-| B1 | Dinding interaksi geser–lentur SFI-MVLEM-3D | R | ○ |
-| B2 | Kolom getas geser (pegas geser Pinching4 / batas Elwood) untuk gedung lama | R/P | ○ |
+| B1 | Dinding interaksi geser–lentur SFI-MVLEM-3D | R | ✓ 1.8 (konvergensi pushover masih perlu langkah kecil) |
+| B2 | Kolom getas geser (pegas geser Pinching4 / batas Elwood) untuk gedung lama | R/P | ▶ |
 | B3 | Bond-slip dasar kolom (Bond_SP01, zeroLengthSection) | R | ○ |
 | B4 | SSI: pegas fondasi PySimple1 / QzSimple1 / TzSimple1 | R/P | ○ |
 | B5 | BRB (truss + Steel02/SteelBRB bila tersedia) dan friction pendulum 3D | R/P | ◐ (singleFPBearing 2D-geser sudah ada) |
 | B6 | Progressive collapse: skenario pelepasan kolom (GSA/UFC) dengan element removal | R/P | ○ |
 | B7 | Investigasi gedung 10 lantai: base shear pushover model A terus naik; NLTHA model D berhenti di 2,745 s | R | ○ |
+
+## Fase F — khusus gedung beton dan baja (prioritas setelah fase B)
+
+| # | Butir | Status |
+|---|---|---|
+| F1 | Sambungan baja semi-kaku: pegas M–θ di ujung balok (kurva Kishi–Chen / Richard–Abbott atau masukan langsung) | ○ |
+| F2 | Sendi balok baja otomatis dari penampang (IMK, Lignos & Krawinkler 2011), termasuk sambungan RBS | ○ |
+| F3 | Penampang komposit: CFT (tabung baja isi beton, beton terkekang) dan SRC (profil baja dalam beton) sebagai fiber section | ○ |
+| F4 | Balok komposit baja–pelat beton (lebar efektif, kekakuan dan kuat momen positif/negatif) | ○ |
+| F5 | Tekuk lokal baja pada fiber (sayap/badan) dan fatigue (◐ fatigue Uriz–Mahin sudah ada) | ◐ |
+| F6 | Bresing konsentris tekuk global (◐ sudah ada: sub-elemen + camber + Corotational) → plat buhul, fraktur fatigue, BRB | ◐ |
+| F7 | Rangka bresing eksentris (link geser EBF) | ○ |
+| F8 | Panel zone baja (◐ sudah ada: Krawinkler) → panel zone / joint beton (Joint2D-style pegas geser joint) | ◐ |
+| F9 | Dinding beton: balok kopel (tulangan diagonal), dinding berpasangan, dinding-rangka; desain dinding SNI 2847 | ○ |
+
+**Di luar lingkup** (fokus gedung beton dan baja): jembatan, geoteknik kontinum (elemen tanah quad/brick, likuifaksi),
+kebakaran/termal, fluida. SSI hanya sebatas pegas fondasi (B4).
 
 ## Fase C — fitur riset
 
@@ -70,4 +87,4 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A → B (B7 di akhir fase B) → D1–D2 → C1–C2 → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B (B7 di akhir) → F → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
