@@ -97,7 +97,8 @@
         comp(F, 1, n).forEach(v => { if (Math.abs(v) > vu.v) vu = { v: Math.abs(v), k: ls.key }; });
         comp(F, 3, n).forEach(v => { if (Math.abs(v) > tu.v) tu = { v: Math.abs(v), k: ls.key }; }); }));
       let Vg = 0; els.forEach(e => { const v = gravV(R, gfac, e.tag, n); if (v) Vg = Math.max(Vg, ...v.map(Math.abs)); });
-      const o = DS.beamCheck(s, fc, fy, { Mpos: mp.v, Mneg: mn.v, Vu: vu.v, Tu: tu.v, Vg }, DS.memberInfo(fid));
+      const Lel = els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, mi = DS.memberInfo(fid);   // length from the analysis elements if the model object is not found
+      const o = DS.beamCheck(s, fc, fy, { Mpos: mp.v, Mneg: mn.v, Vu: vu.v, Tu: tu.v, Vg }, { L: mi.L || Lel, hcI: mi.hcI || 0, hcJ: mi.hcJ || 0 });
       rows.push([fid, s.name, fix(mp.v), mp.k || '', fix(mn.v), mn.k || '', Math.round(o.reqB), Math.round(o.reqT), Math.round(o.AsB), Math.round(o.AsT), fix(o.phiMnB, 1), fix(o.phiMnT, 1),
         fix(vu.v), fix(Vg), fix(o.Mpr, 1), fix(o.ln / 1000, 3), fix(o.Ve), o.VcE === 0 ? 'Vc = 0' : 'Vc', fix(Math.max(o.avsReq, o.avsReqE), 3), fix(o.avsProv, 3), Math.floor(o.sMaxH),
         fix(tu.v), fix(0.75 * o.Tth), fix(o.atsReq, 4), Math.round(o.alReq), fix(o.gov[1], 3), o.gov[0], o.flags.join('; '), o.ok ? 'OK' : 'NOT OK']);
@@ -143,7 +144,7 @@
       const Ast = (OS.rebarBars ? OS.rebarBars(s) : []).reduce((a, q) => a + q[2], 0), rho = Ast / Ag;
       const P0 = (0.85 * fc * (Ag - Ast) + fy * Ast) / 1e3, phiPmax = 0.65 * 0.8 * P0;   // §22.4.2 (tied)
       // slenderness §6.2.5 / §6.6.4 (only when the analysis has no P-Δ): k = 1, lu = length − depth of the beams at the top, r = √(I/A)
-      const mi = DS.memberInfo(fid), lu = Math.max(0.5 * (mi.L || 1), (mi.L || 0) - Math.max(mi.hbJ || 0, mi.hbI || 0));
+      const mi = DS.memberInfo(fid), Lm = mi.L || els.reduce((a, e) => a + (+e.L || 0), 0) * 1000, lu = Math.max(0.5 * Lm, Lm - Math.max(mi.hbJ || 0, mi.hbI || 0));
       const r3 = Math.sqrt(Ig3 / Ag), r2 = Math.sqrt(Ig2 / Ag), sl3 = lu / r3, sl2 = lu / r2;
       const EI3 = 0.4 * Ec * Ig3 / 1.6, EI2 = 0.4 * Ec * Ig2 / 1.6, Pc3 = Math.PI ** 2 * EI3 / lu ** 2 / 1e3, Pc2 = Math.PI ** 2 * EI2 / lu ** 2 / 1e3;  // kN, βdns = 0.6
       const hmm = s.shape === 'CircRC' ? +s.D : +s.h, bmm = s.shape === 'CircRC' ? +s.D : +s.b;
