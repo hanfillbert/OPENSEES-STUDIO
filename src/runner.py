@@ -939,8 +939,10 @@ class Rec:
         V = base_vec()
         self.mon['x'].append(rnd(x))
         self.mon['V'].append([rnd(v) for v in V])
+        if any(mo.get('type') == 'loadcell' for mo in MON):
+            ops.reactions()
         for mo in MON:
-            self.mon['series'][mo['name']].append(rnd(ops.nodeDisp(mo['tag'], DIRIDX.get(mo['dof'], 0) + 1)))
+            self.mon['series'][mo['name']].append(rnd(mon_value(mo)))
         top = None
         for row in story_table():
             ss = self.mon['stories'][row['name']]
@@ -1333,6 +1335,37 @@ def case_rs(c):
     return out
 
 
+LOCAL_IDX = {'N': 0, 'V2': 1, 'V3': 2, 'T': 3, 'M2': 4, 'M3': 5}
+
+
+def mon_value(mo):
+    """Value of one monitoring point (laboratory instrument) at the present step. Units: m, rad, kN, kNm, strain, kPa."""
+    ty = mo.get('type', 'disp')
+    try:
+        if ty == 'disp':
+            return ops.nodeDisp(mo['tag'], DIRIDX.get(mo['dof'], 0) + 1)
+        if ty == 'rot':
+            return ops.nodeDisp(mo['tag'], {'RX': 4, 'RY': 5, 'RZ': 6}.get(mo['dof'], 6))
+        if ty == 'lvdt':  # change of length between two joints, projected on the gauge direction
+            e = mo.get('e', [1, 0, 0])
+            return sum((ops.nodeDisp(mo['tag2'], i + 1) - ops.nodeDisp(mo['tag'], i + 1)) * e[i] for i in range(3))
+        if ty == 'loadcell':  # sum of the support reactions of the joints (force on the specimen = −reaction)
+            k = DIRIDX.get(mo['dof'], 0) + 1 if mo['dof'] in DIRIDX else {'RX': 4, 'RY': 5, 'RZ': 6}.get(mo['dof'], 1)
+            return -sum(ops.nodeReaction(t, k) for t in mo.get('tags', [mo['tag']]))
+        if ty == 'force':  # element end force in local axes (localForce: 12 values, end i then end j)
+            f = ops.eleResponse(mo['ele'], 'localForce') or []
+            k = LOCAL_IDX.get(mo.get('comp', 'M3'), 5) + (6 if mo.get('end') == 'j' else 0)
+            v = f[k] if len(f) > k else 0.0
+            return -v if mo.get('end') != 'j' else v   # end i: sign of the internal force (OpenSees gives the force on the element)
+        if ty == 'strain':  # fiber at (y, z) of the end section: [stress, strain]
+            sec = 1 if mo.get('end') != 'j' else int(mo.get('np', 5))
+            r = ops.eleResponse(mo['ele'], 'section', sec, 'fiber', float(mo.get('y', 0.0)), float(mo.get('z', 0.0)), 'stressStrain') or []
+            return r[1] if mo.get('dof') != 'stress' and len(r) > 1 else (r[0] if r else 0.0)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
 def control_node():
     tops = [s for s in STORIES if s.get('master')]
     if tops:
@@ -1369,7 +1402,12 @@ def case_pushover(c):
     if c.get('prev'):
         run_prev(c['prev'])
     d = DIRIDX.get(c.get('dir', 'X'), 0)
-    w = lateral_pattern(c.get('pattern', 'Modal'), d)
+    cn, H = control_node()
+    if c.get('ctrlTag'):
+        cn = int(c['ctrlTag'])
+        H = next((r[3] for r in m['nodes'] if r[0] == cn), H)
+    # 'Control node': one unit load at the control node (laboratory specimen: actuator at the top of the column / wall)
+    w = {cn: 1.0} if c.get('pattern') == 'Control node' else lateral_pattern(c.get('pattern', 'Modal'), d)
     ts, pt = new_tag(), new_tag()
     ops.timeSeries('Linear', ts)
     ops.pattern('Plain', pt, ts)
@@ -1378,7 +1416,6 @@ def case_pushover(c):
         F[d] = v
         if abs(v) > 0:
             ops.load(t, *F)
-    cn, H = control_node()
     zmin = min(r[3] for r in m['nodes'])
     tgt = float(c.get('target', 0.02))
     target = tgt * (H - zmin) if tgt < 0.2 else tgt
@@ -1401,6 +1438,24 @@ def case_pushover(c):
             cur = p_
         n = len(incs)
         log('  cyclic pushover: amplitudes', amps, 'x', ncyc, 'cycles,', n, 'steps')
+    # explicit path from the protocol editor (OS.Lab.path in the GUI): peaks of a standard / table protocol or a test displacement history
+    pth = c.get('path')
+    if c.get('protocol') not in (None, 'mono', 'cyclic') and pth and pth.get('v'):
+        mult = (H - zmin) if pth.get('unit') == 'drift' else (0.001 if pth.get('unit') == 'mm' else 1.0)
+        path = [float(v) * mult for v in pth['v']]
+        dense = pth.get('dense', False)
+        total = sum(abs(b_ - a_) for a_, b_ in zip([0.0] + path[:-1], path)) or 1.0
+        target = max(abs(v) for v in path) or target
+        incs, cur = [], 0.0
+        for p_ in path:
+            if abs(p_ - cur) < 1e-12:
+                continue
+            ns = max(1 if dense else 2, int(round(n * abs(p_ - cur) / total)))
+            incs += [(p_ - cur) / ns] * ns
+            cur = p_
+        n = len(incs)
+        du = incs[0] if incs else du
+        log('  %s protocol: %d target points, max |u| = %.5g m, %d steps' % (c.get('protocol'), len(path), target, n))
     ops.wipeAnalysis()
     solver_common(max(100, int(SOLV.get('maxIter', 50))))
     ops.integrator('DisplacementControl', cn, d + 1, du)

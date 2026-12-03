@@ -3,7 +3,7 @@ global.window = globalThis;
 const S = __dirname + '/../src/';
 for (const f of ['model', 'xlsx', 'geom', 'matlib', 'hinge', 'analysis']) require(S + f + '.js');
 const OS = globalThis.OS; OS.h = () => null; OS.Dlg = {};
-for (const f of ['combogen', 'sectools', 'design', 'tables', 'tables2', 'designtables', 'report3d', 'report']) require(S + f + '.js');
+for (const f of ['combogen', 'sectools', 'design', 'tables', 'tables2', 'designtables', 'report3d', 'report', 'labtest']) require(S + f + '.js');
 const RP = OS.Report; let fail = 0;
 const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const near = (a, b, tol, m) => ok(Math.abs(a - b) <= tol, `${m}: ${a} ≈ ${b}`);

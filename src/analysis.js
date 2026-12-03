@@ -585,7 +585,15 @@
     // material & section verification data for the runner (same protocols as the JS previews)
     A.matTests = M.materials.filter(m => { const d = OS.Mat.uniax(m); return d && !d.rate; }).map(m => { const p = m.proto || OS.Mat.defaultProto(m); return { name: m.name, tag: concreteMat(m, 1), raw: m.type === 'Uniaxial', mode: p.mode, A: p.A, n: p.n, pos: p.pos, neg: p.neg }; });
     A.secTests = M.frameSections.filter(s => s.behavior === 'Fiber').map(s => { const si = frameSection(s.name); const d = (s.h || s.d || s.D || 400) / 1000; return si && si.fiberTag ? { name: s.name, tag: si.fiberTag, P: +(s.testP || 0), phi: +(s.testPhi || +(0.05 / d).toFixed(4)), mode: 'full', n: 3 } : null; }).filter(Boolean);
-    A.monitors = (M.monitors || []).map(mo => ({ tag: mNode[mo.node], name: mo.name, dof: mo.dof || 'X' })).filter(mo => mo.tag);
+    // monitoring points (laboratory instruments): joint displacement / rotation, LVDT between two joints, load cell (sum of reactions),
+    // element end force (local), fiber strain / stress at an end section of a fiber element
+    A.monitors = (M.monitors || []).map(mo => { const ty = mo.type || 'disp', o = { name: mo.name, type: ty, dof: mo.dof || 'X' };
+      if (ty === 'disp' || ty === 'rot') o.tag = mNode[mo.node];
+      else if (ty === 'lvdt') { o.tag = mNode[mo.node]; o.tag2 = mNode[mo.node2]; if (o.tag && o.tag2) { const a = coord[o.tag], b = coord[o.tag2], d = [0, 1, 2].map(i => b[i] - a[i]), L = Math.hypot(...d) || 1; o.e = mo.dof === 'axis' ? d.map(v => v / L) : [mo.dof === 'X' ? 1 : 0, mo.dof === 'Y' ? 1 : 0, mo.dof === 'Z' ? 1 : 0]; o.L0 = +L.toFixed(6); } }
+      else if (ty === 'loadcell') { o.tags = (mo.nodes || [mo.node]).map(id => mNode[id]).filter(Boolean); o.tag = o.tags[0]; }
+      else if (ty === 'force' || ty === 'strain') { const segs = A.frames.filter(f => f.fid === mo.frame).sort((p_, q_) => p_.seg - q_.seg), fe = mo.end === 'j' ? segs[segs.length - 1] : segs[0];
+        if (fe) { o.ele = fe.tag; o.end = mo.end || 'i'; const el = A.elements.find(e => e.tag === fe.tag); o.np = el && el.np ? el.np : 5; o.comp = mo.comp || 'M3'; o.y = (+mo.y || 0) / 1000; o.z = (+mo.z || 0) / 1000; o.tag = o.ele; } }
+      return o; }).filter(mo => mo.tag);
     M.loads.nodal.forEach(l => {
       const t = mNode[l.node]; if (!t) return;
       addNodal(l.pat, t, l.F.map(Number));
@@ -735,6 +743,8 @@
     A.warnings = [...new Set(warnings)];
     // section cuts, piers and spandrels (forces summed by the runner from the element forces at the cut joints)
     A.cuts = OS.Groups && OS.Groups.buildCuts ? OS.Groups.buildCuts(M, A) : [];
+    // laboratory protocols (OS.Lab): explicit displacement path and control joint for Pushover cases
+    A.cases = (M.cases || []).map(c => c.type === 'Pushover' && ((c.protocol && !['mono', 'cyclic'].includes(c.protocol)) || c.ctrlNode) ? Object.assign({}, c, { path: OS.Lab ? OS.Lab.path(c) : null, ctrlTag: c.ctrlNode && mNode[c.ctrlNode] ? mNode[c.ctrlNode] : null }) : c);
     return A;
   };
 

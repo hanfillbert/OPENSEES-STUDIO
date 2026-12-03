@@ -702,7 +702,7 @@
         ['prev', 'Continue from state (gravity)', 'select', statics, T('NonlinearStatic', 'Pushover', 'TimeHistory', 'Modal', 'IDA')],
         ['steps', 'Number of steps', 'num', '', T('NonlinearStatic', 'Pushover', 'TimeHistory')], ['nModes', 'Number of modes', 'num', '', T('Modal', 'ResponseSpectrum')],
         ['func', 'Function', 'select', o => funcs(o.type === 'ResponseSpectrum' ? 'RS' : 'TH'), T('ResponseSpectrum', 'TimeHistory')],
-        ['dir', 'Direction', 'select', o => o.type === 'Pushover' ? ['X', 'Y'] : ['X', 'Y', 'Z'], T('ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA')],
+        ['dir', 'Direction', 'select', o => o.type === 'Pushover' ? (o.ctrlNode ? ['X', 'Y', 'Z'] : ['X', 'Y']) : ['X', 'Y', 'Z'], T('ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA')],
         ['scale', 'Scale factor', 'num', 'e.g. Ie/R for a spectrum', T('ResponseSpectrum', 'TimeHistory')], ['method', 'Modal combination', 'select', ['CQC', 'SRSS'], T('ResponseSpectrum')],
         ['damping', 'Damping ratio ζ', 'num', '', T('ResponseSpectrum', 'TimeHistory')], ['dt', 'Analysis Δt', 'num', 's', T('TimeHistory')],
         ['dampType', 'Damping model', 'select', ['Rayleigh', 'Modal', 'Mass-proportional', 'Stiffness-proportional'], T('TimeHistory', 'IDA')],
@@ -711,8 +711,10 @@
         ['dampModeJ', '… and mode j', 'num', 'blank = at 0.2·T1 (5 ω1)', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh' && !(+o.dampT1 > 0)],
         ['dampT1', 'or periods Ti', 'num', 's (blank = modes)', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') !== 'Modal'], ['dampT2', 'Tj', 'num', 's', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh'],
         ['dampModes', 'Modes with damping (modal)', 'num', 'number of modes, e.g. 12', o => ['TimeHistory', 'IDA'].includes(o.type) && o.dampType === 'Modal'],
-        ['pattern', 'Lateral load pattern', 'select', ['Modal', 'Triangular', 'Uniform'], T('Pushover')], ['target', 'Target roof displacement', 'num', '< 0.2 = drift ratio; ≥ 0.2 = meter', T('Pushover')],
-        ['protocol', 'Protokol', 'select', ['mono', 'cyclic'], T('Pushover')], ['amps', 'Cyclic amplitudes (× target)', 'text', null, o => o.type === 'Pushover' && o.protocol === 'cyclic'], ['cycles', 'Cycles per amplitude', 'num', '', o => o.type === 'Pushover' && o.protocol === 'cyclic'],
+        ['pattern', 'Lateral load pattern', 'select', ['Modal', 'Triangular', 'Uniform', 'Control node'], T('Pushover')], ['target', 'Target roof displacement', 'num', '< 0.2 = drift ratio; ≥ 0.2 = meter', T('Pushover')],
+        ['protocol', 'Loading protocol', 'select', () => OS.Lab ? OS.Lab.PROTOCOLS : ['mono', 'cyclic'], T('Pushover')], ['punit', 'Protocol unit', 'select', ['drift%', 'drift', 'mm', 'm'], o => o.type === 'Pushover' && ['table', 'history'].includes(o.protocol)],
+        ['d0', 'First drift ratio', 'num', o => o.protocol === 'FEMA 461' ? 'drift (default 0.0015)' : 'drift (default 0.002)', o => o.type === 'Pushover' && ['ACI 374.1', 'FEMA 461'].includes(o.protocol)], ['pfac', 'Factor between levels', 'num', '1.25–1.5', o => o.type === 'Pushover' && o.protocol === 'ACI 374.1'],
+        ['ctrlNode', 'Control joint (blank = top master)', 'textE', null, T('Pushover')], ['amps', 'Cyclic amplitudes (× target)', 'text', null, o => o.type === 'Pushover' && o.protocol === 'cyclic'], ['cycles', 'Cycles per amplitude', 'num', '', o => o.type === 'Pushover' && o.protocol === 'cyclic'],
         ['hdr', 'Additional ground-motion components (bidirectional / vertical)', 'hdr', null, T('TimeHistory')],
         ['func2', '2nd record', 'select', () => [''].concat(funcs('TH')), T('TimeHistory')], ['dir2', '2nd direction', 'select', ['Y', 'X', 'Z'], o => o.type === 'TimeHistory' && o.func2], ['scale2', '2nd scale', 'num', '', o => o.type === 'TimeHistory' && o.func2],
         ['func3', '3rd record', 'select', () => [''].concat(funcs('TH')), o => o.type === 'TimeHistory' && o.func2], ['dir3', '3rd direction', 'select', ['Z', 'X', 'Y'], o => o.type === 'TimeHistory' && o.func3], ['scale3', '3rd scale', 'num', '', o => o.type === 'TimeHistory' && o.func3],
@@ -737,6 +739,7 @@
           box.append(h('h4', {}, 'Applied loads'), tb, h('div', { class: 'btns' }, btn('+ Add load', () => { o.loads = o.loads || []; o.loads.push({ pat: pats()[0], sf: 1 }); redraw(); })));
         }
         const info = { LinearStatic: 'Linear static analysis (1 step). Can be combined in Load Combinations.', NonlinearStatic: 'Incremental nonlinear static (Newton + fallback algorithms). Used as the initial gravity state for pushover/NLTHA.', Modal: 'Eigen: periods, mode shapes and mass participation ratios (from the mass source).', ResponseSpectrum: 'Response spectrum: equivalent forces per mode (m·φ·Γ·Sa), combined by CQC/SRSS. Results are a ± envelope.', Pushover: 'Pushover with DisplacementControl at the roof (top diaphragm master), after the gravity state.', TimeHistory: 'NLTHA: UniformExcitation, Newmark (γ = 0.5, β = 0.25), Rayleigh damping from modes 1–2, after the gravity state.' }[o.type];
+        if (o.type === 'Pushover' && OS.Lab) box.append(OS.Lab.caseExtra(o, redraw));
         box.append(h('div', { class: 'okbox' }, info));
         return box;
       },
@@ -916,11 +919,26 @@
       [btn('Cancel', () => D.close()), btn('Apply', () => { A().snapshot(); const L = M().loads; fs.forEach(f => { if (md.value !== 'add') L.frame = L.frame.filter(l => !(l.frame === f.id && l.pat === ps.value)); if (md.value !== 'delete') L.frame.push({ frame: f.id, pat: ps.value, dir: dir.value, w: parseFloat(w.value) || 0 }); }); D.close(); A().viewer.opts.showLoads = md.value === 'delete' ? null : ps.value; A().dirtyAll(); A().toast(md.value === 'delete' ? 'Loads deleted' : `Loads assigned (pattern ${ps.value}) — shown in the view; hide via Display › Show Loads`, 3500); }, 'pri')], '480px');
   };
   D.assignMonitor = () => {
-    const ns = need('nodes'); if (!ns) return; const m = M(); m.monitors = m.monitors || [];
-    const dir = h('select'); ['X', 'Y', 'Z'].forEach(d => dir.append(h('option', {}, d)));
-    const list = h('div', { class: 'small' }, ...m.monitors.map(mo => h('div', {}, `${mo.name} — direction ${mo.dof}`)));
-    D.open(`Monitor Joints — ${ns.length} joints`, h('div', {}, A().row('Displacement direction', dir), h('div', { class: 'note' }, 'Like ATENA monitors: the runner records this joint’s displacement every step (nonlinear static, pushover, NLTHA). Curves appear under Results › Charts.'), h('h4', {}, 'Existing monitors'), list),
-      [btn('Delete all monitors', () => { A().snapshot(); m.monitors = []; D.close(); }), btn('Add', () => { A().snapshot(); ns.forEach(n => { if (!m.monitors.some(mo => mo.node === n.id && mo.dof === dir.value)) m.monitors.push({ node: n.id, dof: dir.value, name: 'MON' + (m.monitors.length + 1) }); }); D.close(); }, 'pri')], '480px');
+    // monitoring points = laboratory instruments, recorded every step of nonlinear static / pushover / NLTHA cases
+    const so = A().selObjs(), ns = so.nodes, fs = so.frames, m = M(); m.monitors = m.monitors || [];
+    const TY = [['disp', 'Displacement transducer (joint displacement)'], ['rot', 'Inclinometer (joint rotation)'], ['lvdt', 'LVDT between two joints (relative displacement)'], ['loadcell', 'Load cell (sum of support reactions)'], ['force', 'Element end force (local axes)'], ['strain', 'Strain gauge (fiber strain / stress at an end section)']];
+    const o = { type: ns.length ? 'disp' : 'force', dof: 'X', comp: 'M3', end: 'i', y: 0, z: 0, name: '' };
+    const dofs = t => t === 'rot' ? ['RX', 'RY', 'RZ'] : t === 'lvdt' ? ['axis', 'X', 'Y', 'Z'] : t === 'loadcell' ? ['X', 'Y', 'Z', 'RX', 'RY', 'RZ'] : t === 'strain' ? ['strain', 'stress'] : ['X', 'Y', 'Z'];
+    const lbl = mo => mo.type === 'lvdt' ? `${mo.node} → ${mo.node2}, ${mo.dof}` : mo.type === 'loadcell' ? `${(mo.nodes || []).length} joints, ${mo.dof}` : mo.type === 'force' ? `frame ${mo.frame} end ${mo.end}, ${mo.comp}` : mo.type === 'strain' ? `frame ${mo.frame} end ${mo.end}, y = ${mo.y} mm, z = ${mo.z} mm, ${mo.dof}` : `joint ${mo.node}, ${mo.dof}`;
+    const list = h('div', { class: 'small' });
+    const relist = () => { list.innerHTML = ''; if (!m.monitors.length) list.append(h('div', { class: 'muted' }, 'none')); m.monitors.forEach((mo, k) => list.append(h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('input', { type: 'text', value: mo.name, style: { width: '110px' }, onchange: e => { mo.name = e.target.value.trim() || mo.name; } }), h('span', {}, `${(TY.find(t => t[0] === (mo.type || 'disp')) || TY[0])[1].split(' (')[0]} — ${lbl(Object.assign({ type: 'disp' }, mo))}`), btn('×', () => { m.monitors.splice(k, 1); relist(); })))); };
+    relist();
+    const form = D.form(o, [['type', 'Instrument', 'select', TY.map(t => t[0])], ['dof', 'Direction / quantity', 'select', x => dofs(x.type)], ['comp', 'Force component', 'select', ['N', 'V2', 'V3', 'T', 'M2', 'M3'], x => x.type === 'force'],
+      ['end', 'Element end', 'select', ['i', 'j'], x => x.type === 'force' || x.type === 'strain'], ['y', 'Fiber y (local 2)', 'num', 'mm from the centroid', x => x.type === 'strain'], ['z', 'Fiber z (local 3)', 'num', 'mm from the centroid', x => x.type === 'strain'], ['name', 'Name (blank = automatic)', 'textE']], k => { if (k === 'type') o.dof = dofs(o.type)[0]; });
+    const add = () => { const nm = () => o.name || ((o.type === 'strain' ? 'SG' : o.type === 'lvdt' ? 'LVDT' : o.type === 'loadcell' ? 'LC' : o.type === 'force' ? 'F' : o.type === 'rot' ? 'ROT' : 'D') + (m.monitors.length + 1));
+      if (['disp', 'rot'].includes(o.type)) { if (!ns.length) return A().toast('Select joints first', 2500); ns.forEach(n => { if (!m.monitors.some(mo => (mo.type || 'disp') === o.type && mo.node === n.id && mo.dof === o.dof)) m.monitors.push({ type: o.type, node: n.id, dof: o.dof, name: nm() }); }); }
+      else if (o.type === 'lvdt') { if (ns.length !== 2) return A().toast('Select exactly two joints (gauge ends)', 3000); m.monitors.push({ type: 'lvdt', node: ns[0].id, node2: ns[1].id, dof: o.dof, name: nm() }); }
+      else if (o.type === 'loadcell') { if (!ns.length) return A().toast('Select the support joints of the load cell', 3000); m.monitors.push({ type: 'loadcell', nodes: ns.map(n => n.id), node: ns[0].id, dof: o.dof, name: nm() }); }
+      else { if (!fs.length) return A().toast('Select frames first', 2500); fs.forEach(f => m.monitors.push({ type: o.type, frame: f.id, end: o.end, comp: o.comp, y: +o.y || 0, z: +o.z || 0, dof: o.dof, name: fs.length > 1 || !o.name ? nm() + (fs.length > 1 ? '' : '') : o.name })); }
+      o.name = ''; relist(); form.rerender(); };
+    D.open(`Monitoring Points (instruments) — ${ns.length} joints, ${fs.length} frames selected`, h('div', {}, form, h('div', { class: 'btns' }, btn('+ Add for the selection', add, 'pri')),
+      h('div', { class: 'note' }, 'Recorded every step of nonlinear static, pushover (cyclic protocols included) and time-history cases, like the instruments of a laboratory test. Units: m, rad, kN, kNm; strain without unit, stress kPa. Fiber strain / stress needs a fiber element (force- or displacement-based beam-column with a fiber section); y and z are measured from the section centroid in the local axes. A load cell gives the force on the specimen (minus the sum of the reactions). Results › Charts plots each point against the step or the load; Results › Compare with experiment overlays a measured instrument record; the data export to Excel with the results.'),
+      h('h4', {}, 'Monitoring points of the model'), list), [btn('Delete all', () => { m.monitors = []; relist(); }), btn('Close', () => { A().snapshot(); D.close(); }, 'pri')], '640px');
   };
   D.assignShellSection = () => {
     const as = need('areas'); if (!as) return; const s = h('select'); M().shellSections.forEach(x => s.append(h('option', { value: x.name }, `${x.name} (${x.kind})`))); s.value = as[0].sec;
