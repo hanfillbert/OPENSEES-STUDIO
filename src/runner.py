@@ -1139,6 +1139,13 @@ def do_eigen(n):
             log('  ! eigen', args, e)
     if not lam:
         raise RuntimeError('eigen failed')
+    # fewer dynamic DOFs (masses) than requested modes: fullGenLapack returns infinite / undetermined eigenvalues for the rest
+    good = [l for l in lam if math.isfinite(l) and 0 < l < 1e30]
+    if len(good) < len(lam):
+        log('  eigen: %d of %d modes kept (the others are infinite or zero: the model has fewer mass DOFs than modes requested)' % (len(good), len(lam)))
+        lam = good
+    if not lam:
+        raise RuntimeError('eigen failed: no finite mode')
     modes = []
     mtot = [sum(MASSES.values()) * MDIR[d] for d in range(3)]
     for k, l in enumerate(lam, 1):
