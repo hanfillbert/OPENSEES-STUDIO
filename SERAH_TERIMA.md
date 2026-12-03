@@ -1,6 +1,6 @@
 # OpenSees Studio — Dokumen Serah-Terima (handover)
 
-Versi aplikasi: **1.7** · tanggal: 3 Desember 2026 · pemilik: Ir. Fillbert Hanselly Njoko, S.T., M.T. (S3 Struktur ITS)
+Versi aplikasi: **1.7** (build 1248145) · tanggal: 3 Desember 2026 · pemilik: Ir. Fillbert Hanselly Njoko, S.T., M.T. (S3 Struktur ITS)
 Repositori: **github.com/hanfillbert/OPENSEES-STUDIO** (branch `main`) · installer: GitHub Releases `latest` dan `v1.7`
 
 Dokumen ini dibuat supaya Claude di akun lain bisa melanjutkan proyek tanpa riwayat chat. Unggah ke project knowledge
@@ -53,6 +53,7 @@ versi, versi OpenSees, dan **Build** (tanggal + commit).
 - **Analisis**: Linear, Modal, Response Spectrum (CQC/SRSS), Nonlinear static, Pushover, Time history (NLTHA), IDA;
   Solver Settings (constraints, numberer, system, test, algorithm + fallback, Newmark/HHT/Generalized-α, sub-stepping
   adaptif). Proses paralel per PC (Analysis Options › Computer: proses & thread untuk i3/i5/i7/i9/Ryzen).
+- **Model redaman NLTHA/IDA**: Rayleigh (mode i/j atau dua periode; K committed/initial/tangent; default T1 & 0,2·T1), modal damping (`ops.modalDamping`), sebanding massa / kekakuan; pegas zeroLength tanpa redaman kekakuan. Uji El Centro ×2 rangka 5 lantai: atap 0,319 m (mode 1&2) / 0,310 m (T1&0,2T1) / 0,291 m (modal).
 - **Running bisa dilanjutkan**: hasil disimpan setiap case selesai; pushover/NLTHA panjang menyimpan hasil sementara
   tiap 10 menit (`ckptMin`); jendela Run menawarkan **Resume** (case nonlinear yang sudah selesai dipakai ulang bila
   model & case tidak berubah — sidik jari hash). Case yang terputus diulang dari awal.
@@ -92,7 +93,8 @@ versi, versi OpenSees, dan **Build** (tanggal + commit).
 4. Sumbu lokal pier untuk pier L/C (satu label untuk beberapa dinding) bisa tertukar — sarankan satu label per dinding.
 5. Belum ada: desain tulangan otomatis (perancangan), desain dinding geser, desain pelat, label Pier pada desain,
    Display Units untuk dialog input dan grafik (baru tabel), GPC/geopolimer (ditunda pengguna), Rz di partisipasi massa.
-6. Tawaran yang belum dijawab: peringatan fl/f′c ≥ 0,08 untuk FRP; isian Cd/Ie untuk drift check SNI 1726 §7.8.6.
+6. Usulan berikutnya (menunggu pilihan pengguna): SFI-MVLEM-3D (interaksi geser–lentur dinding), kolom getas geser (Elwood/Pinching4), bond-slip dasar kolom (Bond_SP01), SSI (PySimple1/QzSimple1/TzSimple1), keruntuhan (element removal), BRB & friction pendulum 3D.
+7. Tawaran yang belum dijawab: peringatan fl/f′c ≥ 0,08 untuk FRP; isian Cd/Ie untuk drift check SNI 1726 §7.8.6.
 
 ## 6. Cara melanjutkan di akun baru
 
