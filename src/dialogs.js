@@ -74,12 +74,13 @@
   };
 
   // ---------- list editor (ETABS "Define …" style) ----------
-  D.listEditor = ({ title, list, fields, make, copy, kind, extra, sel, sub }) => {
-    let cur = (sel && list.find(x => x.name === sel)) || list[0];
+  D.listEditor = ({ title, list, fields, make, copy, kind, extra, sel, sub, filter }) => {
+    const vis = () => filter ? list.filter(filter) : list;
+    let cur = (sel && vis().find(x => x.name === sel)) || vis()[0];
     const lst = h('div', { class: 'lst' }), frm = h('div'), ex = h('div');
     const draw = () => {
       lst.innerHTML = '';
-      list.forEach(it => lst.append(h('div', { class: it === cur ? 'sel' : '', onclick: () => { cur = it; draw(); } }, h('span', {}, it.name), h('span', { class: 'c' }, sub ? sub(it) : ''))));
+      vis().forEach(it => lst.append(h('div', { class: it === cur ? 'sel' : '', onclick: () => { cur = it; draw(); } }, h('span', {}, it.name), h('span', { class: 'c' }, sub ? sub(it) : ''))));
       frm.innerHTML = ''; ex.innerHTML = '';
       if (cur) {
         frm.append(D.form(cur, fields, (key, old) => { if (key === 'name' && old && old !== cur.name) { if (list.filter(x => x.name === cur.name).length > 1) { OS.say('Name already in use'); cur.name = old; } else D.rename(kind, old, cur.name); } draw(); }));
@@ -90,7 +91,7 @@
     const body = h('div', {},
       h('div', { class: 'le' }, h('div', {}, lst, h('div', { class: 'btns' }, btn('Add', () => { A().snapshot(); const o = make(); o.name = uniq(o.name); list.push(o); cur = o; draw(); }),
         btn('Copy', () => { if (!cur) return; A().snapshot(); const o = OS.clone(cur); o.name = uniq(cur.name + '-copy'); list.push(o); cur = o; draw(); }),
-        btn('Delete', () => { if (!cur) return; const used = D.usage(kind, cur.name); const go = () => { A().snapshot(); list.splice(list.indexOf(cur), 1); cur = list[0]; draw(); }; if (used) OS.confirm2(`"${cur.name}" is used by ${used}. Delete anyway?`, go); else go(); }, 'dan'))),
+        btn('Delete', () => { if (!cur) return; const used = D.usage(kind, cur.name); const go = () => { A().snapshot(); list.splice(list.indexOf(cur), 1); cur = vis()[0]; draw(); }; if (used) OS.confirm2(`"${cur.name}" is used by ${used}. Delete anyway?`, go); else go(); }, 'dan'))),
         h('div', {}, frm, ex)));
     A().snapshot(); draw();
     D.open(title, body, [btn('Cancel', () => D.cancel()), btn('OK', () => D.close(), 'pri')], true);
@@ -173,15 +174,41 @@
   };
 
   // ---------- Define: materials (eSEES-style: model list, arguments, cyclic test, OpenSees command) ----------
-  D.materials = (sel) => {
+  // Uniaxial (1D force–deformation) materials grouped by what they are used for. Same OpenSees command family
+  // (uniaxialMaterial) as concrete and steel, but here the "stress–strain" is M–θ, F–Δ, F–v … in kN, m, rad, s.
+  OS.UNI_CATS = {
+    'Plastic hinge (M–θ)': { models: ['IMKPeakOriented', 'ModIMKPeakOriented', 'Hysteretic', 'Pinching4', 'Steel01', 'Steel02', 'ElasticPP', 'MultiLinear'], x: 'rotation θ (rad)', y: 'moment M (kNm)', E: 'kNm/rad' },
+    'Spring / link / isolator (F–Δ)': { models: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'BoucWen', 'MultiLinear', 'Hysteretic'], x: 'deformation Δ (m)', y: 'force F (kN)', E: 'kN/m' },
+    'Gap / contact / impact': { models: ['ElasticPPGap', 'ENT'], x: 'deformation Δ (m)', y: 'force F (kN)', E: 'kN/m' },
+    'Damper (F–velocity)': { models: ['ViscousDamper'], x: 'deformation Δ (m)', y: 'force F (kN)', E: 'kN/m' },
+    'Wrapper (failure limit)': { models: ['MinMax'], x: 'deformation', y: 'force', E: '' },
+    'Legacy: raw σ–ε (use Define › Material instead)': { models: ['Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'], x: 'strain', y: 'stress (kN/m²)', E: 'kN/m²' },
+  };
+  OS.uniCat = (Mdl, o) => {
+    if (o.cat && OS.UNI_CATS[o.cat]) return o.cat;
+    const C = Object.keys(OS.UNI_CATS), hinge = (Mdl.frameSections || []).some(s => s.hingeMat === o.name || s.hingeMat2 === o.name) || /IMK/.test(o.model || '');
+    const link = (Mdl.links || []).some(l => JSON.stringify(l).includes('"' + o.name + '"'));
+    if (hinge && OS.UNI_CATS[C[0]].models.includes(o.model)) return C[0];
+    if (link && OS.UNI_CATS[C[1]].models.includes(o.model)) return C[1];
+    return C.find(c => OS.UNI_CATS[c].models.includes(o.model)) || C[1];
+  };
+  D.uniaxial = (sel) => D.materials(sel, true);
+  D.materials = (sel, uni) => {
+    if (!uni && sel && (OS.matByName(M(), sel) || {}).type === 'Uniaxial') uni = true;
     const isC = o => o.type === 'Concrete', isS = o => o.type === 'Rebar' || o.type === 'Steel', isU = o => o.type === 'Uniaxial';
+    const UC = o => OS.UNI_CATS[OS.uniCat(M(), o)] || {};
     const mdl = (...ms) => o => ms.includes(o.model);
     const UN = (o) => isU(o) ? '' : 'MPa';
     D.listEditor({
-      title: 'Define Materials — choose an OpenSees model, set arguments, test hysteresis', list: M().materials, kind: 'material', sel, sub: o => `${o.type} · ${o.model}`,
-      make: () => ({ name: 'fc35', type: 'Concrete', model: 'Concrete02', fc: 35, E: +(4700 * Math.sqrt(35)).toFixed(0), nu: 0.2, gamma: 24, ec0: 0.002, ecu: 0.0035, ftRatio: 0.1, lambda: 0.1, fcuRatio: 0.2 }),
-      fields: [['name', 'Name', 'text'], ['type', 'Type', 'select', ['Concrete', 'Rebar', 'Steel', 'Uniaxial']], ['model', 'Model OpenSees', 'select', o => OS.Mat.models[o.type] || ['Elastic']],
-        ['E', 'Modulus E', 'num', o => isU(o) ? 'kN/m (or kN/m²)' : 'MPa', o => !(isU(o) && ['IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'MinMax'].includes(o.model))], ['nu', 'Poisson ν', 'num', '', o => !isU(o)], ['gamma', 'Unit weight', 'num', 'kN/m³', o => !isU(o)],
+      title: uni ? 'Define Hinges, Springs, Gaps & Dampers — uniaxial force–deformation laws (kN, m, rad, s)' : 'Define Materials — concrete & steel stress–strain (MPa) for fibers, shells and elastic members',
+      list: M().materials, filter: x => uni ? x.type === 'Uniaxial' : x.type !== 'Uniaxial', kind: 'material', sel,
+      sub: o => uni ? `${OS.uniCat(M(), o).split(' (')[0]} · ${o.model}` : `${o.type} · ${o.model}`,
+      make: () => uni ? { name: 'Hinge1', type: 'Uniaxial', cat: 'Plastic hinge (M–θ)', model: 'IMKPeakOriented' }
+        : ({ name: 'fc35', type: 'Concrete', model: 'Concrete02', fc: 35, E: +(4700 * Math.sqrt(35)).toFixed(0), nu: 0.2, gamma: 24, ec0: 0.002, ecu: 0.0035, ftRatio: 0.1, lambda: 0.1, fcuRatio: 0.2 }),
+      fields: [['name', 'Name', 'text'],
+        uni ? ['cat', 'Used as', 'select', o => Object.keys(OS.UNI_CATS).filter((c, i, a) => i < a.length - 1 || OS.uniCat(M(), o) === c)] : ['type', 'Type', 'select', ['Concrete', 'Rebar', 'Steel']],
+        ['model', 'Model OpenSees (uniaxialMaterial)', 'select', o => isU(o) ? (UC(o).models || ['Elastic']) : (OS.Mat.models[o.type] || ['Elastic'])],
+        ['E', 'Modulus E', 'num', o => isU(o) ? (UC(o).E || '') : 'MPa', o => !(isU(o) && ['IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'MinMax'].includes(o.model))], ['nu', 'Poisson ν', 'num', '', o => !isU(o)], ['gamma', 'Unit weight', 'num', 'kN/m³', o => !isU(o)],
         ['hdr', 'Concrete arguments', 'hdr', null, mdl('Concrete01', 'Concrete02')], ['fc', "f'c (compression, positive)", 'num', UN, mdl('Concrete01', 'Concrete02')], ['ec0', "εc0 at f'c", 'num', '', mdl('Concrete01', 'Concrete02')],
         ['fcuRatio', "fcu / f'c (residual)", 'num', '', mdl('Concrete01', 'Concrete02')], ['ecu', 'εcu (crushing)', 'num', '', mdl('Concrete01', 'Concrete02')],
         ['ftRatio', "ft / f'c", 'num', '', mdl('Concrete02')], ['lambda', 'λ (unloading ratio)', 'num', '', mdl('Concrete02')], ['Ets', 'Ets softening (0 = ft/0.002)', 'num', UN, mdl('Concrete02')],
@@ -202,7 +229,8 @@
         // defaults when switching type / model
         const dflt = { Concrete02: { fc: 30, ec0: 0.002, ecu: 0.0035, fcuRatio: 0.2, ftRatio: 0.1, lambda: 0.1 }, Concrete01: { fc: 30, ec0: 0.002, ecu: 0.0035, fcuRatio: 0.2 }, Steel02: { fy: 420, b: 0.01, R0: 18, cR1: 0.925, cR2: 0.15 }, Steel01: { fy: 420, b: 0.01 }, ElasticPP: { epsyP: 0.01, epsyN: -0.01 }, ElasticPPGap: { Fy: -100, gap: -0.01 },
           Hysteretic: { s1p: 100, e1p: 0.01, s2p: 120, e2p: 0.05, s3p: 40, e3p: 0.1, s1n: -100, e1n: -0.01, s2n: -120, e2n: -0.05, s3n: -40, e3n: -0.1, pinchX: 0.8, pinchY: 0.2, damage1: 0, damage2: 0, beta: 0 } };
-        if (!(OS.Mat.models[o.type] || []).includes(o.model)) { o.model = (OS.Mat.models[o.type] || ['Elastic'])[0]; setTimeout(redraw, 0); }
+        if (isU(o)) { const c = OS.uniCat(M(), o); if (o.cat !== c) o.cat = c; if (!OS.UNI_CATS[c].models.includes(o.model)) { o.model = OS.UNI_CATS[c].models[0]; setTimeout(redraw, 0); } }
+        else if (!(OS.Mat.models[o.type] || []).includes(o.model)) { o.model = (OS.Mat.models[o.type] || ['Elastic'])[0]; setTimeout(redraw, 0); }
         const sd = {}; (OS.Mat.schema[o.model] || []).forEach(([k, , d]) => { if (k !== 'E' && k !== 'inner') sd[k] = d; }); if (o.model === 'MinMax' && !o.inner) { const c = M().materials.find(x => x.name !== o.name && x.model !== 'MinMax'); if (c) sd.inner = c.name; }
         let ch = false; Object.entries(Object.assign(sd, dflt[o.model] || {})).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (o.E === undefined) { o.E = isC(o) ? 25743 : isU(o) ? 1e4 : 200000; ch = true; } if (ch) setTimeout(redraw, 0);
         const p = o.proto = o.proto || OS.Mat.defaultProto(o);
@@ -237,8 +265,9 @@
             : isS(o) ? [['grade', 'Grade', 'select', Object.keys(OS.Mat.rebarGrades)], ['fy', 'fy', 'num', 'MPa', x => x.grade === 'Custom'], ['fu', 'fu', 'num', 'MPa', x => x.grade === 'Custom'], ['Es', 'Es', 'num', 'MPa']]
             : o.model === 'ViscousDamper' ? [['Fd', 'Damper force Fd at the reference velocity', 'num', 'kN'], ['vref', 'Reference velocity v', 'num', 'm/s'], ['alphaV', 'Velocity exponent α', 'num', '0.3–1'], ['Kel', 'Axial stiffness of damper + brace', 'num', 'kN/m']]
             : o.model === 'MinMax' ? [['conf', 'Wrapped concrete is confined (1 = no, >1 = yes)', 'num']]
-            : (() => { const rcS = x => x.src === 'RC frame section (Haselton & Deierlein)', dir = x => !rcS(x);
-                return [['src', 'Backbone from', 'select', ['RC frame section (Haselton & Deierlein)', 'Direct input']], ['sec', 'RC frame section', 'select', () => M().frameSections.filter(x => ['RectRC', 'CircRC'].includes(x.shape)).map(x => x.name), rcS],
+            : (() => { const hc = OS.uniCat(M(), o) === 'Plastic hinge (M–θ)'; if (!hc && ci.src !== 'Direct input') ci.src = 'Direct input';
+                const rcS = x => hc && x.src === 'RC frame section (Haselton & Deierlein)', dir = x => !rcS(x);
+                return [['src', 'Backbone from', 'select', hc ? ['RC frame section (Haselton & Deierlein)', 'Direct input'] : ['Direct input']], ['sec', 'RC frame section', 'select', () => M().frameSections.filter(x => ['RectRC', 'CircRC'].includes(x.shape)).map(x => x.name), rcS],
                   ['nu', 'Axial load ratio ν = P/(Ag f′c)', 'num', '', rcS], ['axis', 'Bending axis', 'select', ['z', 'y'], rcS], ['sTie', 'Tie spacing s', 'num', 'mm', rcS], ['legsX', 'Tie legs (shear direction)', 'num', '', rcS],
                   ['L', 'Member length L (shear span L/2)', 'num', 'm', rcS], ['n', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', rcS],
                   ['Fy', 'Yield force / moment Fy', 'num', 'kN or kNm', dir], ['dy', 'Yield deformation dy', 'num', 'm or rad', dir], ['McMy', 'Capping / yield Fc/Fy', 'num', '', dir], ['thp', 'Pre-capping plastic deformation θp', 'num', '', dir], ['thpc', 'Post-capping deformation θpc', 'num', '', dir], ['lam', 'Cyclic deterioration Λ', 'num', '', dir],
@@ -261,16 +290,17 @@
           if (osc) series.push({ x: osc.x, y: osc.y, color: '#111', dash: [5, 3], w: 1.4, name: 'OpenSees (runner result)' });
           if (!series.length) { cv.getContext('2d').clearRect(0, 0, 9999, 9999); rd.textContent = 'The cyclic preview of this model is computed by OpenSees: run the analysis, then import the results.'; return; }
           if (!t && !osc) rd.textContent = 'Blue line = backbone from the arguments. The cyclic loop is computed by OpenSees (testUniaxialMaterial) when the runner executes.';
-          OS.Plot(cv, series, { xl: isU(o) ? 'deformation' : 'strain', yl: isU(o) ? 'force' : 'stress (MPa)', onHover: (hh) => { rd.textContent = hh ? `${hh.s}: x = ${fmt(hh.x)}, y = ${fmt(hh.y)}` : (t ? `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` : ''); } });
+          OS.Plot(cv, series, { xl: isU(o) ? UC(o).x : 'strain', yl: isU(o) ? UC(o).y : 'stress (MPa)', onHover: (hh) => { rd.textContent = hh ? `${hh.s}: x = ${fmt(hh.x)}, y = ${fmt(hh.y)}` : (t ? `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` : ''); } });
           if (t) rd.textContent = `min ${fmt(Math.min(...t.y))} · max ${fmt(Math.max(...t.y))}` + (osc ? '' : ' · the black OpenSees curve appears after importing results');
         };
-        const pf = D.form(p, [['mode', 'Protocol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? 'deformation' : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
+        const pf = D.form(p, [['mode', 'Protocol', 'select', ['full', 'mono']], ['A', 'Max amplitude', 'num', isU(o) ? UC(o).x : 'strain'], ['n', 'Number of cycles', 'num', '', x => x.mode === 'full'], ['pos', 'Positive side ratio', 'num', '', x => x.mode === 'full'], ['neg', 'Negative side ratio', 'num', '', x => x.mode === 'full']], () => run());
         const d = OS.Mat.uniax(o);
         const fa = a => a.map(v => typeof v === 'number' ? +v.toPrecision(6) : typeof v === 'string' ? `'${v}'` : v).join(', ');
         const cmd = d.pre ? `ops.uniaxialMaterial('${d.pre.type}', tag0, ${fa(d.pre.args)})  # N, mm, MPa\nops.uniaxialMaterial('${d.type}', tag, tag0, ${fa(d.args)})  # MPa -> kN/m²`
           : `ops.uniaxialMaterial('${d.type}', tag, ${fa(d.args)})`;
+        const legacy = isU(o) && /^Legacy/.test(OS.uniCat(M(), o)) ? h('div', { class: 'note' }, 'Legacy: this is a concrete/steel stress–strain law entered in raw kN/m² without unit conversion or confinement. For fiber sections use Define › Material (type Concrete / Rebar / Steel) instead. Kept only so older models still run.') : null;
         const imkTip = (!o.autoFrom && isU(o) && /IMK/.test(o.model || '')) ? h('div', { class: 'note' }, 'Tip: for RC beam/column hinges you do not need to create this material by hand. Open Define › Frame Sections, set Behavior = Hinge and keep "Automatic IMK from this section" — the IMK material is generated from that section and kept up to date. Use this dialog for direct input or for hinges that are not RC sections.') : null;
-        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), imkTip, calcBox, h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
+        box.append(...[h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), legacy, imkTip, calcBox].filter(Boolean), h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
           h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), btn('Curve → Excel', () => OS.exportPlot(cv, o.name + '_' + o.model + '_test', true)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
           isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');
         setTimeout(run, 30);
@@ -305,8 +335,8 @@
         ['hingeSrc', 'Hinge properties', 'select', o => rc(o) ? ['Automatic IMK from this section', 'Choose a material'] : ['Choose a material'], o => o.behavior === 'Hinge'],
         ['hinNu', 'Axial load ratio ν = P/(Ag f′c) (beams 0)', 'num', '', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinL', 'Member length L (shear span L/2)', 'num', 'm', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
         ['hinN', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinThu', 'Ultimate rotation θu', 'num', 'rad', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinAxis', 'Bending axis for M–φ', 'select', ['z', 'y'], o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
-        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge' && !(rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section')],
-        ['hingeMat2', 'Hinge material M2 (blank = same)', 'select', () => [''].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge'],
+        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial' && !/^(Damper|Gap|Wrapper)/.test(OS.uniCat(M(), m))).map(m => m.name)), o => o.behavior === 'Hinge' && !(rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section')],
+        ['hingeMat2', 'Hinge material M2 (blank = same)', 'select', () => [''].concat(M().materials.filter(m => m.type === 'Uniaxial' && !/^(Damper|Gap|Wrapper)/.test(OS.uniCat(M(), m))).map(m => m.name)), o => o.behavior === 'Hinge'],
         ['hingeEnds', 'Hinge location', 'select', ['both', 'i', 'j'], o => o.behavior === 'Hinge'],
         ['hdr', 'Hinge acceptance criteria (IO / LS / CP)', 'hdr', null, o => o.behavior !== 'Elastic'],
         ['acType', 'Criteria source', 'select', OS.Hinge.types, o => o.behavior !== 'Elastic'],
@@ -942,7 +972,8 @@
 <ol><li>Add a <b>Concrete</b> (e.g. fc35) and a <b>Rebar</b> (e.g. BJTS420); choose the OpenSees model (Concrete02, Concrete04, ConcreteCM, Steel02 …).</li>
 <li>Open <b>Parameter calculator</b>: type f′c (or choose the rebar grade), choose the rules (Ec 4700√f′c, ft, εc0 …) → <b>Generate parameters</b>. Every argument is filled and the formulas are listed.</li>
 <li><b>Override</b>: tick a parameter to keep your own value (test data) on every re-generate. <b>Auto-generate</b> recomputes when f′c changes.</li>
-<li>The plot shows the material curve; <b>Curve → Excel</b> exports it. OK keeps the changes, × / Cancel discards them.</li></ol>
+<li>The plot shows the material curve; <b>Curve → Excel</b> exports it. OK keeps the changes, × / Cancel discards them.</li>
+<div class="box"><b>Material vs Hinges, Springs, Gaps &amp; Dampers.</b> Both are OpenSees <code>uniaxialMaterial</code> (a 1D law). <b>Define › Material</b> = concrete/steel stress–strain in MPa for fibers, shells and elastic members (with unit conversion and confinement). <b>Define › Hinges, Springs, Gaps &amp; Dampers</b> = force–deformation laws in kN, m, rad, s, grouped by use: plastic hinge M–θ (IMK, Hysteretic, Pinching4 …), spring / link / isolator F–Δ (Elastic, BoucWen …), gap / contact (ElasticPPGap, ENT), damper (ViscousDamper), wrapper (MinMax).</div>
 
 <h4>3 · Sections (Define › Frame Sections, Shell Sections)</h4>
 <ol><li>Frame RC section: b, h, cover, bars, tie diameter and spacing, concrete and rebar material.</li>
@@ -956,7 +987,7 @@
 <li>The material <b>IMK_&lt;section&gt;</b> (IMKPeakOriented) is created and kept up to date automatically: My from moment–curvature, θp, θpc, Mc/My, λ from Haselton &amp; Deierlein (2008), Ke = (n+1)·6EI/L, EI modifier of the elastic member. You do <b>not</b> define it in Materials; it is regenerated at every Run.</li>
 <li>Different axial load or length per floor → copy the section (K700-L1, K700-L6 …); each copy gets its own IMK.</li>
 <li>Section tools (M–φ, bilinear, IMK table) only show the details; <i>Use these values as this section’s automatic hinge</i> copies ν, L, n, θu into the section.</li>
-<li>Advanced: <b>Hinge properties = Choose a material</b> → any Uniaxial material you made (IMK by direct input, Hysteretic, Pinching4 …), also for non-RC sections.</li></ol>
+<li>Advanced: <b>Hinge properties = Choose a material</b> → a material from Define › Hinges, Springs, Gaps &amp; Dampers (category plastic hinge: IMK by direct input, Hysteretic, Pinching4 …), also for non-RC sections.</li></ol>
 
 <h4>5 · Draw, assign, loads</h4>
 <ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan; tick <i>All stories</i>).</li>
@@ -989,7 +1020,7 @@
     D.open('About OpenSees Studio', h('div', {},
       h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center', marginBottom: '8px' } }, OS.LOGO_SVG ? h('div', { html: OS.LOGO_SVG, style: { width: '64px', height: '64px' } }) : null,
         h('div', {}, h('div', { style: { fontSize: '20px', fontWeight: 700 } }, 'OpenSees Studio ' + OS.APP_VERSION), h('div', { class: 'small muted' }, 'Pre / post-processor for OpenSees (OpenSeesPy)'))),
-      h('table', { class: 't' }, row('Program version', OS.APP_VERSION), row('OpenSees engine', osv), row('Python interface', 'OpenSeesPy (bundled in the Windows exe)'),
+      h('table', { class: 't' }, row('Program version', OS.APP_VERSION), row('Build', OS.BUILD_ID || '-'), row('OpenSees engine', osv), row('Python interface', 'OpenSeesPy (bundled in the Windows exe)'),
         row('This computer', L.info ? `${L.info.cpu || '?'} logical processors · ${L.info.ram || '?'} GB RAM · Auto parallel = ${OS.autoParallel ? OS.autoParallel() : '?'}` : '—'),
         row('Working folder', (L.info && L.info.home) || '—')),
       h('p', {}, 'The model is converted into a stand-alone OpenSeesPy script (beam-columns, fiber sections, hinges, shells, MVLEM walls, links, bearings, rigid diaphragms), run locally, and the results are read back here.'),

@@ -537,7 +537,7 @@
         My = +o.Fy || 300; ty = +o.dy || 0.005; McMy = +o.McMy || 1.15; thp = +o.thp || 0.03; thpc = +o.thpc || 0.1; thu = +o.thu || 0.2; lam = +o.lam || 1;
         src = `Direct input: Fy = ${My}, dy = ${ty}, Fc/Fy = ${McMy}, θp = ${thp}, θpc = ${thpc}, θu = ${thu}, residual = ${res}·Fy`;
       }
-      const K = My / ty, Mc = McMy * My, d2 = ty + thp, d3 = d2 + thpc; notes.push(src);
+      const K = My / ty, Mc = McMy * My, d2 = ty + thp, d3 = d2 + thpc; if (!['ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Elastic'].includes(m.model)) notes.push(src);
       switch (m.model) {
         case 'IMKPeakOriented': ['pos', 'neg'].forEach(sd => Object.assign(set, { ['dp_' + sd]: thp, ['dpc_' + sd]: thpc, ['du_' + sd]: thu, ['Fy_' + sd]: My, ['FmaxFy_' + sd]: McMy, ['FresFy_' + sd]: res, ['D_' + sd]: 1 }));
           Object.assign(set, { Ke: K, E: K, Lamda_S: lam, Lamda_C: lam, Lamda_A: lam, Lamda_K: lam, c_S: 1, c_C: 1, c_A: 1, c_K: 1 }); notes.push('IMKPeakOriented: all values positive; Λ = λ·θy (cyclic deterioration, Haselton λ), c = 1, D = 1'); break;

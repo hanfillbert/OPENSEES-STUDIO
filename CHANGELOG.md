@@ -1,5 +1,12 @@
 # Changelog — OpenSees Studio
 
+## 1.7 — 2026-12-03
+- **Define › Hinges, Springs, Gaps & Dampers** (new window, also in the model tree): every uniaxial force–deformation law in kN, m, rad, s, grouped by use — Plastic hinge (M–θ): IMKPeakOriented, ModIMKPeakOriented, Hysteretic, Pinching4, Steel01/02, ElasticPP, MultiLinear · Spring / link / isolator (F–Δ): Elastic, ElasticPP, Steel01/02, BoucWen, MultiLinear, Hysteretic · Gap / contact / impact: ElasticPPGap, ENT · Damper: ViscousDamper · Wrapper: MinMax. Plot axes and units follow the group (M–θ, F–Δ).
+- **Define › Material** now holds only Concrete, Rebar and Steel (stress–strain in MPa, with unit conversion and confinement).
+- Concrete01/02/04 and SteelMPF as raw uniaxial laws are no longer offered (they duplicated Define › Material without unit conversion); old models that use them still open and run (group “Legacy”, with a note).
+- Hinge material lists in Frame Sections show only hinge/spring laws. The RC-section backbone in the calculator is offered only for plastic hinges.
+- About shows the build (date + commit), so two builds of the same version can be told apart. The numbered release v<version> is now updated with every build (before, v1.6 kept the first 1.6 build, from before the fix of the missing NLTHA/DEAD/MODAL results).
+
 ### 1.6 — plastic hinge workflow (no more material ↔ section loop)
 - Frame Section › Behavior = Hinge now has **Hinge properties = Automatic IMK from this section** (default for RC sections): ν, L, n, θu are entered in the section; the IMKPeakOriented material `IMK_<section>` is created/updated automatically (also at every Run) and the elastic EI modifier is set. Defaults: ν = 0 for beams, 0.1 for columns; L = mean length of the members using the section.
 - **Choose a material** remains for advanced users (direct-input IMK, Hysteretic, Pinching4, non-RC sections); existing models with their own hinge materials keep them.

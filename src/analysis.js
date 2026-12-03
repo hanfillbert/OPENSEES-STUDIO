@@ -355,7 +355,7 @@
     const hingeNode = (tag, axes, sec) => {
       // like releaseNode, but the rotations about local z (M3) and local y (M2) get the hinge material
       const m3 = OS.matByName(M, sec.hingeMat), m2 = OS.matByName(M, sec.hingeMat2 || sec.hingeMat);
-      if (!m3) { warnings.push(`Section ${sec.name}: hinge material '${sec.hingeMat || '-'}' not found (create a Uniaxial material, e.g. IMKPeakOriented).`); return { node: tag, zl: null, idx: [], K0: [] }; }
+      if (!m3) { warnings.push(`Section ${sec.name}: hinge material '${sec.hingeMat || '-'}' not found (set Hinge properties = Automatic IMK from this section, or define one in Define › Hinges, Springs, Gaps & Dampers).`); return { node: tag, zl: null, idx: [], K0: [] }; }
       const c = coord[tag]; const dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
       const pick = (v) => { const a = v.map(Math.abs); return 4 + a.indexOf(Math.max(...a)); };
       const d3 = pick(axes.z), d2 = pick(axes.y);
