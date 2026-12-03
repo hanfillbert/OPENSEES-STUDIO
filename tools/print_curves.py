@@ -44,6 +44,32 @@ for name, c in r['cases'].items():
                         lv, best = k, lim
                 cnt[lv] = cnt.get(lv, 0) + 1
             print('HINGESTATES', name, ' '.join('%s=%d' % (k, cnt.get(k, 0)) for k in ('A', 'B', 'IO', 'LS', 'CP', 'C', 'E')))
+            # where: column bases (end at z = 0), other column ends, beam ends — per story (z of the hinge end)
+            mdl = r.get('model') or {}
+            fr = {f['tag']: f for f in mdl.get('frames', [])}
+            xyz = {n[0]: n for n in mdl.get('nodes', [])}
+            order = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
+            loc = {}
+            for v, g in zip(hm, hg):
+                f = fr.get(g.get('ele'))
+                if not f:
+                    continue
+                nd = xyz.get(f['i'] if g.get('end') == 'i' else f['j'])
+                z = nd[3] if nd else -1
+                ac, lv, best = g.get('ac') or {}, 'A', -1
+                for k, lim in (('B', 2e-4), ('IO', ac.get('IO')), ('LS', ac.get('LS')), ('CP', ac.get('CP')), ('C', ac.get('a')), ('E', ac.get('b'))):
+                    if lim and lim > 0 and abs(v) >= lim and lim >= best:
+                        lv, best = k, lim
+                key = ('COLUMN BASE (support)' if f.get('kind') == 'Column' and abs(z) < 1e-6 else f.get('kind', '?')) + ' z=%.2f' % z
+                e = loc.setdefault(key, {'n': 0, 'y': 0, 'worst': 'A', 'max': 0.0})
+                e['n'] += 1
+                e['y'] += 1 if abs(v) >= 2e-4 else 0
+                e['max'] = max(e['max'], abs(v))
+                if order.index(lv) > order.index(e['worst']):
+                    e['worst'] = lv
+            for k in sorted(loc, key=lambda q: (float(q.split('z=')[1]), q)):
+                e = loc[k]
+                print('HINGELOC', name, '%-34s hinges=%3d yielded=%3d worst=%-2s max thp=%.4f' % (k, e['n'], e['y'], e['worst'], e['max']))
     cv = c.get('curve')
     if not cv:
         continue
