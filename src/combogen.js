@@ -95,10 +95,11 @@
         groups.service.push(mk(`S: (0.6−0.14SDS)D+0.7ρ(${q.tag})`, 0.6 - 0.14 * o.SDS, q.items.map(([c, f]) => [c, 0.7 * o.rho * f])));
       });
     }
+    groups.overstrength.forEach(c => { c.set = 'overstrength'; }); groups.service.forEach(c => { c.set = 'service'; }); groups.strength.forEach(c => { c.set = 'strength'; });
     if (o.envelope) {
       if (groups.strength.length) out.push({ name: P + 'ENV-STRENGTH', type: 'Envelope', items: groups.strength.map(c => ({ c: c.name, sf: 1 })), gen: true });
-      if (groups.overstrength.length) out.push({ name: P + 'ENV-OMEGA0', type: 'Envelope', items: groups.overstrength.map(c => ({ c: c.name, sf: 1 })), gen: true });
-      if (groups.service.length) out.push({ name: P + 'ENV-SERVICE', type: 'Envelope', items: groups.service.map(c => ({ c: c.name, sf: 1 })), gen: true });
+      if (groups.overstrength.length) out.push({ name: P + 'ENV-OMEGA0', type: 'Envelope', items: groups.overstrength.map(c => ({ c: c.name, sf: 1 })), gen: true, set: 'overstrength' });
+      if (groups.service.length) out.push({ name: P + 'ENV-SERVICE', type: 'Envelope', items: groups.service.map(c => ({ c: c.name, sf: 1 })), gen: true, set: 'service' });
     }
     return { combos: out, groups, roles: r };
   };

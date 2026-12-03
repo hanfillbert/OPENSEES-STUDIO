@@ -17,7 +17,9 @@
   // ---------- loads ----------
   DS.loadSets = (R) => {
     const S = (OS.Tables && OS.Tables.st) ? OS.Tables.st : {}, combos = Object.keys(R.combos || {});
-    let keys = (S.combos || combos).filter(k => combos.includes(k)), src = 'combos';
+    // default (no combinations chosen): every combination except the generated overstrength (Ω0) and service sets — those are for special checks / drift
+    const special = new Set(((OS.App && OS.App.M && OS.App.M.combos) || []).filter(c => c.set === 'overstrength' || c.set === 'service').map(c => c.name));
+    let keys = (S.combos || combos.filter(k => !special.has(k))).filter(k => combos.includes(k)), src = 'combos';
     if (!keys.length) { keys = Object.keys(R.cases).filter(k => R.cases[k].forces && /Linear|Response/.test(R.cases[k].caseType || '')); src = 'cases'; }
     const out = []; keys.forEach(k => { const r = (R.combos || {})[k] || R.cases[k]; if (!r || !r.forces) return; Object.keys(r.forces).forEach(sd => out.push({ key: k, sd, F: r.forces[sd] })); });
     return { sets: out, src };
