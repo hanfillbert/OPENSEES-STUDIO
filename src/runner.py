@@ -39,7 +39,10 @@ LOG = []
 def log(*a):
     s = ' '.join(str(x) for x in a)
     LOG.append(s)
-    print(s, flush=True)
+    try:
+        print(s, flush=True)
+    except UnicodeEncodeError:   # Windows console code page without the character (e.g. Greek letters)
+        print(s.encode('ascii', 'replace').decode('ascii'), flush=True)
 
 
 # machine-readable progress for the OpenSees Studio app (one JSON line per update, prefixed with @@P)
@@ -1314,7 +1317,7 @@ def set_damping(c):
         nmd = int(c.get('dampModes', 0) or 0) or len(w)
         try:
             ops.modalDamping(z)
-            log('  damping: modal ζ = %.3f in %d modes (T1 = %.3f s)' % (z, len(w), 2 * math.pi / w[0]))
+            log('  damping: modal zeta = %.3f in %d modes (T1 = %.3f s)' % (z, len(w), 2 * math.pi / w[0]))
             return
         except Exception as ex:
             log('  ! modalDamping not available in this OpenSees (%s) — using Rayleigh' % ex)
@@ -1333,7 +1336,7 @@ def set_damping(c):
         a0, a1 = 2 * z * wi * wj / (wi + wj), 2 * z / (wi + wj)
     bK, bInit, bComm = (a1, 0.0, 0.0) if K == 'tangent' else (0.0, a1, 0.0) if K == 'initial' else (0.0, 0.0, a1)
     ops.rayleigh(a0, bK, bInit, bComm)
-    log('  damping: %s ζ = %.3f, ω = %.3f / %.3f rad/s (T = %.3f / %.3f s), αM = %.4g, βK(%s) = %.4g' % (kind, z, wi, wj if kind == 'Rayleigh' else wi, 2 * math.pi / wi, 2 * math.pi / (wj if kind == 'Rayleigh' else wi), a0, K, a1))
+    log('  damping: %s zeta = %.3f, w = %.3f / %.3f rad/s (T = %.3f / %.3f s), alphaM = %.4g, betaK(%s) = %.4g' % (kind, z, wi, wj if kind == 'Rayleigh' else wi, 2 * math.pi / wi, 2 * math.pi / (wj if kind == 'Rayleigh' else wi), a0, K, a1))
     rayleigh_springs_off()
 
 
