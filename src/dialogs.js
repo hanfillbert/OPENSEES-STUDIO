@@ -106,6 +106,10 @@
     if (kind === 'pattern') c = m.loads.nodal.concat(m.loads.frame, m.loads.area).filter(l => l.pat === n).length;
     if (kind === 'function') c = m.cases.filter(x => x.func === n).length;
     if (kind === 'case') c = m.combos.filter(x => x.items.some(i => i.c === n)).length + m.cases.filter(x => x.prev === n).length;
+    const objs = [].concat(m.nodes, m.frames, m.areas, m.linkEls || []);
+    if (kind === 'groups') c = objs.filter(o => (o.groups || []).includes(n)).length;
+    if (kind === 'piers') c = objs.filter(o => o.pier === n).length;
+    if (kind === 'spandrels') c = objs.filter(o => o.spandrel === n).length;
     return c ? c + ' objects' : '';
   };
   D.rename = (kind, a, b) => {
@@ -117,6 +121,10 @@
     if (kind === 'pattern') { m.loads.nodal.concat(m.loads.frame, m.loads.area).forEach(l => { if (l.pat === a) l.pat = b; }); m.cases.forEach(c => (c.loads || []).forEach(l => { if (l.pat === a) l.pat = b; })); m.massSource.patterns.forEach(p => { if (p.pat === a) p.pat = b; }); }
     if (kind === 'function') m.cases.forEach(c => { if (c.func === a) c.func = b; });
     if (kind === 'case' || kind === 'combo') { m.combos.forEach(c => c.items.forEach(i => { if (i.c === a) i.c = b; })); m.cases.forEach(c => { if (c.prev === a) c.prev = b; }); }
+    const objs = [].concat(m.nodes, m.frames, m.areas, m.linkEls || []);
+    if (kind === 'groups') { objs.forEach(o => { if (o.groups) o.groups = o.groups.map(g => g === a ? b : g); }); (m.sectionCuts || []).forEach(c => { if (c.group === a) c.group = b; }); }
+    if (kind === 'piers') objs.forEach(o => { if (o.pier === a) o.pier = b; });
+    if (kind === 'spandrels') objs.forEach(o => { if (o.spandrel === a) o.spandrel = b; });
   };
 
   // ---------- small chart helper for previews ----------

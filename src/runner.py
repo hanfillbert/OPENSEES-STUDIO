@@ -82,6 +82,7 @@ HINGES = m.get('hinges', [])
 ELE_TOP = {e['tag']: max(NODE_XYZ[n][2] for n in e['nodes']) for e in m['elements'] if all(n in NODE_XYZ for n in e['nodes'])}
 TRUSS = {e['tag'] for e in m['elements'] if e['type'] in ('Truss', 'corotTruss')}
 MVLEM = m.get('mvlem', [])
+SCUTS = m.get('cuts', [])   # user section cuts, piers, spandrels (the story-shear cuts are CUTS below)
 INFILLS = m.get('infills', [])
 HLEV = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
 YIELD_TOL = 2e-4
@@ -773,6 +774,7 @@ class Rec:
                     'stories': {s['name']: {k: [0.0] for k in ('ux', 'uy', 'dx', 'dy', 'vx', 'vy')} for s in STORIES}}
         if INFILLS:
             self.imin = [0.0] * len(INFILLS)
+        self.cmx, self.cmn = {}, {}
         if HINGES:
             self.hevery = max(1, n // 400)
             self.mon['hingeHist'] = {'i': [0], 'tp': [[0.0] * len(HINGES)], 'M': [[0.0] * len(HINGES)]}
@@ -783,6 +785,11 @@ class Rec:
 
     def step(self, k, x):
         progress(k, self.n)
+        if SCUTS:  # envelope of the section cut / pier / spandrel forces over the steps
+            for kk, v in cut_forces().items():
+                a, b = self.cmx.get(kk), self.cmn.get(kk)
+                self.cmx[kk] = v if a is None else [max(p, q) for p, q in zip(a, v)]
+                self.cmn[kk] = v if b is None else [min(p, q) for p, q in zip(b, v)]
         V = base_vec()
         self.mon['x'].append(rnd(x))
         self.mon['V'].append([rnd(v) for v in V])
@@ -846,6 +853,8 @@ class Rec:
 
     def out(self):
         o = {'snaps': self.snaps, 'mon': self.mon}
+        if self.cmx:
+            o['cuts'] = {'max': self.cmx, 'min': self.cmn}
         cv = CONV[self.c0:]
         o['conv'] = {'it': [c[0] for c in cv], 'norm': [float('%.3e' % c[1]) for c in cv], 'how': [c[2] for c in cv],
                      'algos': [' '.join(str(x) for x in a) for a in ALGOS]}
@@ -875,6 +884,45 @@ def mvlem_results():
     return out
 
 
+def cut_key(ct):
+    return ct['name'] + ('|' + ct['story'] if ct.get('story') else '') + ('|' + ct['loc'] if ct.get('loc') else '')
+
+
+def cut_forces():
+    """Resultant of the element resisting forces at the joints on the cut plane (elements on the + side of the plane):
+    the action of the other side on this part. Local: P = F·n_out (+ tension, n_out = -n), V2 = F·e2, V3 = F·e3, T = M·n_out,
+    M2 = M·e2, M3 = M·e3 (moments about the centroid c of the cut joints); then FX FY FZ MX MY MZ (global)."""
+    out = {}
+    for ct in SCUTS:
+        n, p, c, e2, e3 = ct['n'], ct['p'], ct['c'], ct['e2'], ct['e3']
+        F, Mo = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+        for ele in ct['eles']:
+            try:
+                nodes = ops.eleNodes(ele)
+                f = ops.eleForce(ele)
+            except Exception:
+                continue
+            if not nodes or not f:
+                continue
+            nd = len(f) // len(nodes)
+            for k, t in enumerate(nodes):
+                x = ops.nodeCoord(t)
+                if abs(sum((x[i] - p[i]) * n[i] for i in range(3))) > 1e-3:
+                    continue
+                fk = f[k * nd:k * nd + 3]
+                r = [x[i] - c[i] for i in range(3)]
+                F = [F[i] + fk[i] for i in range(3)]
+                Mo[0] += r[1] * fk[2] - r[2] * fk[1]
+                Mo[1] += r[2] * fk[0] - r[0] * fk[2]
+                Mo[2] += r[0] * fk[1] - r[1] * fk[0]
+                if nd >= 6:
+                    Mo = [Mo[i] + f[k * nd + 3 + i] for i in range(3)]
+        no = [-v for v in n]
+        dt = lambda a, b: a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+        out[cut_key(ct)] = [rnd(v) for v in (dt(F, no), dt(F, e2), dt(F, e3), dt(Mo, no), dt(Mo, e2), dt(Mo, e3))] + [rnd(v) for v in F + Mo]
+    return out
+
+
 def collect():
     ops.reactions()
     pn = present_nodes()
@@ -892,7 +940,7 @@ def collect():
     return {'disp': disp, 'reac': reac, 'forces': forces, 'links': links, 'base': base, 'stories': story_table(),
             'shell': shell_results(), 'fib': fiber_results(), 'hinge': [rnd(v, 4) for v in hinge_rot()] if HINGES else [],
             'inf': [rnd(v, 4) for v in infill_strain()] if INFILLS else [],
-            'mvlem': mvlem_results() if MVLEM else []}
+            'mvlem': mvlem_results() if MVLEM else [], 'cuts': cut_forces() if SCUTS else {}}
 
 
 def story_table():
@@ -915,7 +963,7 @@ def story_table():
 def as_env(r, envelope=False):
     """Store result as max/min pair (envelope for RS = +/-)."""
     out = {'type': 'env', 'fib': r.get('fib', {}), 'hinge': r.get('hinge', []), 'inf': r.get('inf', []), 'mvlem': r.get('mvlem', [])}
-    for key in ('disp', 'reac', 'forces', 'links', 'shell'):
+    for key in ('disp', 'reac', 'forces', 'links', 'shell', 'cuts'):
         mx = r.get(key, {})
         if envelope:
             out[key] = {'max': mx, 'min': {k: [-abs(v) for v in vs] for k, vs in mx.items()}}
@@ -1112,7 +1160,7 @@ def case_rs(c):
             out[k] = [rnd(comb([p[key][k][i] for p in per])) for i in range(L)]
         return out
 
-    r = {'disp': comb_dict('disp'), 'reac': comb_dict('reac'), 'forces': comb_dict('forces'), 'links': comb_dict('links'), 'shell': comb_dict('shell'),
+    r = {'disp': comb_dict('disp'), 'reac': comb_dict('reac'), 'forces': comb_dict('forces'), 'links': comb_dict('links'), 'shell': comb_dict('shell'), 'cuts': comb_dict('cuts'),
          'base': [rnd(comb([p['base'][i] for p in per])) for i in range(6)]}
     # story table from combined displacement; drift combined modally (not from combined disp)
     rows = []
@@ -1522,7 +1570,7 @@ RUNNERS = {'IDA': case_ida, 'LinearStatic': case_static, 'NonlinearStatic': case
 
 # ------------------------------------------------------------------ combinations
 def combine(results, combo):
-    keys = ('disp', 'reac', 'forces', 'links', 'shell')
+    keys = ('disp', 'reac', 'forces', 'links', 'shell', 'cuts')
     out = {'type': 'env', 'ok': True, 'msg': combo['type']}
     usable = [(it['c'], float(it.get('sf', 1))) for it in combo['items'] if it['c'] in results and 'disp' in results[it['c']]]
     if not usable:

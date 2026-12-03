@@ -606,12 +606,12 @@
     M.linkEls.forEach(le => {
       const lp = M.links.find(l => l.name === le.prop); if (!lp) return;
       const a = mNode[le.i], b = mNode[le.j];
-      const st_ = special(lp, a, b); if (st_ != null) { A.links.push({ tag: st_, nodes: [a, b], prop: lp.name, kind: 'link' }); return; }
+      const st_ = special(lp, a, b); if (st_ != null) { A.links.push({ tag: st_, nodes: [a, b], prop: lp.name, kind: 'link', lid: le.id }); return; }
       const { mats, dirs } = linkMats(lp);
       const tag = ++eTag, L = V.len(V.sub(coord[b], coord[a]));
       if (L < 1e-6) A.elements.push({ tag, type: 'zeroLength', nodes: [a, b], mats, dirs, role: 'link' });
       else A.elements.push({ tag, type: 'twoNodeLink', nodes: [a, b], mats, dirs, role: 'link' });
-      A.links.push({ tag, nodes: [a, b], prop: lp.name, kind: 'link' });
+      A.links.push({ tag, nodes: [a, b], prop: lp.name, kind: 'link', lid: le.id });
     });
 
     // ---------- stories & diaphragms ----------
@@ -649,6 +649,8 @@
     Object.values(A.patterns).forEach(p => { Object.keys(p.nodal).forEach(k => { p.nodal[k] = p.nodal[k].map(v => +v.toFixed(6)); }); p.ele = p.ele.map(r => r.map((v, i) => i ? +v.toFixed(6) : v)); });
     A.stats = { nodes: A.nodes.length, elements: A.elements.length, frames: A.frames.length, shells: A.shells.filter(s => s.tag).length, links: A.links.length };
     A.warnings = [...new Set(warnings)];
+    // section cuts, piers and spandrels (forces summed by the runner from the element forces at the cut joints)
+    A.cuts = OS.Groups && OS.Groups.buildCuts ? OS.Groups.buildCuts(M, A) : [];
     return A;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

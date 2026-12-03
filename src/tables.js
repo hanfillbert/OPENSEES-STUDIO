@@ -47,6 +47,9 @@
   add('Model', 'Joint loads', ({ m }) => ({ head: ['Joint', 'Pattern', 'Fx', 'Fy', 'Fz (kN)', 'Mx', 'My', 'Mz (kNm)'], rows: m.loads.nodal.map(l => [l.node, l.pat, ...(l.F || [])]) }));
   add('Model', 'Frame distributed loads', ({ m }) => ({ head: ['Frame', 'Pattern', 'Direction', 'w (kN/m)'], rows: m.loads.frame.map(l => [l.frame, l.pat, l.dir, l.w]) }));
   add('Model', 'Area uniform loads', ({ m }) => ({ head: ['Area', 'Pattern', 'q (kN/m²)'], rows: m.loads.area.map(l => [l.area, l.pat, l.q]) }));
+  add('Model', 'Group definitions', ({ m }) => ({ head: ['Group', 'Joints', 'Frames', 'Shells', 'Links'], rows: (m.groups || []).map(g => { const c = l => (l || []).filter(o => (o.groups || []).includes(g.name)).length; return [g.name, c(m.nodes), c(m.frames), c(m.areas), c(m.linkEls)]; }) }));
+  add('Model', 'Pier & spandrel labels', ({ m }) => ({ head: ['Label', 'Type', 'Frames', 'Shells'], rows: (m.piers || []).map(p => [p.name, 'Pier', m.frames.filter(f => f.pier === p.name).length, m.areas.filter(a => a.pier === p.name).length]).concat((m.spandrels || []).map(p => [p.name, 'Spandrel', m.frames.filter(f => f.spandrel === p.name).length, m.areas.filter(a => a.spandrel === p.name).length])) }));
+  add('Model', 'Section cut definitions', ({ m }) => ({ head: ['Section cut', 'Group', 'Plane', 'Position (m)', 'Side'], rows: (m.sectionCuts || []).map(c => [c.name, c.group, c.plane, c.c, c.side]) }));
   add('Model', 'Mass summary by story', () => {
     const a = ana(), xyz = {}; a.nodes.forEach(n => { xyz[n[0]] = n; });
     let cum = 0; const rows = a.stories.slice().reverse().map(s => {
@@ -140,6 +143,15 @@
   add('Results', 'Strong column – weak beam', ({ key }) => { const rows = OS.PostX && OS.PostX.scwb ? OS.PostX.scwb(key) : [];
     return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Direction', 'n beams', 'n columns', 'ΣMnb (kNm)', 'ΣMnc (kNm)', 'ΣMnc/ΣMnb', 'Check'], rows: rows.map(o => [o.node, o.x, o.y, o.z, o.dir, o.nb, o.nc, o.Mnb, o.Mnc, o.ratio ?? '-', o.ok ? 'OK (≥ 1.2)' : 'NOT OK']),
       note: 'Mn from the fiber interaction diagram (εcu = 0.003) — columns at the axial load of the case, beams at P = 0. SNI 2847:2019 §18.7.3.2: ΣMnc ≥ (6/5)·ΣMnb. Slab contribution not included.' }; }, { needsR: true, needsCase: true });
+  const cutTable = (kind, head0) => ({ r, sd }) => { const d = r && r.cuts ? side(r.cuts, sd) : null; if (!d) return { head: [], rows: [], note: 'No ' + kind + ' forces in these results (define them before running: Define › Section Cuts / Pier Labels / Spandrel Labels).' };
+    const rows = Object.entries(d).map(([k, v]) => { const p = k.split('|'); const isK = kind === 'section cut'; if (isK ? p.length !== 1 : p.length !== 3) return null; if (!isK) { const want = kind === 'pier' ? /^(Top|Bottom)$/ : /^(Left|Right)$/; if (!want.test(p[2])) return null; }
+      return (isK ? [p[0]] : [p[1], p[0], p[2]]).concat(v); }).filter(Boolean);
+    return { head: head0.concat(['P (kN)', 'V2 (kN)', 'V3 (kN)', 'T (kNm)', 'M2 (kNm)', 'M3 (kNm)', 'FX (kN)', 'FY (kN)', 'FZ (kN)', 'MX (kNm)', 'MY (kNm)', 'MZ (kNm)']), rows,
+      note: kind === 'pier' ? 'Pier local axes: 1 vertical, 2 along the wall length (from the plan extent), 3 = 1×2. P + = tension; moments about the centroid of the cut joints; forces acting on the pier from the part beyond the cut. Time history / pushover: envelope (MAX / MIN over the steps).' :
+        kind === 'spandrel' ? 'Spandrel axes: 1 along the spandrel, 2 vertical, 3 = 1×2. P + = tension, V2 = vertical shear, M3 = in-plane moment, at the left / right end.' : 'P + tension normal to the plane; V2, V3 in the plane; moments about the centroid of the cut joints; global FX…MZ. Envelope for nonlinear histories.' }; };
+  add('Results', 'Section cut forces', cutTable('section cut', ['Section cut']), { needsR: true, needsCase: true });
+  add('Results', 'Pier forces', cutTable('pier', ['Story', 'Pier', 'Location']), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+  add('Results', 'Spandrel forces', cutTable('spandrel', ['Story', 'Spandrel', 'Location']), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
   add('Results', 'Pushover capacity curve', ({ r }) => (r && r.curve ? { head: ['Step', 'Roof displacement (m)', 'Base shear (kN)'], rows: r.curve.disp.map((x, i) => [i, x, r.curve.shear[i]]) } : { head: [], rows: [], note: 'Choose a pushover case.' }), { needsR: true, needsCase: true });
   add('Results', 'Time history: peak story response', ({ r }) => (r && r.driftEnv ? { head: ['Story', 'Peak drift', 'Residual drift', 'Peak floor acceleration (g)'], rows: Object.keys(r.driftEnv).reverse().map(k => [k, r.driftEnv[k], (r.residualDrift || {})[k] ?? '', (r.pfa || {})[k] ?? '']) } : { head: [], rows: [], note: 'Choose a time-history case.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
 
@@ -153,7 +165,8 @@
     'Mass summary by story': 'Miscellaneous Data', 'Assembled joint masses': 'Miscellaneous Data', 'Material quantities (take-off)': 'Miscellaneous Data',
     'Analysis summary (cases)': 'Run Information',
     'Joint reactions': 'Joint Output', 'Joint displacements': 'Joint Output',
-    'Frame forces (max |value| per element)': 'Element Output', 'Plastic hinges': 'Element Output', 'Strong column – weak beam': 'Element Output',
+    'Frame forces (max |value| per element)': 'Element Output', 'Plastic hinges': 'Element Output', 'Strong column – weak beam': 'Element Output', 'Pier forces': 'Element Output', 'Spandrel forces': 'Element Output', 'Section cut forces': 'Structure Output',
+    'Group definitions': 'Other Definitions', 'Pier & spandrel labels': 'Other Definitions', 'Section cut definitions': 'Other Definitions',
   };
   T.list.forEach(t => { t.cat = CAT[t.name] || (t.group === 'Model' ? 'Miscellaneous Data' : 'Structure Output'); });
   const ID_COL = { 'Joints: coordinates & supports': 0, 'Frame assignments': 0, 'Area assignments (slabs / walls)': 0, 'Joint loads': 0, 'Frame distributed loads': 0, 'Area uniform loads': 0, 'Frame forces (max |value| per element)': 2 };

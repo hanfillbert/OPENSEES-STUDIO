@@ -21,6 +21,7 @@ jobs:
         run: |
           node test/val_noh2017.js
           node test/ex_wall_nltha.js
+          node test/val_cuts.js
       - name: Run with OpenSees
         working-directory: test
         shell: pwsh
@@ -30,6 +31,8 @@ jobs:
             if (-not (Test-Path "${k}_res.json")) { throw "$k produced no results" }
             python ..\tools\print_curves.py "${k}_res.json" | ForEach-Object { "[$k] $_" }
           }
+          python -u cuts_val.py --out=cuts_res.json | Select-String -NotMatch '^@@P'
+          python ..\tools\check_cuts.py cuts_res.json cuts_expect.json
       - uses: actions/upload-artifact@v4
         with:
           name: validation-results

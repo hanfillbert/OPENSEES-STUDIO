@@ -69,6 +69,7 @@
       ['mat', 'Material (of the section)', m.materials.filter(x => x.type !== 'Uniaxial').map(x => x.name)],
       ['gx', 'On grid line X (all points on the line)', (m.grids.x || []).map(g => g.id + ' (x = ' + g.c + ')')],
       ['gy', 'On grid line Y (all points on the line)', (m.grids.y || []).map(g => g.id + ' (y = ' + g.c + ')')],
+      ['group', 'Group', (m.groups || []).map(g => g.name)], ['pier', 'Pier / spandrel label', (m.piers || []).map(g => g.name).concat((m.spandrels || []).map(g => g.name))],
       ['load', 'Loaded in pattern', m.patterns.map(p => p.name)],
       ['misc', 'Joints', ['Supports (restrained / spring)', 'Free joints']],
     ];
@@ -89,6 +90,8 @@
         if (gx.length && !gx.some(c => P.length && P.every(p => Math.abs(p[0] - c) < TOL))) return false;
         if (gy.length && !gy.some(c => P.length && P.every(p => Math.abs(p[1] - c) < TOL))) return false;
         if (pick.load.size && !loaded.has(x.o.id)) return false;
+        if (pick.group.size && !(x.o.groups || []).some(g => pick.group.has(g))) return false;
+        if (pick.pier.size && !(pick.pier.has(x.o.pier) || pick.pier.has(x.o.spandrel))) return false;
         if (pick.misc.size) { if (x.t !== 'node') return false; const sup = (x.o.restraint || []).some(v => v) || !!x.o.spring; if (!(pick.misc.has('Supports (restrained / spring)') && sup) && !(pick.misc.has('Free joints') && !sup)) return false; }
         return true;
       }).map(x => x.o.id);
@@ -128,7 +131,7 @@
     ...(op === 'add' ? [['All', () => { S.remember(); A().selectAll(); }, 'Ctrl+A']] : []),
     ['Joints', () => S.byKind(['Joint'], op)], ['Supports', () => S.supports(op)], ['Columns', () => S.byKind(['Column'], op)], ['Beams', () => S.byKind(['Beam'], op)], ['Braces', () => S.byKind(['Brace'], op)],
     ['Floors (slabs)', () => S.byKind(['Slab'], op)], ['Walls', () => S.byKind(['Wall'], op)], ['Links', () => S.byKind(['Link'], op)], '-',
-    ['By Properties (type × story × section × material × grid × load)…', () => S.dialog({ op })], ['Objects on Story…', () => S.dialog({ op })], ['Objects along Grid Line…', () => S.dialog({ op })]];
+    ['By Properties (type × story × section × material × grid × group × label × load)…', () => S.dialog({ op })], ['Groups…', () => S.dialog({ op })], ['Objects on Story…', () => S.dialog({ op })], ['Objects along Grid Line…', () => S.dialog({ op })]];
   S.menu = () => [
     ['Select', items('add')], ['Deselect', items('remove')], '-',
     ['Invert Selection', () => S.invert(), 'Ctrl+K'], ['Get Previous Selection', () => S.previous(), 'Ctrl+J'], ['Clear Selection', () => S.clear(), 'Ctrl+Q'], '-',
