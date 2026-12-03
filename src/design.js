@@ -32,6 +32,9 @@
     return fac;
   };
   const gravV = (R, fac, tag, n) => { let v = null; fac.forEach(([k, f]) => { const F = (R.cases[k].forces.max || {})[tag]; if (!F) return; const V = comp(F, 1, n); v = v ? v.map((x, i) => x + f * V[i]) : V.map(x => f * x); }); return v; };
+  // RC detailing rules of the seismic system chosen in Define › Seismic Design Data: 'SMF' (default, also walls / dual), 'IMF', 'OMF'
+  DS.rcSys = (m) => { const s = ((m || M()).settings || {}).seismic, sy = s && OS.ComboGen ? OS.ComboGen.system(s.system) : null; return (sy && sy[7] && sy[7].rc) || 'SMF'; };
+  DS.steelSys = (m) => { const s = ((m || M()).settings || {}).seismic, sy = s && OS.ComboGen ? OS.ComboGen.system(s.system) : null; return (sy && sy[7] && sy[7].steel) || 'SMF'; };
   DS.comp = comp; DS.gravV = (R, fac, tag, n) => gravV(R, fac, tag, n); DS.byObject = (R) => byObject(R);
   const byObject = (R) => { const g = new Map(); (R.model.frames || []).forEach(f => { if (!g.has(f.fid)) g.set(f.fid, []); g.get(f.fid).push(f); }); return g; };
 
@@ -65,15 +68,17 @@
     o.phiMnB = 0.9 * DS.mn(AsB, b, d, fc, fy); o.phiMnT = 0.9 * DS.mn(AsT, b, d, fc, fy);
     const cT = AsT * fy / (0.85 * fc * b) / DS.beta1(fc); o.epsT = 0.003 * (d - cT) / cT;
     o.rhoMax = Math.max(AsT, AsB) / (b * d);
+    // system (info.sys): SMF §18.6 (Mpr at 1.25fy, Vc = 0 rule), IMF §18.4.2.3(a) (Mn at fy, Vc counted), OMF §18.3 (analysis shear only)
+    const sys = o.sys = info.sys || 'SMF';
     o.ln = Math.max(0.5 * info.L, info.L - 0.5 * (info.hcI + info.hcJ));
-    o.Mpr = DS.mn(AsT, b, d, fc, 1.25 * fy) + DS.mn(AsB, b, d, fc, 1.25 * fy);
-    o.Vsw = o.Mpr * 1e3 / o.ln; o.Ve = Math.max(o.Vsw + env.Vg, env.Vu);
-    o.Vc = 0.17 * Math.sqrt(fc) * b * d / 1e3; o.VcE = o.Vsw >= 0.5 * o.Ve ? 0 : o.Vc;
+    o.Mpr = sys === 'SMF' ? DS.mn(AsT, b, d, fc, 1.25 * fy) + DS.mn(AsB, b, d, fc, 1.25 * fy) : sys === 'IMF' ? DS.mn(AsT, b, d, fc, fy) + DS.mn(AsB, b, d, fc, fy) : 0;
+    o.Vsw = o.Mpr * 1e3 / o.ln; o.Ve = sys === 'OMF' ? env.Vu : Math.max(o.Vsw + env.Vg, env.Vu);
+    o.Vc = 0.17 * Math.sqrt(fc) * b * d / 1e3; o.VcE = sys === 'SMF' && o.Vsw >= 0.5 * o.Ve ? 0 : o.Vc;
     const legs = +s.legsX || 2, Av = legs * Math.PI * dt * dt / 4, sp = +s.sTie || 150; o.avsProv = Av / sp; o.sp = sp;
     const Vsmax = 0.66 * Math.sqrt(fc) * b * d / 1e3, Vs = Math.min(o.avsProv * fyt * d / 1e3, Vsmax);
     o.avsReq = Math.max(0, (env.Vu / 0.75 - o.Vc) * 1e3 / (fyt * d)); o.avsReqE = Math.max(0, (o.Ve / 0.75 - o.VcE) * 1e3 / (fyt * d));
     o.avsMin = Math.max(0.062 * Math.sqrt(fc), 0.35) * b / fyt;
-    o.sMaxH = Math.min(d / 4, 6 * db, 150);
+    o.sMaxH = sys === 'SMF' ? Math.min(d / 4, 6 * db, 150) : sys === 'IMF' ? Math.min(d / 4, 8 * db, 24 * dt, 300) : Math.min(d / 2, 600);   // §18.6.4.4 / §18.4.2.4 / §9.7.6.2.2
     o.phiVn = 0.75 * (o.Vc + Vs); o.phiVnE = 0.75 * (o.VcE + Vs);
     const Acp = b * hh, pcp = 2 * (b + hh); o.Tth = 0.083 * Math.sqrt(fc) * Acp * Acp / pcp / 1e6;
     const x1 = b - 2 * (cov + dt / 2), y1 = hh - 2 * (cov + dt / 2), Aoh = x1 * y1, ph = 2 * (x1 + y1), Ao = 0.85 * Aoh;
@@ -84,10 +89,11 @@
     o.gov = Object.entries(o.ratios).filter(([, v]) => isFinite(v)).sort((a, c) => c[1] - a[1])[0] || ['', 0];
     const fl = [];
     if (!isFinite(o.reqB) || !isFinite(o.reqT)) fl.push('SECTION TOO SMALL for flexure');
-    if (o.rhoMax > 0.025) fl.push('ρ > 0.025 (§18.6.3.1)');
-    if (o.phiMnB < 0.5 * o.phiMnT) fl.push('M+ capacity < ½ M− (§18.6.3.2)');
+    if (sys === 'SMF' && o.rhoMax > 0.025) fl.push('ρ > 0.025 (§18.6.3.1)');
+    if (sys === 'SMF' && o.phiMnB < 0.5 * o.phiMnT) fl.push('M+ capacity < ½ M− (§18.6.3.2)');
+    if (sys === 'IMF' && o.phiMnB < o.phiMnT / 3) fl.push('M+ capacity < ⅓ M− (§18.4.2.2)');
     if (o.epsT < 0.005) fl.push('εt < 0.005 (not tension-controlled)');
-    if (sp > o.sMaxH) fl.push(`hoop s ${sp} > ${Math.floor(o.sMaxH)} mm in 2h (§18.6.4.4)`);
+    if (sp > o.sMaxH) fl.push(sys === 'OMF' ? `stirrup s ${sp} > ${Math.floor(o.sMaxH)} mm (§9.7.6.2.2)` : `hoop s ${sp} > ${Math.floor(o.sMaxH)} mm in 2h (${sys === 'SMF' ? '§18.6.4.4' : '§18.4.2.4'})`);
     if (o.avsProv < o.avsMin && env.Vu > 0.5 * 0.75 * o.Vc) fl.push('Av/s < Av,min');
     if (o.torsionLim > 1) fl.push('TORSION: section too small (§22.7.7.1)');
     o.flags = fl; o.ok = o.gov[1] <= 1 && !fl.some(x => /TOO SMALL|TORSION/.test(x));
@@ -109,7 +115,7 @@
     byObject(R).forEach((els, fid) => {
       const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s || s.shape !== 'RectRC' || f0.kind !== 'Beam') return;
       const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420;
-      const { mp, mn, vu, tu, Vg, info } = DS.beamDemand(R, els, fid, sets, n, gfac);
+      const { mp, mn, vu, tu, Vg, info } = DS.beamDemand(R, els, fid, sets, n, gfac); info.sys = DS.rcSys(m);
       const o = DS.beamCheck(s, fc, fy, { Mpos: mp.v, Mneg: mn.v, Vu: vu.v, Tu: tu.v, Vg }, info);
       rows.push([fid, s.name, fix(mp.v), mp.k || '', fix(mn.v), mn.k || '', Math.round(o.reqB), Math.round(o.reqT), Math.round(o.AsB), Math.round(o.AsT), fix(o.phiMnB, 1), fix(o.phiMnT, 1),
         fix(vu.v), fix(Vg), fix(o.Mpr, 1), fix(o.ln / 1000, 3), fix(o.Ve), o.VcE === 0 ? 'Vc = 0' : 'Vc', fix(Math.max(o.avsReq, o.avsReqE), 3), fix(o.avsProv, 3), Math.floor(o.sMaxH),
@@ -117,7 +123,7 @@
     });
     return { head: ['Beam', 'Section', 'M3 max (+) (kNm)', 'combo', 'M3 min (−) (kNm)', 'combo', 'As req bottom (mm²)', 'As req top (mm²)', 'As prov. bottom (mm²)', 'As prov. top (mm²)', 'φMn+ (kNm)', 'φMn− (kNm)',
       'Vu (kN)', 'Vg 1.2D+1.0L (kN)', 'ΣMpr (kNm)', 'ln (m)', 'Ve (kN)', 'Vc in hinge zone', 'Av/s req (mm²/mm)', 'Av/s prov.', 's max hinge zone (mm)', 'Tu (kNm)', 'φTth (kNm)', 'At/s req (mm²/mm)', 'Al req (mm²)', 'D/C ratio', 'governing', 'remarks', 'Check'], rows,
-      note: `ACI 318-19 (identical to SNI 2847:2019), special moment frame beams. Flexure §9.5 / §22.2 (φ 0.9, singly reinforced per face), As,min §9.6.1 (or 4/3 As req); shear §22.5 (Vc = 0.17√f′c·bw·d, Vs ≤ 0.66√f′c·bw·d, φ 0.75); ` +
+      note: `ACI 318-19 (identical to SNI 2847:2019). Rules of the ${({ SMF: 'special', IMF: 'intermediate', OMF: 'ordinary' })[DS.rcSys(m)]} moment frame (Define › Seismic Design Data; default special). ${DS.rcSys(m) === 'IMF' ? 'IMF §18.4.2: Ve from Mn at fy (not Mpr), Vc counted, M+ ≥ ⅓M−, hoops s ≤ min(d/4, 8db, 24dt, 300) in 2h. ' : DS.rcSys(m) === 'OMF' ? 'OMF §18.3: analysis shear only, stirrups s ≤ min(d/2, 600). ' : ''}The clauses below are those of the special moment frame beams. Flexure §9.5 / §22.2 (φ 0.9, singly reinforced per face), As,min §9.6.1 (or 4/3 As req); shear §22.5 (Vc = 0.17√f′c·bw·d, Vs ≤ 0.66√f′c·bw·d, φ 0.75); ` +
         `capacity design §18.6.5: Ve = (Mpr⁺ + Mpr⁻)/ln + Vg with Mpr at 1.25 fy, φ = 1, ln = length − ½(column depths at both ends), Vg from 1.2D + 1.0L of the linear dead / live cases; Vc = 0 when (Mpr⁺+Mpr⁻)/ln ≥ ½Ve; hoops in 2h: s ≤ min(d/4, 6db, 150). ` +
         `Torsion §22.7: Tth = 0.083√f′c·Acp²/pcp, At/s = Tu/(φ·2Ao·fyt) (θ 45°, Ao = 0.85Aoh), Al = At/s·ph, section limit §22.7.7.1; stirrups Av/s + 2At/s. Forces from the ${src === 'combos' ? 'chosen load combinations' : 'linear load cases (no combinations defined)'}. ` +
         'Assumptions: outer layer bars = As per face; M3 + = bottom in tension (element local axes); compression steel and slab flange ignored (they raise Mpr — check Ve with the real top steel incl. slab bars).' };
@@ -185,15 +191,19 @@
       if (r > g.r) g = Object.assign({}, q, { r, m2, m3, ph });
     });
     // capacity design shear §18.7.6: Ve = 2·Mpr/lu, Mpr ≈ 1.25·Mn(Pu) (φ = 1), ≥ analysis shear; Vc = 0 if Pu < Ag·f′c/20
-    const MprC = DS.aciPM(s, fc, 1.25 * fy, 'z', g.Pu || 0).Mn, Ve = Math.max(2 * MprC * 1e3 / lu, D.vmax);   // Mpr with 1.25 fy at the governing axial load
-    const dcol = hmm - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2, Vc = (g.Pu || 0) * 1e3 < Ag * fc / 20 ? 0 : 0.17 * (1 + (g.Pu || 0) * 1e3 / (14 * Ag)) * Math.sqrt(fc) * bmm * dcol / 1e3;
+    // system (D.sys): SMF §18.7.6 (Mpr at 1.25fy, Vc = 0 rule), IMF §18.4.3.1(a) (Mn at fy), OMF §18.3.3 / §22.5 (analysis shear)
+    const sys = D.sys || 'SMF';
+    const MprC = sys === 'OMF' ? 0 : DS.aciPM(s, fc, (sys === 'SMF' ? 1.25 : 1) * fy, 'z', g.Pu || 0).Mn, Ve = Math.max(2 * MprC * 1e3 / lu, D.vmax);   // Mpr (1.25 fy) / Mn (fy) at the governing axial load
+    const Vc0 = 0.17 * (1 + (g.Pu || 0) * 1e3 / (14 * Ag)) * Math.sqrt(fc) * bmm * (hmm - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2) / 1e3;
+    const dcol = hmm - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2, Vc = sys === 'SMF' && (g.Pu || 0) * 1e3 < Ag * fc / 20 ? 0 : Vc0;
     const legs = +(s.legsX || s.legsY) || 2, Av = legs * Math.PI * (+s.tie || 10) ** 2 / 4, sp = +s.sTie || 100;   // shear along h (Ve from M3): legs parallel to h = legsX
     const phiVn = 0.75 * (Vc + Math.min(Av * fy * dcol / sp / 1e3, 0.66 * Math.sqrt(fc) * bmm * dcol / 1e3));
-    const sMax = Math.min(Math.min(bmm, hmm) / 4, 6 * (+s.dia || 19), 150);
+    const db_ = +s.dia || 19, dt_ = +s.tie || 10, cmin = Math.min(bmm, hmm);
+    const sMax = sys === 'SMF' ? Math.min(cmin / 4, 6 * db_, 150) : sys === 'IMF' ? Math.min(8 * db_, 24 * dt_, cmin / 2, 300) : Math.min(16 * db_, 48 * dt_, cmin);   // §18.7.5.3 / §18.4.3.3 / §25.7.2.1
     const fl = [];
-    if (rho < 0.01) fl.push('ρ < 1 %'); if (rho > 0.06) fl.push('ρ > 6 % (§18.7.4.1)');
-    if (sp > sMax) fl.push(`hoop s ${sp} > ${Math.floor(sMax)} mm in lo (§18.7.5.3)`);
-    if (Math.min(bmm, hmm) < 300) fl.push('least dimension < 300 mm (§18.7.2.1)');
+    if (rho < 0.01) fl.push('ρ < 1 %'); if (sys === 'SMF' && rho > 0.06) fl.push('ρ > 6 % (§18.7.4.1)'); if (sys !== 'SMF' && rho > 0.08) fl.push('ρ > 8 % (§10.6.1.1)');
+    if (sp > sMax) fl.push(sys === 'OMF' ? `tie s ${sp} > ${Math.floor(sMax)} mm (§25.7.2.1)` : `hoop s ${sp} > ${Math.floor(sMax)} mm in lo (${sys === 'SMF' ? '§18.7.5.3' : '§18.4.3.3'})`);
+    if (sys === 'SMF' && cmin < 300) fl.push('least dimension < 300 mm (§18.7.2.1)');
     if (!D.pdelta && (D.sl3 > 100 || D.sl2 > 100)) fl.push('klu/r > 100');
     if (g.d3 === Infinity || g.d2 === Infinity) fl.push('BUCKLING: Pu ≥ 0.75 Pc');
     const rv = Ve / phiVn, rMax = Math.max(g.r, rv);
@@ -204,12 +214,12 @@
     byObject(R).forEach((els, fid) => {
       const f0 = els[0], s = m.frameSections.find(x => x.name === f0.sec); if (!s || !/RectRC|CircRC/.test(s.shape) || f0.kind !== 'Column') return;
       const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420;
-      const D = DS.columnDemand(m, s, els, sets, n, fid, pdelta), c = DS.columnCheck(s, fc, fy, D), g = c.g;
+      const D = DS.columnDemand(m, s, els, sets, n, fid, pdelta); D.sys = DS.rcSys(m); const c = DS.columnCheck(s, fc, fy, D), g = c.g;
       rows.push([fid, s.name, g.k || '', fix(g.Pu, 1), fix(g.M2), fix(g.M3), fix(g.m2, 1), fix(g.m3, 1), fix(g.ph, 3), fix(c.phiPmax, 0), pdelta ? 'P-Δ in analysis' : `${fix(D.sl3, 1)} / ${fix(D.sl2, 1)}`, pdelta ? '' : `${fix(g.d3, 3)} / ${fix(g.d2, 3)}`,
         fix(c.rho * 100), fix(D.vmax, 1), fix(c.MprC, 1), fix(c.Ve, 1), c.Vc === 0 ? 'Vc = 0' : fix(c.Vc, 1), fix(c.phiVn, 1), Math.floor(c.sMax), fix(g.r, 3), fix(c.rv, 3), fix(c.rMax, 3), c.fl.join('; '), c.ok ? 'OK' : 'NOT OK']);
     });
     return { head: ['Column', 'Section', 'Governing combo', 'Pu (kN, + comp.)', 'Mu2 (kNm)', 'Mu3 (kNm)', 'φMn2 at Pu (kNm)', 'φMn3 at Pu (kNm)', 'φ', 'φPn,max (kN)', 'klu/r (3 / 2)', 'δns (3 / 2)', 'ρ (%)', 'Vu max (kN)', 'Mpr (kNm)', 'Ve (kN)', 'Vc (kN)', 'φVn (kN)', 's max lo (mm)', 'P–M–M ratio', 'shear ratio', 'D/C ratio', 'remarks', 'Check'], rows,
-      note: `ACI 318-19 (identical to SNI 2847:2019), special moment frame columns. Mn(Pu) by strain compatibility §22.2 (εcu = 0.003, 0.85f′c block over β1c, elastic–perfectly plastic bars, displaced concrete subtracted); φ from the net tensile strain εt, Table 21.2.2 (0.65 → 0.90); φPn,max = 0.65·0.80·[0.85f′c(Ag − Ast) + fy·Ast] (§22.4.2); biaxial Mu2/φMn2 + Mu3/φMn3 ≤ 1 (conservative linear). ` +
+      note: `ACI 318-19 (identical to SNI 2847:2019). Rules of the ${({ SMF: 'special', IMF: 'intermediate', OMF: 'ordinary' })[DS.rcSys(m)]} moment frame. ${DS.rcSys(m) === 'IMF' ? 'IMF §18.4.3: Ve = 2Mn/lu at fy, Vc counted, hoops so ≤ min(8db, 24dt, c/2, 300), ρ ≤ 8 %. ' : DS.rcSys(m) === 'OMF' ? 'OMF: analysis shear (§18.3.3 asks the IMF shear rule for columns with lu ≤ 5c1 — check yourself), ties s ≤ min(16db, 48dt, least dimension), ρ ≤ 8 %. ' : ''}The clauses below are those of the special moment frame columns. Mn(Pu) by strain compatibility §22.2 (εcu = 0.003, 0.85f′c block over β1c, elastic–perfectly plastic bars, displaced concrete subtracted); φ from the net tensile strain εt, Table 21.2.2 (0.65 → 0.90); φPn,max = 0.65·0.80·[0.85f′c(Ag − Ast) + fy·Ast] (§22.4.2); biaxial Mu2/φMn2 + Mu3/φMn3 ≤ 1 (conservative linear). ` +
         (pdelta ? 'Second-order effects: P-Δ is in the analysis (geomTransf PDelta on columns), no magnification applied. ' : 'No P-Δ in the analysis: nonsway magnification §6.6.4.5 (k = 1, lu = length − beam depth, (EI)eff = 0.4EcIg/(1+0.6), Cm from the end moments, Mmin = Pu(15+0.03h)); for sway frames turn on P-Δ (Analysis Options). ') +
         `Shear §18.7.6: Ve = 2Mpr/lu, Mpr = Mn(Pu) with 1.25 fy (φ = 1), ≥ analysis shear; Vc = 0 if Pu < Ag·f′c/20, else 0.17(1 + Nu/14Ag)√f′c·b·d. Hoops in lo: s ≤ min(b/4, 6db, 150). ρ 1–6 % (§18.7.4.1). Forces from the ${src === 'combos' ? 'chosen load combinations' : 'linear load cases'}. Strong column–weak beam: separate table.` };
   };

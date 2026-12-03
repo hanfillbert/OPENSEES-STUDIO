@@ -81,7 +81,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | # | Butir | R/P | Status |
 |---|---|---|---|
 | I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ✓ |
-| I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ○ |
+| I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ✓ (EBF link dan BRB belum didesain) |
 | I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ○ |
 
 ## Fase T — Show Tables lengkap (permintaan 3 Des 2026, setelah I1)

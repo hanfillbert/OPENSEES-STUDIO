@@ -1,6 +1,24 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **System-based design rules (SRPMK / SRPMM / SRPMB, SRBKK / SRBKB, SRBE, BRBF).** The structural system chosen in Define › Seismic Design Data sets the rules of the concrete checks (Design tables) and the defaults of the auto-design. The auto-design window has two new choices, *RC rules* and *Steel system*, which replace the old *System*.
+  - RC SMF (ACI 318-19 §18.6–18.7) works as before.
+  - RC IMF (§18.4):
+    - Beams: Mn⁺ ≥ ⅓Mn⁻, and shear from Mn at fy with Vc counted (§18.4.2.3(a); the 2E alternative is not used). Hoops s ≤ min(d/4, 8db, 24dt, 300) over 2h.
+    - Columns: Ve = 2Mn/lu with Vc, hoops so ≤ min(8db, 24dt, c/2, 300), ρ ≤ 8 %.
+    - No Ash and no strong column – weak beam.
+  - RC OMF (§18.3):
+    - Shear from the analysis.
+    - Stirrups s ≤ min(d/2, 600) and ties s ≤ min(16db, 48dt, least dimension).
+    - §18.3.3 (short columns) is noted but not checked.
+  - Steel, AISC 341-16 Table D1.1 per system:
+    - SMF and SCBF: beams, columns and braces highly ductile.
+    - IMF: moderately ductile.
+    - OCBF: braces moderately ductile.
+    - OMF, EBF, BRBF: AISC 360 only. EBF links and buckling-restrained braces are not designed, and this is said in the remarks.
+    - Strong column – weak beam is checked for SMF only.
+  - On the 2×1-bay, 2-storey test frame (results from OpenSees 3.8), columns K400: SMF 14D19 D13-100, IMF 18D16 D10-125, OMF 18D16 D10-250. Beams B300×500: stirrups D10-100 (SMF / IMF) and D10-200 (OMF).
+  - Test: test/system_rules.js (hand values).
 - **Design tables (17 more) and the beam–column joint check of ACI 318-19 §18.8.**
   - Design Definition Data: concrete (ACI 318-19) and steel (AISC 360-16) design preferences as used by the checks (φ factors, Mpr at 1.25fy, SCWB 1.2, K, Lb, Cb, B1/B2, Ry, seismic system); design data per member (concrete beams: L, column depths, ln; columns: lu, k; steel: Fy, Fu, Ry, L, K, Lb, Cb, connection); design load combinations. These list what the program uses; per-member overwrites cannot be edited yet.
   - Design Forces: beams, columns, braces at every output station along the member for every design combination.

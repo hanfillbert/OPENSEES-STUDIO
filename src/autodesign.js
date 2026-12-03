@@ -16,10 +16,19 @@
   const matOf = (m, n) => (m.materials || []).find(x => x.name === n) || {};
   AD.defaults = { bars: [16, 19, 22, 25, 29, 32], ties: [10, 13], sStep: 25, sMin: 75, rhoMaxCol: 0.04, rhoMaxBeam: 0.025, scwb: true, seismic: 'SMF', beamLbBraced: true };
 
+  // detailing level from the options: opt.rc 'SMF' | 'IMF' | 'OMF' (ACI 318-19 §18.6–18.8 / §18.4 / §18.3), opt.steel 'SMF' | 'IMF' | 'OMF' | 'SCBF' | 'OCBF' | 'EBF' | 'BRBF' | 'none';
+  // older callers give opt.seismic ('SMF' | 'IMF' | 'none')
+  AD.rcLevel = (opt) => opt.rc || (opt.seismic === 'IMF' ? 'IMF' : opt.seismic === 'none' ? 'OMF' : 'SMF');
+  AD.steelLevel = (opt) => opt.steel || (opt.seismic === 'none' ? 'none' : opt.seismic || 'SMF');
+  // AISC 341-16 Table D1.1 member ductility per system and member kind (hd highly, md moderately ductile, null: AISC 360 only):
+  // SMF beams / columns hd (§E3.5a), IMF md (§E2.5a), OMF none; SCBF beams, columns, braces hd (§F2.5a); OCBF braces md (§F1.5a);
+  // EBF / BRBF: links and buckling-restrained braces are not designed by the program (AISC 360 strength only)
+  AD.steelDuct = { SMF: { Beam: 'hd', Column: 'hd', Brace: 'hd' }, IMF: { Beam: 'md', Column: 'md', Brace: 'md' }, OMF: {}, SCBF: { Beam: 'hd', Column: 'hd', Brace: 'hd' }, OCBF: { Brace: 'md' }, EBF: {}, BRBF: {}, none: {} };
+
   // ======================= RC BEAMS (ACI 318-19 §9, §18.6) =======================
   // env: { Mpos, Mneg (≤ 0), Vu, Tu, Vg } kN, kNm; info: { L, hcI, hcJ } mm. Returns the lightest bar / hoop layout that passes.
   AD.beam = (s, fc, fy, env, info, opt) => {
-    opt = Object.assign({}, AD.defaults, opt); const DS = OS.Design;
+    opt = Object.assign({}, AD.defaults, opt); const DS = OS.Design, rc = AD.rcLevel(opt); info = Object.assign({}, info, { sys: rc });
     const b = +s.b, h = +s.h, cov = +s.cover || 40, best = { score: Infinity }, why = new Set();
     for (const dt of opt.ties) for (const db of opt.bars) {
       const d = h - cov - dt - db / 2, asMin = Math.max(0.25 * Math.sqrt(fc) / fy, 1.4 / fy) * b * d;   // §9.6.1.2, both faces (§18.6.3.1)
@@ -35,10 +44,10 @@
         const [t1, t2] = split(nT), [b1, b2] = split(nB);
         const sc = Object.assign({}, s, { dia: db, tie: dt, nbTop: t1, nbTop2: t2, nbBot: b1, nbBot2: b2, nbB: Math.max(t1, b1), nbH: 2, sTie: 100, legsX: 2 });
         const o = DS.beamCheck(sc, fc, fy, env, info);
-        if (o.phiMnB < 0.5 * o.phiMnT) { nB++; continue; }                                 // §18.6.3.2 M+ ≥ ½M− at the face
+        if (o.phiMnB < (rc === 'SMF' ? 0.5 : rc === 'IMF' ? 1 / 3 : 0) * o.phiMnT) { nB++; continue; }   // M+ ≥ ½M− (§18.6.3.2, SMF) / ⅓M− (§18.4.2.2, IMF) at the face
         if (o.epsT < 0.005) { why.add('εt < 0.005: needs compression steel or a deeper section'); break; }
         if (o.ratios['flexure M+'] > 1) { nB++; continue; } if (o.ratios['flexure M−'] > 1) { nT++; continue; }
-        if (o.rhoMax > opt.rhoMaxBeam) { why.add(`ρ > ${opt.rhoMaxBeam}`); break; }
+        if (rc === 'SMF' && o.rhoMax > opt.rhoMaxBeam) { why.add(`ρ > ${opt.rhoMaxBeam}`); break; }
         if (o.torsionLim > 1) { why.add('torsion: section too small (§22.7.7.1)'); break; }
         // torsion longitudinal steel Al: one third added to the top, one third to the bottom, one third as side bars (nbH = 3)
         let nbH = 2; if (o.alReq > 0) { const add = o.alReq / 3; nT = Math.max(nT, Math.ceil((o.reqT + add) / Ab(db))); nB = Math.max(nB, Math.ceil((o.reqB + add) / Ab(db))); nbH = 3; if (!fits(nT) || !fits(nB)) break; }
@@ -84,12 +93,12 @@
   // §18.7.5.2 (hx ≤ 350 mm; every bar and hx ≤ 200 mm when Pu > 0.3Ag f′c or f′c > 70); Ash from Table 18.7.5.4;
   // s ≤ min(least dimension/4, 6db, so) with so = 100 + (350 − hx)/3 within 100…150 mm (§18.7.5.3).
   AD.columnHoops = (s, L, fc, fyt, PuMax, opt) => {
-    const b = +s.b, h = +s.h, cov = +s.cover || 40, db = L.db, dt = L.dt, Ag = b * h, bcB = b - 2 * cov, bcH = h - 2 * cov, Ach = bcB * bcH;
-    const high = PuMax * 1e3 > 0.3 * Ag * fc || fc > 70;
+    const b = +s.b, h = +s.h, cov = +s.cover || 40, db = L.db, dt = L.dt, Ag = b * h, bcB = b - 2 * cov, bcH = h - 2 * cov, Ach = bcB * bcH, rc = AD.rcLevel(opt || {});
+    const high = rc === 'SMF' && (PuMax * 1e3 > 0.3 * Ag * fc || fc > 70);
     const legsFor = (nbars, w) => {   // legs crossing the face that carries nbars bars, w = core width along that face
       const clear = (w - 2 * dt - nbars * db) / (nbars - 1);
       let legs = high || clear > 150 ? nbars : Math.max(2, Math.ceil((nbars + 1) / 2));
-      while (legs < nbars && w / (legs - 1) > (high ? 200 : 350)) legs++;
+      while (rc === 'SMF' && legs < nbars && w / (legs - 1) > (high ? 200 : 350)) legs++;   // hx limits of §18.7.5.2 (SMF only)
       return { legs, hx: w / (legs - 1) };
     };
     const X = legsFor(L.nb, bcB), Y = legsFor(L.nh, bcH), hx = Math.max(X.hx, Y.hx);
@@ -98,6 +107,10 @@
     const so = Math.min(150, Math.max(100, 100 + (350 - hx) / 3)), sLim = Math.min(Math.min(b, h) / 4, 6 * db, so);
     // legsX: legs parallel to h, counted along b → Ash crosses the core width bc = bcB (core dimension perpendicular to these legs)
     const sAsh = Math.min(X.legs * Ab(dt) / (ratio * bcB), Y.legs * Ab(dt) / (ratio * bcH));
+    if (rc !== 'SMF') {   // IMF §18.4.3.3: so ≤ min(8db, 24dt, c/2, 300) over lo; OMF §25.7.2.1: s ≤ min(16db, 48dt, least dimension); no Ash
+      const lim = rc === 'IMF' ? Math.min(8 * db, 24 * dt, Math.min(b, h) / 2, 300) : Math.min(16 * db, 48 * dt, Math.min(b, h));
+      return { legsX: X.legs, legsY: Y.legs, hx, so: lim, sLim: lim, sAsh: Infinity, ratio: 0, high, s: floorTo(lim, opt.sStep) };
+    }
     return { legsX: X.legs, legsY: Y.legs, hx, so, sLim, sAsh, ratio, high, s: floorTo(Math.min(sLim, sAsh), opt.sStep) };
   };
   // demand D from OS.Design.columnDemand; req: { z: kNm, y: kNm } required nominal Mnc per axis (strong column – weak beam)
@@ -111,6 +124,7 @@
     const s0 = Object.assign({}, s, { dia: lays[0].db, nbB: lays[0].nb, nbH: lays[0].nh, nbTop: 0, nbBot: 0 });
     const r0 = D.pts.map(q => { const a3 = DS.aciPM(s0, fc, fy, 'z', q.Pu), a2 = DS.aciPM(s0, fc, fy, 'y', q.Pu); return { q, r: q.M3 / Math.max(1e-9, a3.Mn * a3.phi) + q.M2 / Math.max(1e-9, a2.Mn * a2.phi) }; });
     const keyPts = r0.sort((a, c) => c.r - a.r).slice(0, 8).map(x => x.q).concat(D.pts.filter(q => q.Pu === PuMax || q.Pu === PuMin).slice(0, 2));
+    const rc = AD.rcLevel(opt); D = Object.assign({}, D, { sys: rc }); if (rc !== 'SMF') req = null;   // strong column – weak beam only for SMF (§18.7.3)
     const Dq = Object.assign({}, D, { pts: keyPts });
     for (const L of lays) {
       const sc = Object.assign({}, s, { dia: L.db, tie: L.dt, nbB: L.nb, nbH: L.nh, nbTop: 0, nbBot: 0 });
@@ -158,7 +172,7 @@
   AD.steel = (s, mt, kind, dem, L, opt, req) => {
     opt = Object.assign({}, AD.defaults, opt); const DS = OS.Design, Fy = +mt.fy || 250, E = +mt.E || 200000, Ry = AD.Ry(mt);
     const profs = ((OS.DB && OS.DB.profiles) || []).slice().sort((a, c) => a.kgm - c.kgm), why = new Set();
-    const level = opt.seismic === 'SMF' || opt.seismic === 'SCBF' ? 'hd' : opt.seismic === 'none' ? null : 'md';
+    const level = (AD.steelDuct[AD.steelLevel(opt)] || {})[kind] || null;
     const PuMax = Math.max(0, ...dem.map(d => Math.max(0, ...d.N.map(v => -v))));
     for (const p of profs) {
       const sc = Object.assign({}, s, { shape: 'ISteel', d: p.d, bf: p.bf, tw: p.tw, tf: p.tf }), g = DS.steelGeo(sc);
@@ -224,7 +238,7 @@
     };
     // 3) columns
     groups((f, s) => f.kind === 'Column' && (s.shape === 'RectRC' || !!DS.steelGeo(s))).forEach(gr => {
-      const s = gr.s, rqs = gr.list.map(x => opt.scwb ? reqCol(x.f, s.shape !== 'RectRC') : { req: { z: 0, y: 0 }, notes: [] });
+      const s = gr.s, doScwb = opt.scwb && (s.shape === 'RectRC' ? AD.rcLevel(opt) === 'SMF' : AD.steelLevel(opt) === 'SMF'), rqs = gr.list.map(x => doScwb ? reqCol(x.f, s.shape !== 'RectRC') : { req: { z: 0, y: 0 }, notes: [] });
       const req = { z: Math.max(...rqs.map(q => q.req.z)), y: Math.max(...rqs.map(q => q.req.y)) }, notes = [...new Set([].concat(...rqs.map(q => q.notes)))];
       if (s.shape === 'RectRC') {
         const fc = +matOf(m, s.mat).fc || 30, fy = +matOf(m, s.rebarMat).fy || 420, Ds = gr.list.map(x => DS.columnDemand(m, s, x.els, sets, n, x.fid, pdelta));
@@ -233,14 +247,15 @@
         push(gr, 'Column', 'RC', r, r.check ? r.check.rMax : null, r.check ? (r.check.g.r >= r.check.rv ? 'P–M–M' : 'shear') : '');
       } else {
         const L = Math.max(...gr.list.map(x => x.els.reduce((a, e) => a + (+e.L || 0), 0))) * 1000, dem = [].concat(...gr.list.map(x => DS.steelDemand(x.els, sets, n)));
-        const r = AD.steel(s, matOf(m, s.mat), 'Column', dem, L, opt, opt.scwb && opt.seismic === 'SMF' ? Math.max(req.z, req.y) * 1e6 : 0); r.notes = notes;
+        const r = AD.steel(s, matOf(m, s.mat), 'Column', dem, L, opt, opt.scwb && AD.steelLevel(opt) === 'SMF' ? Math.max(req.z, req.y) * 1e6 : 0); r.notes = notes;
         push(gr, 'Column', 'Steel', r, r.check ? r.check.r : null, r.check ? r.check.eq : '');
       }
     });
     // 4) steel braces (SCBF limits for a special system)
     groups((f, s) => (f.kind === 'Brace' || f.kind === 'Other') && s.shape === 'ISteel').forEach(gr => {
       const s = gr.s, L = Math.max(...gr.list.map(x => x.els.reduce((a, e) => a + (+e.L || 0), 0))) * 1000, dem = [].concat(...gr.list.map(x => DS.steelDemand(x.els, sets, n)));
-      const r = AD.steel(s, matOf(m, s.mat), 'Brace', dem, L, Object.assign({}, opt, { seismic: opt.seismic === 'SMF' ? 'SCBF' : opt.seismic }));
+      const sl = AD.steelLevel(opt), r = AD.steel(s, matOf(m, s.mat), 'Brace', dem, L, Object.assign({}, opt, { steel: sl === 'SMF' ? 'SCBF' : sl }));
+      if (sl === 'EBF' || sl === 'BRBF') r.notes = [sl === 'EBF' ? 'EBF: links (AISC 341 §F3.5b) not designed — AISC 360 strength only' : 'BRBF: buckling-restrained braces are proprietary — strength check only'];
       push(gr, 'Brace', 'Steel', r, r.check ? r.check.r : null, r.check ? r.check.eq : '');
     });
     return { items: out, src };
@@ -283,13 +298,14 @@
   AD.dialog = () => {
     const h = OS.h, D = OS.Dlg, App = OS.App, R = App.R;
     if (!R || !R.cases) return D.open('Auto-design (ACI 318-19 / AISC 360-16)', h('div', { class: 'note' }, 'Run the analysis first (linear cases and the design load combinations). The design uses the forces of the chosen combinations, like Design › Concrete / Steel Frame Design.'));
-    const st = { group: 'story', seismic: 'SMF', scwb: true, rhoMaxCol: 0.04, scope: App.sel && App.sel.size ? 'sel' : 'all', rc: 'Fiber', steel: 'keep', steelModel: 'keep', bars: AD.defaults.bars.join(' ') };
+    const sy0 = OS.ComboGen && (App.M.settings || {}).seismic ? OS.ComboGen.system(App.M.settings.seismic.system) : null, r0 = (sy0 && sy0[7]) || {};
+    const st = { group: 'story', rc: r0.rc || 'SMF', steelSys: r0.steel || 'SMF', sysName: sy0 ? sy0[1] : '', scwb: true, rhoMaxCol: 0.04, scope: App.sel && App.sel.size ? 'sel' : 'all', rcModel: 'Fiber', steel: 'keep', steelModel: 'keep', bars: AD.defaults.bars.join(' ') };
     const box = h('div', {}), info = h('div', { class: 'small muted' });
     let run = null;
     const sel = (opts, v, fn) => h('select', { onchange: (e) => fn(e.target.value) }, ...opts.map(([k, t]) => h('option', { value: k, selected: String(k) === String(v) }, t)));
     const lab = (t, el) => h('label', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '12px' } }, t, el);
     const go = () => {
-      const opt = { group: st.group, seismic: st.seismic, scwb: st.scwb, rhoMaxCol: +st.rhoMaxCol, bars: st.bars.split(/[\s,]+/).map(Number).filter(x => x > 0) };
+      const opt = { group: st.group, rc: st.rc, steel: st.steelSys, scwb: st.scwb, rhoMaxCol: +st.rhoMaxCol, bars: st.bars.split(/[\s,]+/).map(Number).filter(x => x > 0) };
       if (st.scope === 'sel') opt.only = [...(App.sel || [])].map(k => String(k).replace(/^f:/, ''));
       info.textContent = 'Designing …';
       setTimeout(() => {
@@ -304,7 +320,8 @@
       }, 20);
     };
     const bar = h('div', { class: 'btns', style: { flexWrap: 'wrap', alignItems: 'center' } },
-      lab('System', sel([['SMF', 'Special moment frame (ACI §18 / AISC 341 SMF, SCBF braces)'], ['IMF', 'Intermediate (AISC 341 moderately ductile)'], ['none', 'Non-seismic (strength only)']], st.seismic, v => { st.seismic = v; })),
+      lab('RC rules', sel([['SMF', 'SMF / SRPMK (ACI §18.6–18.7)'], ['IMF', 'IMF / SRPMM (ACI §18.4)'], ['OMF', 'OMF / SRPMB (ACI §18.3)']], st.rc, v => { st.rc = v; })),
+      lab('Steel system', sel([['SMF', 'SMF / SRPMK'], ['IMF', 'IMF / SRPMM'], ['OMF', 'OMF / SRPMB'], ['SCBF', 'SCBF / SRBKK'], ['OCBF', 'OCBF / SRBKB'], ['EBF', 'EBF / SRBE (links not designed)'], ['BRBF', 'BRBF (braces not designed)'], ['none', 'non-seismic (AISC 360 only)']], st.steelSys, v => { st.steelSys = v; })),
       lab('Strong column – weak beam', sel([[true, 'yes'], [false, 'no']], st.scwb, v => { st.scwb = v === 'true'; })),
       lab('ρ max columns', sel([[0.03, '3 %'], [0.04, '4 %'], [0.06, '6 % (ACI limit)']], st.rhoMaxCol, v => { st.rhoMaxCol = v; })),
       lab('Bar sizes (mm)', h('input', { value: st.bars, style: { width: '140px' }, oninput: e => { st.bars = e.target.value; } })),
@@ -312,15 +329,17 @@
       lab('One design per', sel([['story', 'section and story'], ['section', 'section (whole building)'], ['member', 'member']], st.group, v => { st.group = v; })),
       h('button', { class: 'btn pri', id: 'adGo', onclick: go }, 'Design'));
     const bar2 = h('div', { class: 'btns', style: { flexWrap: 'wrap', alignItems: 'center', marginTop: '6px' } },
-      lab('RC members after Apply', sel([['keep', 'keep the present behavior'], ['Fiber', 'Fiber + Mander confinement from the designed hoops'], ['Hinge', 'Lumped IMK hinges (automatic from the section)']], st.rc, v => { st.rc = v; })),
+      lab('RC members after Apply', sel([['keep', 'keep the present behavior'], ['Fiber', 'Fiber + Mander confinement from the designed hoops'], ['Hinge', 'Lumped IMK hinges (automatic from the section)']], st.rcModel, v => { st.rcModel = v; })),
       lab('Steel members', sel([['keep', 'keep the present behavior'], ['Fiber', 'Fiber section']], st.steel, v => { st.steel = v; })),
       lab('Steel fiber material', sel([['keep', 'present material'], ['Steel02', 'Steel02'], ['Steel4', 'Steel4'], ['UVCuniaxial', 'UVCuniaxial']], st.steelModel, v => { st.steelModel = v; })));
     D.open('Auto-design (ACI 318-19 / AISC 360-16 + 341-16) → nonlinear model', h('div', {}, bar, bar2, info, h('div', { style: { maxHeight: '52vh', overflow: 'auto', marginTop: '6px' } }, box),
+      st.sysName ? h('div', { class: 'small muted' }, 'Defaults from Define › Seismic Design Data: ' + st.sysName) : h('div', { class: 'small muted' }, 'No structural system set (Define › Seismic Design Data): special moment frame rules by default.'),
+      h('div', { class: 'note' }, 'System rules — RC SMF: as below; IMF (§18.4): Mn⁺ ≥ ⅓Mn⁻, shear from Mn at fy (Vc counted), beam hoops s ≤ min(d/4, 8db, 24dt, 300) in 2h, column hoops so ≤ min(8db, 24dt, c/2, 300), no Ash and no strong column – weak beam; OMF (§18.3): analysis shear, stirrups s ≤ d/2, ties s ≤ min(16db, 48dt, least dimension). Steel width-to-thickness (AISC 341-16 Table D1.1): SMF and SCBF beams / columns / braces highly ductile, IMF moderately ductile, OCBF braces moderately ductile, OMF / EBF / BRBF AISC 360 only; strong column – weak beam for SMF only. '),
       h('div', { class: 'note' }, 'RC beams: top / bottom bars in up to two layers and hoops (ACI 318-19 §9.5, §9.6, §18.6: As,min both faces, Mn⁺ ≥ ½Mn⁻, ρ ≤ 0.025, εt ≥ 0.005, capacity shear Ve, hoops s ≤ min(d/4, 6db, 150) over the whole beam). ' +
         'RC columns: bars from P–M–M (strain compatibility, sum of the uniaxial ratios), ΣMnc ≥ 1.2ΣMnb with the designed beams (joints with a column above; slab bars not included — add them yourself), hoops from Ash (Table 18.7.5.4) and §18.7.5.2–3, capacity shear Ve. ' +
         'Steel: lightest profile of Define › Section database that passes AISC 360-16 H1 / G2 (beams braced by the slab: Lb = 0 for LTB), AISC 341-16 Table D1.1 width-to-thickness limits and, for SMF columns, ΣZc(Fy − Pu/Ag) ≥ Σ1.1RyFyZb (Muv not included; Ry from the material, else 1.5 for fy ≤ 250 MPa and 1.1 above). ' +
         'Response-spectrum cases must already be reduced (scale = g·Ie/R in the load case). Not designed: joint shear §18.8, panel zones, connections, beam bar cut-offs, skin reinforcement. Apply creates one section per distinct design (undo with Ctrl+Z). The forces depend on the stiffness: run the analysis again after Apply and redesign until nothing changes.')),
       [h('button', { class: 'btn', onclick: () => D.close() }, 'Close'),
-        h('button', { class: 'btn pri', onclick: () => { if (!run) return OS.say ? OS.say('Press Design first.') : null; const r = AD.apply(run, { rc: st.rc, steel: st.steel, steelModel: st.steelModel }); D.close(); App.toast && App.toast(`${r.nSec} new sections, ${r.nFr} members assigned (${r.nChanged} changed). Run the analysis again and redesign.`); } }, 'Apply to model')], '1150px');
+        h('button', { class: 'btn pri', onclick: () => { if (!run) return OS.say ? OS.say('Press Design first.') : null; const r = AD.apply(run, { rc: st.rcModel, steel: st.steel, steelModel: st.steelModel }); D.close(); App.toast && App.toast(`${r.nSec} new sections, ${r.nFr} members assigned (${r.nChanged} changed). Run the analysis again and redesign.`); } }, 'Apply to model')], '1150px');
   };
 })(typeof window !== 'undefined' ? window : globalThis);
