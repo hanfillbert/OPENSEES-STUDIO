@@ -39,6 +39,14 @@ for (const o of [{ type: 'column' }, { type: 'joint' }, { type: 'joint', jmodel:
   const sp = S.build(o); ok(sp.equal.length === 1 && sp.elements.some(e => e.type === 'zeroLength' && e.args.includes('-dir')) && sp.H === 1500, 'member-end rotational spring: equalDOF 1 2 + zeroLength dir 3');
   ok(sp.monitors.some(m => m.name === 'rot' && m.resp[0] === 'material') && sp.monitors.some(m => m.kind === 'rel'), 'spring and LVDT monitors');
   g.joints.push({ id: 'J1', node: 'N2', model: 'BeamColumnJoint' }); try { S.build(o); err = ''; } catch (e) { err = e.message; } ok(/joint panel/.test(err), 'actuator inside a BeamColumnJoint panel is refused with a message'); }
+// manual springs (V3): joint springs from the library, zero-length rotational springs at the joint node, MVLEM fibers and shear spring
+{ const o = S.toCustom(S.defaults('joint')); o.lib.mats.push({ name: 'P', model: 'Elastic', E: 1e10 }, { name: 'Sl', model: 'Elastic', E: 2e5 });
+  const j = o.g.joints[0]; j.mats = { panel: 'P', right_T: 'Sl' }; let sp = S.build(o), e = sp.elements.find(x => x.type === 'beamColumnJoint'), tag = n => sp.uniax.findIndex(u => u.type === 'Elastic' && u.args[0] === n) + 1;
+  ok(e.args[4 + 4] === tag(2e5) && e.args[16] === tag(1e10), 'BeamColumnJoint: library materials in slot right_T (Mat5) and panel (Mat13)');
+  j.model = 'Joint2D'; j.rot = { left: 'Rotational spring', right: 'Rotational spring' }; sp = S.build(o); e = sp.elements.find(x => x.type === 'Joint2D'); ok(e.args[5] === 0 && e.args[6] > 0 && e.args[7] === 0 && e.args[8] > 0, 'Joint2D: interface springs right / left from the library, others rigid');
+  j.model = 'Rotational springs'; sp = S.build(o); ok(sp.elements.filter(x => x.type === 'zeroLength').length === 2 && sp.equal.filter(q => q.length === 5).length === 2 && sp.equal.filter(q => q.length === 4).length === 2, 'rotational springs at the joint node: 2 zeroLength + 2 rigid faces');
+  const w = S.toCustom(S.defaults('wall')), ws = w.lib.wsecs[0]; ws.custom = true; ws.fibers = [{ w: 600, t: 150, rho: 0.03, conc: 'Core concrete', steel: 'Rebar' }, { w: 600, t: 200, rho: 0.01, conc: 'Cover concrete', steel: 'Rebar' }]; ws.shearMat = 'Rotational spring';
+  const mv = S.build(w).elements[0].args; ok(mv[3] === 2 && mv.slice(mv.indexOf('-thick') + 1, mv.indexOf('-width')).join() === '150,200' && mv[mv.length - 1] > 0, 'MVLEM: user fiber table (m = 2, thickness per fiber) and shear spring material'); }
 // short runs with OpenSees
 const hasOps = process.env.SPEC_RUN !== '0' && cp.spawnSync('python3', ['-c', 'import openseespy.opensees'], { stdio: 'ignore' }).status === 0;
 if (hasOps) {

@@ -1,6 +1,13 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Laboratory specimen: manual springs (V3).** The joint and wall springs can now be set by hand, as in the published Lowes–Altoontash, Joint2D, MVLEM and zero-length spring models.
+  - Joint J1, BeamColumnJoint: each of the 13 springs can take any library material instead of the automatic one. These are the 8 bar-slip springs, the 4 interface-shear springs and the shear panel.
+  - Joint J1, Joint2D: the 4 rotational springs at the panel faces can take library materials (rigid when left empty), and so can the shear panel.
+  - New joint model "Rotational springs": every member meeting at the joint node is joined to it by a zero-length rotational spring, with translations tied by equalDOF. The material is chosen per face, and a face left empty is rigid.
+  - Wall sections: "Set each fiber k1 … km by hand" gives a table of the vertical springs, with width, thickness, vertical ρ, concrete and steel for each fiber. The MVLEM shear spring kH can be any library material instead of the elastic G·tw·lw/h. The fibers are drawn on the wall, with line weight following ρ.
+  - New monitoring point "Joint spring": deformation or force of any spring of a joint (BeamColumnJoint slots and panel, Joint2D faces, zero-length springs).
+  - Checked with OpenSees 3.8 to 3 % drift. BeamColumnJoint with a user panel and bar-slip / interface springs, Joint2D with two face springs, rotational springs at the node, and an MVLEM wall with a user fiber table and a Hysteretic shear spring all complete. The spring moment recorded at the Joint2D right face equals the beam moment at the column face (174.8 kNm).
 - **Laboratory specimen: draw your own (V3).** In the specimen dialog, "+ draw your own" opens a 2D drawing editor; "Edit as drawing" copies a column, joint or wall template into a drawing that can then be changed freely.
   - Tools: Node, Frame, Wall, Joint panel, Support (fixed, pin, rollers, free), Spring (zero-length to a fixed node, in x, y or rotation), Load (constant, kN), Actuator (control node, horizontal or vertical) and LVDT (between two nodes). The editor has a snap grid (50 mm by default), wheel zoom, pan with the right button or Shift, and Delete / Esc.
   - Properties panel for the selected object: node coordinates, restraints and loads; frame section, number of elements, integration points, displacement-based option and rotational springs at either end (equalDOF 1 2 plus zeroLength in direction 3); wall section and number of elements; joint model (BeamColumnJoint, Joint2D or rigid) and its panel and bar-slip parameters, each shown with its automatic value; spring material and direction.

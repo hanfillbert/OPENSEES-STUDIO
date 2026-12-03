@@ -40,6 +40,21 @@
       g: { nodes: [], members: [], joints: [], walls: [], springs: [], supports: {}, loads: [], control: null, monitors: [] } });
   };
 
+  // manual springs of a joint (empty = automatic). beamColumnJoint order: node 1 bottom (bar slip left / right, interface shear),
+  // node 2 right (bottom bars / top bars / shear), node 3 top, node 4 left, then the shear panel (13 materials).
+  S.BCJ_SLOTS = [['bottom_L', 'Bottom face — bar slip, left bars', 'node1BarSlipL'], ['bottom_R', 'Bottom face — bar slip, right bars', 'node1BarSlipR'], ['bottom_S', 'Bottom face — interface shear', 'node1InterfaceShear'],
+    ['right_B', 'Right face — bar slip, bottom bars', 'node2BarSlipB'], ['right_T', 'Right face — bar slip, top bars', 'node2BarSlipT'], ['right_S', 'Right face — interface shear', 'node2InterfaceShear'],
+    ['top_L', 'Top face — bar slip, left bars', 'node3BarSlipL'], ['top_R', 'Top face — bar slip, right bars', 'node3BarSlipR'], ['top_S', 'Top face — interface shear', 'node3InterfaceShear'],
+    ['left_B', 'Left face — bar slip, bottom bars', 'node4BarSlipB'], ['left_T', 'Left face — bar slip, top bars', 'node4BarSlipT'], ['left_S', 'Left face — interface shear', 'node4InterfaceShear']];
+  S.FACES = ['bottom', 'right', 'top', 'left'];
+  // wall macro-fibers k1 … km (from the left edge): the user's table when "custom", otherwise boundary / web from lw, lbe, ρ
+  S.wallFibers = (ws) => {
+    if (ws.custom && Array.isArray(ws.fibers) && ws.fibers.length) return ws.fibers.map(f => ({ w: +f.w, t: +f.t || +ws.tw, rho: +f.rho, conc: f.conc || ws.concW, steel: f.steel || ws.steel }));
+    const m = Math.max(4, +ws.m | 0), nb = Math.max(1, Math.round(m * ws.lbe / ws.lw)), nw = Math.max(1, m - 2 * nb), out = [];
+    for (let k = 0; k < 2 * nb + nw; k++) { const isB = k < nb || k >= nb + nw; out.push({ w: +(isB ? ws.lbe / nb : (ws.lw - 2 * ws.lbe) / nw).toPrecision(12), t: +ws.tw, rho: isB ? +ws.rhoB : +ws.rhoW, conc: isB ? ws.concB : ws.concW, steel: ws.steel }); }
+    return out;
+  };
+
   // ---------- geometry helpers ----------
   const byId = (a, id) => a.find(x => x.id === id);
   const nextId = (a, p) => { let k = 1; while (a.some(x => x.id === p + k)) k++; return p + k; };
@@ -81,13 +96,16 @@
     g.joints.forEach(j => {
       const c = T[j.node]; if (!c) err(`Joint ${j.id}: its node was deleted.`);
       const pn = S.jointPanel(o, j), d = pn.d, [x, y] = XY[c], F = { bottom: [x, y - d.hb / 2], right: [x + d.hc / 2, y], top: [x, y + d.hb / 2], left: [x - d.hc / 2, y] }, ft = {};
-      ['bottom', 'right', 'top', 'left'].forEach(f => { ft[f] = N(++nt, F[f][0], F[f][1]); XY[ft[f]] = F[f]; });
+      const zl = (j.model || 'BeamColumnJoint') === 'Rotational springs'; if (zl) S.FACES.forEach(f => { F[f] = [x, y]; });   // springs at the joint node (no panel size)
+      S.FACES.forEach(f => { ft[f] = N(++nt, F[f][0], F[f][1]); XY[ft[f]] = F[f]; });
       Object.entries(d.faces).forEach(([f, m]) => { endOf[m.id] = endOf[m.id] || {}; endOf[m.id][m.i === j.node ? 'i' : 'j'] = ft[f]; });
-      const vol = pn.vol, MM = t => r6(t * vol), model = j.model || 'BeamColumnJoint';
-      const panelMat = () => U({ type: 'Hysteretic', args: [MM(pn.tauCr), r6(pn.gCr), MM(pn.tauN), r6(pn.gN), MM(pn.resid * pn.tauN), r6(pn.gU), MM(-pn.tauCr), r6(-pn.gCr), MM(-pn.tauN), r6(-pn.gN), MM(-pn.resid * pn.tauN), r6(-pn.gU), +(j.pinchX ?? 0.4), +(j.pinchY ?? 0.2), 0, 0, 0] });
+      const vol = pn.vol, MM = t => r6(t * vol), model = j.model || 'BeamColumnJoint', jm = j.mats || {}, jr = j.rot || {};
+      const panelMat = () => jm.panel ? M(jm.panel) : U({ type: 'Hysteretic', args: [MM(pn.tauCr), r6(pn.gCr), MM(pn.tauN), r6(pn.gN), MM(pn.resid * pn.tauN), r6(pn.gU), MM(-pn.tauCr), r6(-pn.gCr), MM(-pn.tauN), r6(-pn.gN), MM(-pn.resid * pn.tauN), r6(-pn.gU), +(j.pinchX ?? 0.4), +(j.pinchY ?? 0.2), 0, 0, 0] });
       let ele = null;
-      if (model === 'rigid') ['bottom', 'right', 'top', 'left'].forEach(f => sp.rigid.push([c, ft[f]]));
-      else if (model === 'Joint2D') { removed.add(c); ele = E('Joint2D', [ft.bottom, ft.right, ft.top, ft.left, c, 0, 0, 0, 0, panelMat(), 0]); }
+      const springs = {};
+      if (model === 'rigid') S.FACES.forEach(f => sp.rigid.push([c, ft[f]]));
+      else if (zl) S.FACES.forEach(f => { if (jr[f]) { sp.equal.push([c, ft[f], 1, 2]); springs[f] = E('zeroLength', [c, ft[f], '-mat', M(jr[f]), '-dir', 3]); } else sp.equal.push([c, ft[f], 1, 2, 3]); });
+      else if (model === 'Joint2D') { removed.add(c); ele = E('Joint2D', [ft.bottom, ft.right, ft.top, ft.left, c, ...S.FACES.map(f => jr[f] ? M(jr[f]) : 0), panelMat(), 0]); }
       else {
         removed.add(c); const big = U({ type: 'Elastic', args: [1e9] }), stl = (s) => s && byId2(lib.mats, s.steel) || { fy: 420, fu: 600, Es: 200000, bh: 0.01 };
         const bs = (s, ld, nb, type) => { if (!s || s.type !== 'RC' || !(nb > 0)) return big; const st = stl(s); return U({ type: 'BarSlip', args: [pn.fc, +st.fy, +st.Es, +st.fu || 1.4 * st.fy, r6((+st.bh || 0.01) * st.Es), +s.db, ld, nb, +s.b, +s.h, j.bsFlag || 'Strong', type].concat(!j.bsDamage || j.bsDamage === 'default' ? [] : [j.bsDamage, 'MPa']) }); };
@@ -95,12 +113,12 @@
         // beam top bars: the +y face when the member runs away from the joint to the right (local y up), else the −y face
         const beam = (f) => { const s = sec(f), m = d.faces[f]; if (!s) return [big, big]; const away = m.i === j.node ? 1 : -1, toRight = f === 'right' ? 1 : -1, up = away * toRight > 0; const nTop = up ? +s.nT : +s.nB, nBot = up ? +s.nB : +s.nT; return [bs(s, d.hc, nBot, 'beambot'), bs(s, d.hc, nTop, 'beamtop')]; };
         const col = (f) => { const s = sec(f); if (!s) return [big, big]; const n = Math.max(+s.nT, +s.nB); const m = bs(s, d.hb, n, 'column'); return [m, m]; };
-        const [b1, b2] = col('bottom'), [r1, r2] = beam('right'), [t1, t2] = col('top'), [l1, l2] = beam('left');
-        ele = E('beamColumnJoint', [ft.bottom, ft.right, ft.top, ft.left, b1, b2, big, r1, r2, big, t1, t2, big, l1, l2, big, panelMat()]);
+        const [b1, b2] = col('bottom'), [r1, r2] = beam('right'), [t1, t2] = col('top'), [l1, l2] = beam('left'), auto = [b1, b2, big, r1, r2, big, t1, t2, big, l1, l2, big];
+        ele = E('beamColumnJoint', [ft.bottom, ft.right, ft.top, ft.left, ...S.BCJ_SLOTS.map(([k], i) => jm[k] ? M(jm[k]) : auto[i]), panelMat()]);
       }
-      jointInfo[j.id] = { ele, model, vol, ft };
+      jointInfo[j.id] = { ele, model, vol, ft, springs };
       sp.view.lines.push([F.left[0], F.bottom[1], F.right[0], F.top[1], 'panel']);
-      sp.notes.push(`${j.id} (${model}${d.interior ? ', interior' : ', exterior'}): hc = ${d.hc}, hb = ${d.hb} mm, bj = ${r6(pn.bj)} mm; τcr = ${r6(pn.tauCr)} MPa, τn = ${r6(pn.tauN)} MPa (${pn.kN}√f'c), γcr = ${r6(pn.gCr)}, γn = ${pn.gN}, γu = ${pn.gU}.`);
+      if (zl) sp.notes.push(`${j.id} (rotational springs at the joint node): ${S.FACES.filter(f => d.faces[f]).map(f => `${f} ${jr[f] || 'rigid'}`).join(', ')}.`); else sp.notes.push(`${j.id} (${model}${d.interior ? ', interior' : ', exterior'}): hc = ${d.hc}, hb = ${d.hb} mm, bj = ${r6(pn.bj)} mm; τcr = ${r6(pn.tauCr)} MPa, τn = ${r6(pn.tauN)} MPa (${pn.kN}√f'c), γcr = ${r6(pn.gCr)}, γn = ${pn.gN}, γu = ${pn.gU}.`);
     });
     // members (with optional rotational springs at the ends: equalDOF 1 2 + zeroLength dir 3)
     const memInfo = {};
@@ -121,18 +139,18 @@
     g.walls.forEach(w => {
       const ws = byId2(lib.wsecs, w.sec); if (!ws) err(`Wall ${w.id}: wall section "${w.sec}" is not in the library.`);
       const i = T[w.i], j = T[w.j], [xa, ya] = XY[i], [xb, yb] = XY[j], L = Math.hypot(xb - xa, yb - ya), ne = Math.max(1, +w.nEle | 0 || 4), he = L / ne;
-      const m = Math.max(4, +ws.m | 0), nb = Math.max(1, Math.round(m * ws.lbe / ws.lw)), nw = Math.max(1, m - 2 * nb), mm = 2 * nb + nw, wd = [], rho = [], be = [];
-      for (let k = 0; k < mm; k++) { const isB = k < nb || k >= nb + nw; wd.push(+(isB ? ws.lbe / nb : (ws.lw - 2 * ws.lbe) / nw).toPrecision(12)); rho.push(isB ? +ws.rhoB : +ws.rhoW); be.push(isB); }
+      // fibers k1 … km: automatic from lw, lbe, ρ (boundary / web), or the user's table (width, thickness, ρ vertical, concrete, steel per fiber)
+      const fib = S.wallFibers(ws), mm = fib.length, wd = fib.map(f => +f.w), rho = fib.map(f => +f.rho), thk = fib.map(f => +f.t || +ws.tw);
       const cB = byId2(lib.mats, ws.concB), ids = []; let p = i;
       const fcW = cB ? +cB.fc || 30 : 30, kH = +ws.kH || r6(S.Ec(fcW) / 2.4 * ws.tw * ws.lw / he);
-      let fB, fW, sh;
-      if (ws.model === 'SFI_MVLEM') { const s = M(ws.steel), t0 = sp.nd.length; sp.nd.push({ tag: t0 + 1, type: 'FSAM', args: [0.0, s, s, M(ws.concB), +ws.rhoH, +ws.rhoB, +(ws.nu ?? 0.1), +(ws.alfadow ?? 0.01)] }, { tag: t0 + 2, type: 'FSAM', args: [0.0, s, s, M(ws.concW), +ws.rhoH, +ws.rhoW, +(ws.nu ?? 0.1), +(ws.alfadow ?? 0.01)] }); fB = t0 + 1; fW = t0 + 2; sp.algo = 'KrylovNewton'; }
-      else sh = U({ type: 'Elastic', args: [kH] });
+      let sh, fs = [];
+      if (ws.model === 'SFI_MVLEM') { const key = {}; fs = fib.map(f => { const k = [f.conc, f.steel, f.rho].join('|'); if (!key[k]) { const t0 = sp.nd.length + 1, st = M(f.steel); sp.nd.push({ tag: t0, type: 'FSAM', args: [0.0, st, st, M(f.conc), +ws.rhoH, +f.rho, +(ws.nu ?? 0.1), +(ws.alfadow ?? 0.01)] }); key[k] = t0; } return key[k]; }); sp.algo = 'KrylovNewton'; }
+      else sh = ws.shearMat ? M(ws.shearMat) : U({ type: 'Elastic', args: [kH] });
       for (let k = 1; k <= ne; k++) { const q = k === ne ? j : N(++nt, xa + (xb - xa) * k / ne, ya + (yb - ya) * k / ne);
-        ids.push(ws.model === 'SFI_MVLEM' ? E('SFI_MVLEM', [p, q, mm, +ws.cR, '-thick', ...wd.map(() => +ws.tw), '-width', ...wd, '-mat', ...be.map(b => b ? fB : fW)])
-          : E('MVLEM', [0.0, p, q, mm, +ws.cR, '-thick', ...wd.map(() => +ws.tw), '-width', ...wd, '-rho', ...rho, '-matConcrete', ...be.map(b => b ? M(ws.concB) : M(ws.concW)), '-matSteel', ...wd.map(() => M(ws.steel)), '-matShear', sh])); p = q; }
+        ids.push(ws.model === 'SFI_MVLEM' ? E('SFI_MVLEM', [p, q, mm, +ws.cR, '-thick', ...thk, '-width', ...wd, '-mat', ...fs])
+          : E('MVLEM', [0.0, p, q, mm, +ws.cR, '-thick', ...thk, '-width', ...wd, '-rho', ...rho, '-matConcrete', ...fib.map(f => M(f.conc)), '-matSteel', ...fib.map(f => M(f.steel)), '-matShear', sh])); p = q; }
       wallInfo[w.id] = { ids, model: ws.model, mm }; sp.view.lines.push([xa, ya, xb, yb, 'wall']);
-      if (ws.model !== 'SFI_MVLEM') sp.notes.push(`${w.id}: MVLEM, ${mm} fibers, kH = ${kH} N/mm per element (G·tw·lw/h).`);
+      if (ws.model !== 'SFI_MVLEM') sp.notes.push(`${w.id}: MVLEM, ${mm} fibers${ws.custom ? ' (user table)' : ''}, shear spring ${ws.shearMat ? 'material ' + ws.shearMat : `kH = ${kH} N/mm per element (G·tw·lw/h)`}, c = ${ws.cR}.`);
     });
     // springs to the ground: new fixed node + zeroLength
     const sprInfo = {};
@@ -158,6 +176,10 @@
       else if (q.type === 'strain' && memInfo[q.member] && memInfo[q.member].sec.type === 'RC') { const mi = memInfo[q.member], ej = q.end === 'j'; mon(nm, 'ele', { ele: ej ? mi.ids[mi.ids.length - 1] : mi.ids[0], resp: ['section', ej ? mi.np : 1, 'fiber', +q.y || 0, 0.0, 'stressStrain'], idx: q.stress ? 0 : 1 }, q.stress ? 'MPa' : 'strain'); }
       else if (q.type === 'panel' && jointInfo[q.joint] && jointInfo[q.joint].ele) { const ji = jointInfo[q.joint], bcj = ji.model !== 'Joint2D', tau = q.q === 'tau';
         mon(nm, 'ele', { ele: ji.ele, resp: bcj ? ['shearPanel', 'stressStrain'] : ['defoANDforce'], idx: bcj ? (tau ? 0 : 1) : (tau ? 9 : 4), f: tau ? r6(1 / ji.vol) : 1 }, tau ? 'MPa' : 'rad'); }
+      else if (q.type === 'jspring' && jointInfo[q.joint]) { const ji = jointInfo[q.joint], k = q.slot || 'right', frc = !!q.force;
+        if (ji.model === 'BeamColumnJoint') { const sl = k === 'panel' ? ['panel', '', 'shearPanel'] : S.BCJ_SLOTS.find(x => x[0] === k); if (sl) mon(nm, 'ele', { ele: ji.ele, resp: [sl[2], 'stressStrain'], idx: frc ? 0 : 1 }, frc ? 'N' : 'mm'); }
+        else if (ji.model === 'Joint2D') { const i = S.FACES.indexOf(k); if (i >= 0) mon(nm, 'ele', { ele: ji.ele, resp: ['defoANDforce'], idx: frc ? 5 + i : i, f: frc ? 1e-6 : 1 }, frc ? 'kNm' : 'rad'); }
+        else if (ji.springs[k]) mon(nm, 'ele', { ele: ji.springs[k], resp: ['material', 1, 'stressStrain'], idx: frc ? 0 : 1, f: frc ? 1e-6 : 1 }, frc ? 'kNm' : 'rad'); }
       else if (q.type === 'slip' && jointInfo[q.joint] && jointInfo[q.joint].model === 'BeamColumnJoint') { const r = { bottom: 'node1BarSlip', right: 'node2BarSlip', top: 'node3BarSlip', left: 'node4BarSlip' }[q.face || 'right'], v = ['bottom', 'top'].includes(q.face) ? (q.bars === 'B' ? 'L' : 'R') : (q.bars === 'B' ? 'B' : 'T');
         mon(nm, 'ele', { ele: jointInfo[q.joint].ele, resp: [r + v, 'stressStrain'], idx: 1 }, 'mm'); }
       else if (q.type === 'spring') { const e = sprInfo[q.spring] || (memInfo[q.member] && memInfo[q.member].spr[q.end || 'i']); if (e) mon(nm, 'ele', { ele: e, resp: ['material', 1, 'stressStrain'], idx: q.force ? 0 : 1, f: q.force ? 1e-6 : 1 }, q.force ? 'kNm (or kN·1000)' : 'rad'); }
@@ -212,7 +234,7 @@
     const segD = (X, Y, a, b) => { const [x1, y1] = W2S(a.x, a.y), [x2, y2] = W2S(b.x, b.y), dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((X - x1) * dx + (Y - y1) * dy) / L2)); return Math.hypot(X - x1 - t * dx, Y - y1 - t * dy); };
     const hit = (X, Y) => { const n = nodeAt(X, Y); if (n) { const j = g.joints.find(q => q.node === n.id); if (j && st.tool === 'select' && st.preferJoint) return { k: 'joint', o: j }; return { k: 'node', o: n }; }
       const sp = g.springs.find(s => { const nn = byId(g.nodes, s.node); if (!nn) return false; const [a, b] = W2S(nn.x, nn.y); return Math.hypot(a - 12 - X, b + 12 - Y) < 9; }); if (sp) return { k: 'spring', o: sp };
-      const jn = g.joints.find(j => { const nn = byId(g.nodes, j.node); if (!nn) return false; const d = S.jointDims(o, j), [a, b] = W2S(nn.x, nn.y), w = Math.max(10, d.hc / 2 * st.view.sc), hh = Math.max(10, d.hb / 2 * st.view.sc); return Math.abs(X - a) <= w && Math.abs(Y - b) <= hh; }); if (jn) return { k: 'joint', o: jn };
+      const jn = g.joints.find(j => { const nn = byId(g.nodes, j.node); if (!nn) return false; const d = S.jointDims(o, j), [a, b] = W2S(nn.x, nn.y), w = j.model === 'Rotational springs' ? 22 : Math.max(10, d.hc / 2 * st.view.sc), hh = j.model === 'Rotational springs' ? 22 : Math.max(10, d.hb / 2 * st.view.sc); return Math.abs(X - a) <= w && Math.abs(Y - b) <= hh; }); if (jn) return { k: 'joint', o: jn };
       let best = null, bd = 8; g.members.forEach(m => { const a = byId(g.nodes, m.i), b = byId(g.nodes, m.j); if (!a || !b) return; const d = segD(X, Y, a, b); if (d < bd) { bd = d; best = { k: 'member', o: m }; } });
       g.walls.forEach(w => { const a = byId(g.nodes, w.i), b = byId(g.nodes, w.j); if (!a || !b) return; const ws = byId2(lib.wsecs, w.sec), half = Math.max(8, (ws ? ws.lw : 600) / 2 * st.view.sc); const d = segD(X, Y, a, b); if (d < Math.max(bd, half)) { bd = d; best = { k: 'wall', o: w }; } });
       return best; };
@@ -226,14 +248,20 @@
       const isSel = (k, ob) => st.sel && st.sel.k === k && st.sel.o === ob;
       g.walls.forEach(w => { const a = byId(g.nodes, w.i), b = byId(g.nodes, w.j); if (!a || !b) return; const ws = byId2(lib.wsecs, w.sec) || { lw: 600, lbe: 100 }, [x1, y1] = W2S(a.x, a.y), [x2, y2] = W2S(b.x, b.y), L = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / L, ny = (x2 - x1) / L, hw = ws.lw / 2 * st.view.sc;
         c.fillStyle = isSel('wall', w) ? '#ffe3a3' : '#e3ebf6'; c.beginPath(); c.moveTo(x1 + nx * hw, y1 + ny * hw); c.lineTo(x2 + nx * hw, y2 + ny * hw); c.lineTo(x2 - nx * hw, y2 - ny * hw); c.lineTo(x1 - nx * hw, y1 - ny * hw); c.closePath(); c.fill(); c.strokeStyle = '#456'; c.stroke();
+        if (ws.lw && ws.tw) { const fb = S.wallFibers(ws); let acc = -ws.lw / 2; c.strokeStyle = '#8fa3bd'; fb.forEach(f => { const xm = (acc + f.w / 2) * st.view.sc; acc += f.w; c.lineWidth = Math.max(1, Math.min(4, 2 * f.rho / 0.01)); c.beginPath(); c.moveTo(x1 - nx * xm, y1 - ny * xm); c.lineTo(x2 - nx * xm, y2 - ny * xm); c.stroke(); }); c.lineWidth = 1; }
         c.fillStyle = '#345'; c.font = '11px sans-serif'; c.fillText(`${w.id} ${ws.name || ''}`, (x1 + x2) / 2 + hw + 4, (y1 + y2) / 2); });
       g.members.forEach(m => { const a = byId(g.nodes, m.i), b = byId(g.nodes, m.j); if (!a || !b) return; const s = byId2(lib.secs, m.sec), [x1, y1] = W2S(a.x, a.y), [x2, y2] = W2S(b.x, b.y);
         c.strokeStyle = isSel('member', m) ? '#e8590c' : s && s.type === 'Elastic' ? '#888' : '#1f4e8c'; c.lineWidth = isSel('member', m) ? 6 : 4; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.lineWidth = 1;
         [['sI', x1, y1, x2, y2], ['sJ', x2, y2, x1, y1]].forEach(([k, xa, ya, xb, yb]) => { if (!m[k]) return; const L = Math.hypot(xb - xa, yb - ya) || 1, px = xa + (xb - xa) / L * 12, py = ya + (yb - ya) / L * 12; c.strokeStyle = '#2b8a3e'; c.lineWidth = 2; c.beginPath(); c.arc(px, py, 5, 0, 7); c.stroke(); c.lineWidth = 1; });
         c.fillStyle = '#1f4e8c'; c.font = '11px sans-serif'; c.fillText(`${m.id}${s ? ' ' + s.name : ''}`, (x1 + x2) / 2 + 6, (y1 + y2) / 2 - 4); });
       g.joints.forEach(j => { const n = byId(g.nodes, j.node); if (!n) return; const d = S.jointDims(o, j), [X, Y] = W2S(n.x, n.y), w = d.hc * st.view.sc, hh = d.hb * st.view.sc;
+        if (j.model === 'Rotational springs') { const off = { bottom: [0, 1], right: [1, 0], top: [0, -1], left: [-1, 0] }; c.strokeStyle = isSel('joint', j) ? '#e8590c' : '#2b8a3e'; c.lineWidth = 2;
+          S.FACES.forEach(f => { if (!d.faces[f]) return; const [ox, oy] = off[f], cx = X + ox * 13, cy = Y + oy * 13; c.beginPath(); for (let t = 0; t < 4 * Math.PI; t += 0.3) { const r = 1 + t * 0.45; c.lineTo(cx + r * Math.cos(t), cy + r * Math.sin(t)); } c.stroke(); });
+          c.lineWidth = 1; c.fillStyle = '#2b8a3e'; c.font = '11px sans-serif'; c.fillText(`${j.id} springs`, X + 20, Y - 16); return; }
         c.fillStyle = j.model === 'rigid' ? 'rgba(120,120,120,.85)' : j.model === 'Joint2D' ? 'rgba(242,184,75,.9)' : 'rgba(240,140,60,.9)'; c.fillRect(X - w / 2, Y - hh / 2, w, hh); c.strokeStyle = isSel('joint', j) ? '#e8590c' : '#333'; c.lineWidth = isSel('joint', j) ? 3 : 1; c.strokeRect(X - w / 2, Y - hh / 2, w, hh); c.lineWidth = 1;
-        c.fillStyle = '#222'; c.font = '11px sans-serif'; c.fillText(`${j.id} ${j.model}`, X + w / 2 + 4, Y - hh / 2 - 2); });
+        c.fillStyle = '#222'; c.font = '11px sans-serif'; c.fillText(`${j.id} ${j.model}`, X + w / 2 + 4, Y - hh / 2 - 2);
+        if (j.model === 'Joint2D' && j.rot) { const fp = { bottom: [0, hh / 2], right: [w / 2, 0], top: [0, -hh / 2], left: [-w / 2, 0] }; c.strokeStyle = '#2b8a3e'; c.lineWidth = 2;
+          S.FACES.forEach(f => { if (!j.rot[f]) return; const cx = X + fp[f][0], cy = Y + fp[f][1]; c.beginPath(); for (let t = 0; t < 4 * Math.PI; t += 0.3) { const r = 1 + t * 0.45; c.lineTo(cx + r * Math.cos(t), cy + r * Math.sin(t)); } c.stroke(); }); c.lineWidth = 1; } });
       Object.entries(g.supports).forEach(([id, f]) => { const n = byId(g.nodes, id); if (!n || !f || !f.some(Boolean)) return; const [X, Y] = W2S(n.x, n.y); c.strokeStyle = '#333'; c.lineWidth = 1.3; c.beginPath();
         if (f[2]) { c.moveTo(X - 18, Y + 2); c.lineTo(X + 18, Y + 2); for (let i = -16; i <= 16; i += 8) { c.moveTo(X + i, Y + 2); c.lineTo(X + i - 6, Y + 9); } }
         else if (f[0] && f[1]) { c.moveTo(X, Y); c.lineTo(X - 8, Y + 13); c.lineTo(X + 8, Y + 13); c.closePath(); }
@@ -261,7 +289,7 @@
       opt.innerHTML = '';
       if (st.tool === 'frame') opt.append(h('span', { class: 'small' }, 'section'), sel(lib.secs.map(s => s.name), st.sec || (lib.secs[0] || {}).name, v => { st.sec = v; }));
       if (st.tool === 'wall') opt.append(h('span', { class: 'small' }, 'wall section'), sel(lib.wsecs.map(s => s.name), st.wsec || (lib.wsecs[0] || {}).name, v => { st.wsec = v; }));
-      if (st.tool === 'joint') opt.append(sel(S.JMODELS, st.jmodel, v => { st.jmodel = v; }));
+      if (st.tool === 'joint') opt.append(sel(S.JMODELS_DRAW, st.jmodel, v => { st.jmodel = v; }));
       if (st.tool === 'support') opt.append(sel([['fixed', 'fixed'], ['pin', 'pin'], ['rollerY', 'roller (vertical support)'], ['rollerX', 'roller (horizontal support)'], ['free', 'free']], st.sup, v => { st.sup = v; }));
       if (st.tool === 'spring') opt.append(sel(lib.mats.map(m => m.name), st.spMat || 'Rotational spring', v => { st.spMat = v; }), sel([[3, 'rotation θ'], [1, 'x'], [2, 'y']], st.spDof, v => { st.spDof = +v; }));
       if (st.tool === 'load') opt.append(h('span', { class: 'small' }, 'Fy'), h('input', { type: 'number', value: st.ld, style: { width: '80px' }, onchange: e => { st.ld = +e.target.value; } }), h('span', { class: 'small' }, 'kN'));
@@ -314,11 +342,20 @@
         ['sI', 'Rotational spring at i (material)', 'select', () => [''].concat(lib.mats.map(x => x.name))], ['sJ', 'Rotational spring at j (material)', 'select', () => [''].concat(lib.mats.map(x => x.name))]], on)); }
       if (s.k === 'wall') props.append(h('h4', {}, `Wall ${ob.id} (${ob.i} → ${ob.j})`), D.form(ob, [['sec', 'Wall section', 'select', () => lib.wsecs.map(x => x.name)], ['nEle', 'Elements along the wall', 'num']], on));
       if (s.k === 'spring') props.append(h('h4', {}, `Spring ${ob.id} at ${ob.node} (to the ground)`), D.form(ob, [['mat', 'Material', 'select', () => lib.mats.map(x => x.name)], ['dof', 'Direction', 'select', ['3', '1', '2']]], on), h('div', { class: 'small muted' }, 'Direction 1 = x, 2 = y, 3 = rotation. The material force is in N (1, 2) or N·mm (3).'));
-      if (s.k === 'joint') { const pn = S.jointPanel(o, ob), d = pn.d;
-        props.append(h('h4', {}, `Joint ${ob.id} at ${ob.node} — ${d.interior ? 'interior' : 'exterior'} (${Object.keys(d.faces).join(', ') || 'no members'})`), D.form(ob, [['model', 'Joint model', 'select', S.JMODELS], ['hc', `Panel width hc (auto ${d.hc})`, 'num', 'mm'], ['hb', `Panel height hb (auto ${d.hb})`, 'num', 'mm'], ['bj', `Effective width bj (auto ${r6(pn.bj)})`, 'num', 'mm', x => x.model !== 'rigid'],
-          ['tauCr', `τcr (auto ${r6(pn.tauCr)})`, 'num', 'MPa', x => x.model !== 'rigid'], ['tauN', `τn (auto ${r6(pn.tauN)} = ${pn.kN}√f'c)`, 'num', 'MPa', x => x.model !== 'rigid'], ['gN', 'γ at peak', 'num', 'rad', x => x.model !== 'rigid'], ['gU', 'γ at residual', 'num', 'rad', x => x.model !== 'rigid'], ['resid', 'Residual / τn', 'num', '', x => x.model !== 'rigid'],
-          ['pinchX', 'Pinching X', 'num', '', x => x.model !== 'rigid'], ['pinchY', 'Pinching Y', 'num', '', x => x.model !== 'rigid'], ['bsFlag', 'Bar slip bond', 'select', ['Strong', 'Weak'], x => x.model === 'BeamColumnJoint'], ['bsDamage', 'Bar slip damage', 'select', ['default', 'Damage1', 'Damage2', 'NoDamage'], x => x.model === 'BeamColumnJoint']], on),
-          h('div', { class: 'small muted' }, `Panel spring: moment = τ·bj·hc·hb vs γ (Hysteretic). τcr = 0.29√f'c, γcr = τcr/G (G = Ec/2.4), τn per ACI 318M-19 Table 18.8.4.3 (1.2√f'c with beams on two opposite faces, 1.0√f'c otherwise); γ values and pinching are starting values to calibrate. BarSlip uses the attached members' sections (bars, diameter, size) and steel; anchorage = hc for beam bars, hb for column bars.`)); }
+      if (s.k === 'joint') { const pn = S.jointPanel(o, ob), d = pn.d, P = x => x.model === 'BeamColumnJoint' || x.model === 'Joint2D', zl = ob.model === 'Rotational springs';
+        props.append(h('h4', {}, `Joint ${ob.id} at ${ob.node} — ${d.interior ? 'interior' : 'exterior'} (${Object.keys(d.faces).join(', ') || 'no members'})`), D.form(ob, [['model', 'Joint model', 'select', S.JMODELS_DRAW], ['hc', `Panel width hc (auto ${d.hc})`, 'num', 'mm', x => x.model !== 'Rotational springs'], ['hb', `Panel height hb (auto ${d.hb})`, 'num', 'mm', x => x.model !== 'Rotational springs'], ['bj', `Effective width bj (auto ${r6(pn.bj)})`, 'num', 'mm', P],
+          ['tauCr', `τcr (auto ${r6(pn.tauCr)})`, 'num', 'MPa', P], ['tauN', `τn (auto ${r6(pn.tauN)} = ${pn.kN}√f'c)`, 'num', 'MPa', P], ['gN', 'γ at peak', 'num', 'rad', P], ['gU', 'γ at residual', 'num', 'rad', P], ['resid', 'Residual / τn', 'num', '', P],
+          ['pinchX', 'Pinching X', 'num', '', P], ['pinchY', 'Pinching Y', 'num', '', P], ['bsFlag', 'Bar slip bond', 'select', ['Strong', 'Weak'], x => x.model === 'BeamColumnJoint'], ['bsDamage', 'Bar slip damage', 'select', ['default', 'Damage1', 'Damage2', 'NoDamage'], x => x.model === 'BeamColumnJoint']], on));
+        // manual springs: any library material replaces the automatic one (empty = automatic, or rigid for interface rotational springs)
+        const mats = () => [''].concat(lib.mats.map(x => x.name)), MF = [];
+        if (P(ob)) MF.push(['mats.panel', 'Shear panel spring (moment N·mm vs γ)', 'select', mats]);
+        if (ob.model === 'Joint2D' || zl) S.FACES.forEach(f => MF.push([`rot.${f}`, `${f[0].toUpperCase() + f.slice(1)} face — rotational spring (N·mm/rad)${d.faces[f] ? '' : ' (no member on this face)'}`, 'select', mats]));
+        if (ob.model === 'BeamColumnJoint') S.BCJ_SLOTS.forEach(([k, l]) => MF.push([`mats.${k}`, l, 'select', mats]));
+        if (MF.length) { const fm = D.form(ob, MF, on);
+          fm.querySelectorAll('select').forEach((sl, i) => { const op = [...sl.options].find(x => x.value === ''); if (op) { op.textContent = MF[i] && /^rot\./.test(MF[i][0]) ? '(rigid)' : '(automatic)'; if (sl.selectedIndex < 0 || !sl.value) op.selected = true; } });
+          props.append(h('details', { open: true }, h('summary', {}, h('b', {}, 'Springs of this joint (pick a library material, or keep automatic / rigid)')), fm)); }
+        props.append(h('div', { class: 'small muted' }, zl ? 'Rotational springs (zero length): every member meeting at the node is joined to it by a rotational spring, translations tied with equalDOF; a face without a material is rigid. Make the spring materials in the library (Hysteretic, ElasticPP, Elastic …) in N·mm/rad.'
+          : `Panel spring: moment = τ·bj·hc·hb vs γ (Hysteretic). τcr = 0.29√f'c, γcr = τcr/G (G = Ec/2.4), τn per ACI 318M-19 Table 18.8.4.3 (1.2√f'c with beams on two opposite faces, 1.0√f'c otherwise); γ values and pinching are starting values to calibrate. BarSlip uses the attached members' sections (bars, diameter, size) and steel; anchorage = hc for beam bars, hb for column bars. Interface springs are rigid unless a material is chosen.`)); }
       props.append(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: del }, 'Delete selected')));
     };
     // libraries
@@ -337,24 +374,33 @@
       else if (st.libKind === 'secs') F = [['name', 'Name', 'text'], ['type', 'Type', 'select', ['RC', 'Elastic']], ...(it.type === 'RC' ? [['b', 'Width b (out of plane)', 'num', 'mm'], ['h', 'Depth h (in plane, local y)', 'num', 'mm'], ['cov', 'Cover to bar centre', 'num', 'mm'], ['nT', 'Bars on +y face', 'num'], ['nB', 'Bars on −y face', 'num'], ['nS', 'Intermediate bars per side', 'num'], ['db', 'Bar diameter', 'num', 'mm'], ['core', 'Core concrete', 'select', mats], ['cover', 'Cover concrete', 'select', mats], ['steel', 'Reinforcement', 'select', mats]]
         : [['E', 'E', 'num', 'MPa'], ['A', 'A', 'num', 'mm²'], ['I', 'I', 'num', 'mm⁴']])];
       else F = [['name', 'Name', 'text'], ['model', 'Model', 'select', S.WMODELS], ['lw', 'Length lw', 'num', 'mm'], ['tw', 'Thickness tw', 'num', 'mm'], ['lbe', 'Boundary element length', 'num', 'mm'], ['rhoB', 'Vertical ratio, boundary'], ['rhoW', 'Vertical ratio, web'], ['rhoH', 'Horizontal ratio', 'num', '', x => x.model === 'SFI_MVLEM'], ['m', 'Macro-fibers m', 'num'], ['cR', 'Rotation centre c', 'num'],
-        ['concB', 'Boundary concrete', 'select', mats], ['concW', 'Web concrete', 'select', mats], ['steel', 'Reinforcement', 'select', mats], ['kH', 'Shear spring kH (empty = G·tw·lw/h)', 'num', 'N/mm', x => x.model === 'MVLEM'], ['nu', 'FSAM ν', 'num', '', x => x.model === 'SFI_MVLEM'], ['alfadow', 'FSAM αdow', 'num', '', x => x.model === 'SFI_MVLEM']].map(f => f.length === 2 ? [f[0], f[1], 'num'] : f);
-      libBox.append(D.form(it, F, on));
+        ['concB', 'Boundary concrete', 'select', mats], ['concW', 'Web concrete', 'select', mats], ['steel', 'Reinforcement', 'select', mats], ['shearMat', 'Shear spring kH material (empty = elastic kH)', 'select', () => [''].concat(mats()), x => x.model === 'MVLEM'], ['kH', 'Elastic kH (empty = G·tw·lw/h)', 'num', 'N/mm', x => x.model === 'MVLEM' && !x.shearMat], ['custom', 'Set each fiber k1 … km by hand', 'check'], ['nu', 'FSAM ν', 'num', '', x => x.model === 'SFI_MVLEM'], ['alfadow', 'FSAM αdow', 'num', '', x => x.model === 'SFI_MVLEM']].map(f => f.length === 2 ? [f[0], f[1], 'num'] : f);
+      const lf = D.form(it, F, on); lf.querySelectorAll('select').forEach(sl => { const op = [...sl.options].find(x => x.value === ''); if (op) { op.textContent = '(elastic kH)'; if (sl.selectedIndex < 0 || !sl.value) op.selected = true; } }); libBox.append(lf);
+      if (st.libKind === 'wsecs' && it.custom) { if (!Array.isArray(it.fibers) || !it.fibers.length) it.fibers = S.wallFibers(Object.assign({}, it, { custom: false }));
+        const tb2 = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, ...['k', 'width (mm)', 'thickness (mm)', 'ρ vertical', 'concrete', 'steel', ''].map(x => h('th', {}, x))));
+        const num = (f, k) => h('input', { type: 'number', step: 'any', value: f[k], style: { width: '70px' }, onchange: e => { f[k] = +e.target.value; commit(); } });
+        const ms = (f, k) => { const s2 = h('select', { onchange: e => { f[k] = e.target.value; commit(); } }, ...lib.mats.map(x => h('option', { value: x.name }, x.name))); s2.value = f[k]; return s2; };
+        it.fibers.forEach((f, i) => tb2.append(h('tr', {}, h('td', {}, 'k' + (i + 1)), h('td', {}, num(f, 'w')), h('td', {}, num(f, 't')), h('td', {}, num(f, 'rho')), h('td', {}, ms(f, 'conc')), h('td', {}, ms(f, 'steel')), h('td', {}, h('button', { class: 'btn', onclick: () => { it.fibers.splice(i, 1); libPanel(); commit(); } }, '×')))));
+        const sumW = it.fibers.reduce((a, f) => a + (+f.w || 0), 0);
+        libBox.append(h('div', { class: 'small' }, `Fibers from the left edge; total width ${r6(sumW)} mm${Math.abs(sumW - it.lw) > 0.5 ? ` (wall length lw = ${it.lw} mm)` : ''}. Each fiber is a vertical spring: concrete and steel (area = width × thickness × ρ).`), tb2,
+          h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { it.fibers.push(Object.assign({}, it.fibers[it.fibers.length - 1] || { w: 100, t: it.tw, rho: it.rhoW, conc: it.concW, steel: it.steel })); libPanel(); commit(); } }, '+ fiber'),
+            h('button', { class: 'btn', onclick: () => { it.fibers = S.wallFibers(Object.assign({}, it, { custom: false })); libPanel(); commit(); } }, 'Reset from lw / lbe / ρ'))); }
       if (st.libKind === 'wsecs' && it.model === 'SFI_MVLEM') libBox.append(h('div', { class: 'small muted' }, 'SFI_MVLEM needs ConcreteCM concrete and SteelMPF steel (FSAM panels).'));
     };
     const nextName = (a, p) => { let k = a.length + 1; while (a.some(x => x.name === `${p} ${k}`)) k++; return `${p} ${k}`; };
     const rename = (kind, a, b) => { if (kind === 'mats') { lib.secs.forEach(s => ['core', 'cover', 'steel'].forEach(k => { if (s[k] === a) s[k] = b; })); lib.wsecs.forEach(s => ['concB', 'concW', 'steel'].forEach(k => { if (s[k] === a) s[k] = b; })); g.members.forEach(m => ['sI', 'sJ'].forEach(k => { if (m[k] === a) m[k] = b; })); g.springs.forEach(s => { if (s.mat === a) s.mat = b; }); }
       if (kind === 'secs') g.members.forEach(m => { if (m.sec === a) m.sec = b; }); if (kind === 'wsecs') g.walls.forEach(w => { if (w.sec === a) w.sec = b; }); };
     // monitoring points
-    const MT = [['disp', 'Node displacement / rotation'], ['lvdt', 'LVDT between two nodes'], ['reac', 'Reaction (load cell)'], ['force', 'Member end force'], ['strain', 'Fiber strain / stress (strain gauge)'], ['panel', 'Joint panel γ or τ'], ['slip', 'Bar slip (BeamColumnJoint)'], ['spring', 'Spring deformation / force'], ['wall', 'Wall shear deformation / curvature']];
+    const MT = [['disp', 'Node displacement / rotation'], ['lvdt', 'LVDT between two nodes'], ['reac', 'Reaction (load cell)'], ['force', 'Member end force'], ['strain', 'Fiber strain / stress (strain gauge)'], ['panel', 'Joint panel γ or τ'], ['jspring', 'Joint spring (any spring of a joint)'], ['slip', 'Bar slip (BeamColumnJoint)'], ['spring', 'Spring deformation / force'], ['wall', 'Wall shear deformation / curvature']];
     const nm = { type: 'disp', dof: '1', end: 'i', comp: 'M', q: 'gamma', face: 'right', bars: 'T', y: 0 };
     const monPanel = () => {
       monBox.innerHTML = ''; const tbl = h('table', { class: 't', style: { fontSize: '12px' } }, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Type'), h('th', {}, '')));
-      g.monitors.forEach((q, i) => { const inp = h('input', { type: 'text', value: q.name || '', style: { width: '100%' }, onchange: e => { q.name = e.target.value; changed && changed(); } }); tbl.append(h('tr', {}, h('td', { style: { textAlign: 'left' } }, inp), h('td', { class: 'l', style: { textAlign: 'left', fontFamily: 'inherit' } }, (MT.find(t => t[0] === q.type) || [, q.type])[1]), h('td', {}, h('button', { class: 'btn', onclick: () => { g.monitors.splice(i, 1); commit(); } }, '×')))); });
+      g.monitors.forEach((q, i) => { const inp = h('input', { type: 'text', value: q.name || '', style: { width: '100%', textAlign: 'left' }, onchange: e => { q.name = e.target.value; changed && changed(); } }); tbl.append(h('tr', {}, h('td', { style: { textAlign: 'left' } }, inp), h('td', { class: 'l', style: { textAlign: 'left', fontFamily: 'inherit' } }, (MT.find(t => t[0] === q.type) || [, q.type])[1]), h('td', {}, h('button', { class: 'btn', onclick: () => { g.monitors.splice(i, 1); commit(); } }, '×')))); });
       const N_ = () => g.nodes.map(n => n.id), Mm = () => g.members.map(m => m.id), J_ = () => g.joints.map(j => j.id), W_ = () => g.walls.map(w => w.id), Sp = () => g.springs.map(s => s.id);
       const f = D.form(nm, [['type', 'New monitoring point', 'select', MT.map(t => t[0])], ['node', 'Node', 'select', N_, x => ['disp', 'lvdt'].includes(x.type)], ['node2', 'Second node', 'select', N_, x => x.type === 'lvdt'], ['dof', 'Direction', 'select', ['1', '2', '3'], x => ['disp', 'reac'].includes(x.type)], ['nodes', 'Nodes (comma separated)', 'textE', null, x => x.type === 'reac'],
         ['member', 'Member', 'select', Mm, x => ['force', 'strain'].includes(x.type) || (x.type === 'spring' && !x.spring)], ['end', 'End', 'select', ['i', 'j'], x => ['force', 'strain', 'spring'].includes(x.type)], ['comp', 'Component', 'select', ['M', 'V', 'N'], x => x.type === 'force'], ['y', 'Fiber position y (local, mm)', 'num', 'mm', x => x.type === 'strain'], ['stress', 'Stress instead of strain', 'check', null, x => x.type === 'strain'],
-        ['joint', 'Joint', 'select', J_, x => ['panel', 'slip'].includes(x.type)], ['q', 'Quantity', 'select', ['gamma', 'tau'], x => x.type === 'panel'], ['face', 'Face', 'select', ['right', 'left', 'top', 'bottom'], x => x.type === 'slip'], ['bars', 'Bars (T/B = top/bottom; L/R for column faces)', 'select', ['T', 'B'], x => x.type === 'slip'],
-        ['spring', 'Spring to ground (empty = member-end spring)', 'select', () => [''].concat(Sp()), x => x.type === 'spring'], ['force', 'Force instead of deformation', 'check', null, x => x.type === 'spring'], ['wall', 'Wall', 'select', W_, x => x.type === 'wall'], ['q2', 'Quantity', 'select', ['shear', 'curv'], x => x.type === 'wall'], ['name', 'Name', 'textE']]);
+        ['joint', 'Joint', 'select', J_, x => ['panel', 'slip', 'jspring'].includes(x.type)], ['slot', 'Spring', 'select', x => { const jj = byId(g.joints, x.joint || J_()[0]); return jj && jj.model === 'BeamColumnJoint' ? S.BCJ_SLOTS.map(q => q[0]).concat(['panel']) : S.FACES; }, x => x.type === 'jspring'], ['force', 'Force / moment instead of deformation', 'check', null, x => ['jspring', 'spring'].includes(x.type)], ['q', 'Quantity', 'select', ['gamma', 'tau'], x => x.type === 'panel'], ['face', 'Face', 'select', ['right', 'left', 'top', 'bottom'], x => x.type === 'slip'], ['bars', 'Bars (T/B = top/bottom; L/R for column faces)', 'select', ['T', 'B'], x => x.type === 'slip'],
+        ['spring', 'Spring to ground (empty = member-end spring)', 'select', () => [''].concat(Sp()), x => x.type === 'spring'], ['wall', 'Wall', 'select', W_, x => x.type === 'wall'], ['q2', 'Quantity', 'select', ['shear', 'curv'], x => x.type === 'wall'], ['name', 'Name', 'textE']]);
       monBox.append(tbl, f, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { const q = Object.assign({}, nm); if (q.type === 'wall') q.q = q.q2 || 'shear'; ['node', 'node2', 'member', 'joint', 'wall'].forEach(k => { if (q[k] == null) q[k] = ({ node: N_, node2: N_, member: Mm, joint: J_, wall: W_ })[k]()[0]; });
         if (!q.name) q.name = `${(MT.find(t => t[0] === q.type) || [])[1]} ${q.node || q.member || q.joint || q.wall || q.spring || ''}`.trim(); g.monitors.push(q); nm.name = ''; commit(); } }, '+ Add monitoring point')),
         h('div', { class: 'small muted' }, 'Actuator force and drift are always recorded. Every monitor is recorded at every step and can be plotted against any other and exported to CSV / Excel.'));

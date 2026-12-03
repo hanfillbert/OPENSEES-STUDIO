@@ -16,6 +16,7 @@
 
   S.TYPES = ['column', 'joint', 'wall'];
   S.JMODELS = ['BeamColumnJoint', 'Joint2D', 'rigid'];
+  S.JMODELS_DRAW = ['BeamColumnJoint', 'Joint2D', 'Rotational springs', 'rigid'];   // drawn specimens: also zero-length rotational springs at the joint node
   S.WMODELS = ['MVLEM', 'SFI_MVLEM'];
   S.defaults = (type = 'column') => {
     const c = { name: type === 'joint' ? 'Joint J1' : type === 'wall' ? 'Wall W1' : 'Column C1', type, fc: 30, fy: 420, fu: 600, Es: 200000, bh: 0.01, K: 1.2, ftR: 0.1, P: 0,
