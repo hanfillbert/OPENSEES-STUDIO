@@ -35,6 +35,9 @@ function frame(name, behavior) {
     { name: 'PUSH-X', type: 'Pushover', prev: 'GRAV-NL', dir: 'X', pattern: 'Modal', target: 0.08, steps: 800 },
     { name: 'NLTHA-ChiChi-X3', type: 'TimeHistory', prev: 'GRAV-NL', func: GM2.name, dir: 'X', scale: 3, dt: 0.01, steps: GM2.values.length - 1, damping: 0.05, tail: 3 },
     { name: 'NLTHA-ElCentro-X2', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 2, dt: 0.02, steps: GM.values.length - 1, damping: 0.05, tail: 3 },
+    // the same record with modal damping (ζ = 5 % in 9 modes) and with Rayleigh on the INITIAL stiffness — to compare damping models
+    { name: 'NLTHA-ElCentro-X2-MODAL', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 2, dt: 0.02, steps: GM.values.length - 1, damping: 0.05, tail: 3, dampType: 'Modal', dampModes: 9, run: 'tidak' },
+    { name: 'NLTHA-ElCentro-X2-KINIT', type: 'TimeHistory', prev: 'GRAV-NL', func: GM.name, dir: 'X', scale: 2, dt: 0.02, steps: GM.values.length - 1, damping: 0.05, tail: 3, dampK: 'initial', dampModeI: 1, dampModeJ: 3, run: 'tidak' },
   ];
   M.combos = [];
   M.settings = Object.assign({}, M.settings, { meshSize: 10, intPts: 5, pdelta: true, loadSeg: 2, snaps: 300 });

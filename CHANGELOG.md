@@ -1,5 +1,10 @@
 # Changelog — OpenSees Studio
 
+## 1.7 (continued) — damping models for time history
+- Load case › Damping model (time history and IDA): Rayleigh (default) anchored at modes i / j or at two periods, with the stiffness in the damping matrix chosen — committed (default, as before), initial or tangent; mass-proportional only; stiffness-proportional only; **modal damping** (`ops.modalDamping`, ζ in the first n modes; falls back to Rayleigh with a log message if the OpenSees build lacks it). zeroLength springs still get no stiffness-proportional damping. The log states the coefficients.
+- `--cases=` now runs the named cases even when they are switched off in the model (used by CI).
+- Example `Rangka5_SendiPlastis…`: extra cases NLTHA-ElCentro-X2-MODAL and -KINIT (off by default) to compare damping models.
+
 ## 1.7 (continued) — design checks completed and verified by hand
 - Concrete beams (SNI 2847:2019, SRPMK): capacity-design shear Ve = ΣMpr/ln + Vg (Mpr at 1.25 fy, φ = 1, ln from the column depths, Vg = 1.2D + 1.0L from the linear dead / live cases), Vc = 0 in the hinge zone when the seismic part ≥ ½Ve, hoop spacing limit in 2h, torsion (Tth, At/s, Al, section limit), ρ ≤ 0.025, M+ ≥ ½M−, εt ≥ 0.005, As,min or 4/3 As req; governing check named per beam.
 - Concrete columns: P–M by ACI strain compatibility (rectangular block, elastic–perfectly plastic bars, φ from εt per Table 21.2.2) instead of the fiber curve with material hardening (which was ~4 % unconservative); φPn,max from 0.85f′c(Ag−Ast)+fyAst; nonsway moment magnification with Cm from the end moments when P-Δ is off; Ve = 2Mpr/lu with Mpr at 1.25 fy, Vc = 0 if Pu < Ag f′c/20; hoop spacing in lo; ρ 1–6 %.

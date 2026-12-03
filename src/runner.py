@@ -1299,18 +1299,51 @@ def rayleigh_springs_off():
             log('  ! region -rayleigh not applied:', ex)
 
 
+def set_damping(c):
+    """Viscous damping for time history (Analysis › Load case › Damping):
+    Rayleigh with the stiffness matrix chosen (committed — default, initial, tangent) anchored at modes i and j or at two
+    periods, mass-proportional only, stiffness-proportional only, or modal damping (ops.modalDamping, constant ζ in
+    every computed mode; needs OpenSees ≥ 3.4). zeroLength springs never get stiffness-proportional damping."""
+    z = float(c.get('damping', 0.05))
+    kind = c.get('dampType', 'Rayleigh') or 'Rayleigh'
+    K = c.get('dampK', 'committed') or 'committed'
+    nm = max(2, int(c.get('dampModeJ', 2) or 2), int(c.get('dampModeI', 1) or 1), int(c.get('dampModes', 0) or 0))
+    lam = ops.eigen('-fullGenLapack', nm) if len(MASSES) < 3 else ops.eigen(nm)
+    w = [math.sqrt(abs(v)) for v in lam]
+    if kind == 'Modal':
+        nmd = int(c.get('dampModes', 0) or 0) or len(w)
+        try:
+            ops.modalDamping(z)
+            log('  damping: modal ζ = %.3f in %d modes (T1 = %.3f s)' % (z, len(w), 2 * math.pi / w[0]))
+            return
+        except Exception as ex:
+            log('  ! modalDamping not available in this OpenSees (%s) — using Rayleigh' % ex)
+            kind = 'Rayleigh'
+    if c.get('dampT1') and c.get('dampT2'):
+        wi, wj = 2 * math.pi / float(c['dampT1']), 2 * math.pi / float(c['dampT2'])
+    else:
+        i, j = int(c.get('dampModeI', 1) or 1), int(c.get('dampModeJ', 2) or 2)
+        wi = w[min(i, len(w)) - 1]
+        wj = w[min(j, len(w)) - 1] if len(w) >= 2 else wi * 3
+    if kind == 'Mass-proportional':
+        a0, a1 = 2 * z * wi, 0.0
+    elif kind == 'Stiffness-proportional':
+        a0, a1 = 0.0, 2 * z / wi
+    else:
+        a0, a1 = 2 * z * wi * wj / (wi + wj), 2 * z / (wi + wj)
+    bK, bInit, bComm = (a1, 0.0, 0.0) if K == 'tangent' else (0.0, a1, 0.0) if K == 'initial' else (0.0, 0.0, a1)
+    ops.rayleigh(a0, bK, bInit, bComm)
+    log('  damping: %s ζ = %.3f, ω = %.3f / %.3f rad/s (T = %.3f / %.3f s), αM = %.4g, βK(%s) = %.4g' % (kind, z, wi, wj if kind == 'Rayleigh' else wi, 2 * math.pi / wi, 2 * math.pi / (wj if kind == 'Rayleigh' else wi), a0, K, a1))
+    rayleigh_springs_off()
+
+
 def case_th(c):
     build()
     if c.get('prev'):
         run_prev(c['prev'])
     d = DIRIDX.get(c.get('dir', 'X'), 0)
     f = FUNCS[c['func']]
-    z = float(c.get('damping', 0.05))
-    lam = ops.eigen('-fullGenLapack', 2) if len(MASSES) < 3 else ops.eigen(2)
-    w1, w2 = math.sqrt(lam[0]), math.sqrt(lam[1] if len(lam) > 1 else lam[0] * 9)
-    a0, a1 = 2 * z * w1 * w2 / (w1 + w2), 2 * z / (w1 + w2)
-    ops.rayleigh(a0, 0.0, 0.0, a1)
-    rayleigh_springs_off()
+    set_damping(c)
     fac = float(c.get('scale', 1.0)) * (G if f.get('units', 'g') == 'g' else 1.0)
     # components: the main record + optional extra directions (bidirectional / vertical excitation)
     comps = [(d, f, fac)]
@@ -1472,6 +1505,7 @@ def case_ida(c):
         rr = out['records'][r]
         sc = lv / max(rr['imRec'], 1e-9)
         c2 = {'func': r, 'dir': c.get('dir', 'X'), 'scale': sc, 'damping': zeta, 'prev': c.get('prev'), 'light': True,
+              'dampType': c.get('dampType'), 'dampK': c.get('dampK'), 'dampModeI': c.get('dampModeI'), 'dampModeJ': c.get('dampModeJ'), 'dampT1': c.get('dampT1'), 'dampT2': c.get('dampT2'),
               'collapseDrift': float(c.get('collapseDrift', 0.10)), 'comps': [], 'func2': None, 'func3': None}
         try:
             res = case_th(c2)
@@ -1673,7 +1707,8 @@ def main():
             tests = {'materials': material_tests(), 'sections': section_tests()}
         except Exception as ex:
             log('  ! material/section tests skipped:', ex)
-    todo = [c for c in m['cases'] if not (want and c['name'] not in want) and RUNNERS.get(c['type']) and c.get('run') not in (False, 'tidak')]
+    # --cases names the cases explicitly (also cases switched off in the model); otherwise the cases marked to run
+    todo = [c for c in m['cases'] if RUNNERS.get(c['type']) and ((c['name'] in want) if want else c.get('run') not in (False, 'tidak'))]
     PROG['nc'] = max(1, len(todo))
     def ck(name, partial):
         pc = dict(results)

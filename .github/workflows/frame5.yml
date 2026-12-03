@@ -21,6 +21,8 @@ jobs:
           - { model: g, case: PUSH-X }
           - { model: g, case: NLTHA-ChiChi-X3 }
           - { model: g, case: NLTHA-ElCentro-X2 }
+          - { model: g, case: NLTHA-ElCentro-X2-MODAL }
+          - { model: g, case: NLTHA-ElCentro-X2-KINIT }
           - { model: f, case: PUSH-X }
           - { model: f, case: NLTHA-ChiChi-X3 }
     steps:
