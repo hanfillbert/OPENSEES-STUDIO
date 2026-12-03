@@ -63,7 +63,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | G4 | Desain otomatis kolom beton (ACI 318-19 §10, §18.7): tulangan memanjang dari P–M–M, sengkang Ash, kolom kuat–balok lemah 1,2 | P | ✓ 1.8 |
 | G5 | Desain otomatis baja (AISC 360-16 Ch. E/F/G/H + AISC 341-16 SMF/SCBF): profil teringan dari database yang lolos, rasio kekompakan seismik, SCWB, kelangsingan bresing | P | ✓ 1.8 |
 | G6 | Hasil desain → model nonlinear satu klik: fiber beton terkekang Mander dari sengkang hasil desain, sendi IMK otomatis, fiber baja Steel02/Steel4/UVC; siklus desain–analisis ulang sampai stabil | R/P | ◐ 1.8 (satu klik ke fiber/sendi; siklus ulang masih manual) |
-| G7 | Laporan desain (per elemen, rasio, tulangan / profil terpilih) siap cetak | P | ○ |
+| G7 | Laporan desain (per elemen, rasio, tulangan / profil terpilih) siap cetak | P | ✓ (di dalam I3: ringkasan + lampiran) |
 
 ## Fase H — melengkapi alur desain → kinerja (permintaan 3 Des 2026, setelah fase G)
 
@@ -82,7 +82,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 |---|---|---|---|
 | I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ✓ |
 | I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ✓ (EBF link dan BRB belum didesain) |
-| I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ○ |
+| I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ✓ |
 
 ## Fase T — Show Tables lengkap (permintaan 3 Des 2026, setelah I1)
 
@@ -135,4 +135,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1** ✓ → **T1–T3** → **I2–I3** → H2 → G7 (masuk I3) → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1** ✓ → **T1–T3** → **I2–I3** ✓ → **H2** → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.

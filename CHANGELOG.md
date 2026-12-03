@@ -1,6 +1,13 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Structural report, consultant style (Word / PDF).** File › Structural Report (Word / PDF)… writes a report from the model and the loaded results, in English or Bahasa Indonesia.
+  - Contents: cover, table of contents, project and codes, materials, model with the current 3D view, loads, seismic design data, design spectrum (figure), mass, load cases and combinations.
+  - Results: modal periods and mass participation; static base shear (SNI 1726 §7.8: Ta = Ct·hn^x, Cu·Ta, Cs limits) against the response-spectrum base shear, with the §7.9.1.4 scale factor; story forces; drift with a chart; P-Δ stability θ (§7.8.7); irregularities.
+  - Design: count of OK / NOT OK and the members with the highest D/C for concrete beams, columns and joints, steel frames and steel moment connections (key columns; the full tables go in an optional appendix, split into column groups).
+  - Nonlinear: pushover curve and summary, time-history peaks, plastic hinges, when these cases exist. Conclusions list the checks that fail.
+  - Word file (.docx) with heading styles, a filled table of contents (Update Field adds page numbers), repeated table header rows, page numbers in the footer and figures. HTML version for Print › Save as PDF.
+  - Numbers are right-aligned and text is left-aligned in tables. The report says that the engineer of record must check it.
 - **System-based design rules (SRPMK / SRPMM / SRPMB, SRBKK / SRBKB, SRBE, BRBF).** The structural system chosen in Define › Seismic Design Data sets the rules of the concrete checks (Design tables) and the defaults of the auto-design. The auto-design window has two new choices, *RC rules* and *Steel system*, which replace the old *System*.
   - RC SMF (ACI 318-19 §18.6–18.7) works as before.
   - RC IMF (§18.4):

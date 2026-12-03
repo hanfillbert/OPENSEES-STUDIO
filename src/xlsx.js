@@ -10,11 +10,11 @@
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const enc = new TextEncoder();
-  function zip(files) { // files: [{ name, data: string }]
+  function zip(files, mime) { // files: [{ name, data: string | Uint8Array }]
     const parts = [], central = []; let off = 0;
     const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
     files.forEach(f => {
-      const nm = enc.encode(f.name), dt = enc.encode(f.data), c = crc32(dt);
+      const nm = enc.encode(f.name), dt = f.data instanceof Uint8Array ? f.data : enc.encode(f.data), c = crc32(dt);
       const hdr = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dt.length), ...u32(dt.length), ...u16(nm.length), ...u16(0)]);
       parts.push(hdr, nm, dt);
       central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dt.length), ...u32(dt.length), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
@@ -22,7 +22,7 @@
     });
     const csize = central.reduce((a, b) => a + b.length, 0);
     const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(csize), ...u32(off), ...u16(0)]);
-    return new Blob([...parts, ...central, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob([...parts, ...central, end], { type: mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const colName = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
@@ -39,7 +39,7 @@
     });
     out.push('</sheetData></worksheet>'); return out.join('');
   }
-  const X = OS.XLSX = {};
+  const X = OS.XLSX = {}; X.zip = zip;   // zip also used by the Word report (docx)
   X.blob = (sheets) => {
     const used = new Set(), names = sheets.map((s, i) => { let n = String(s.name || 'Sheet' + (i + 1)).replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31).trim() || 'Sheet' + (i + 1); let k = 2; while (used.has(n.toLowerCase())) n = n.slice(0, 28) + ' ' + k++; used.add(n.toLowerCase()); return n; });
     const files = [
