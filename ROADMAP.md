@@ -57,7 +57,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 
 | # | Butir | R/P | Status |
 |---|---|---|---|
-| G1 | Pustaka material baja OpenSees 3.8 lengkap untuk gedung: Steel4 (isotropik + kinematik), UVCuniaxial (Hartloper–de Castro–Lignos), Dodd_Restrepo dan ReinforcingSteel dengan tekuk tulangan (GABuck) untuk tulangan, SteelFractureDI (fraktur bresing), Hardening, SteelBRB — hanya yang benar-benar ada di OpenSees 3.8 (dicek dengan OpenSeesPy 3.8) | R/P | ▶ |
+| G1 | Pustaka material baja OpenSees 3.8 lengkap untuk gedung: Steel4 (isotropik + kinematik), UVCuniaxial (Hartloper–de Castro–Lignos), Dodd_Restrepo dan ReinforcingSteel dengan tekuk tulangan (DMBuck/GABuck) dan fatigue untuk tulangan, SteelFractureDI (fraktur bresing), Hardening — hanya yang benar-benar ada di OpenSees 3.8 (dicek dengan OpenSeesPy 3.8) | R/P | ✓ 1.8 (SteelBRB tidak dipakai karena tidak terdokumentasi; BRB memakai Steel4) |
 | G2 | Label desain ACI 318-19 / AISC 360-16 di menu, tabel dan laporan (pengecekan lama dipertahankan) | P | ○ |
 | G3 | Desain otomatis balok beton SRPMK (ACI 318-19 §9, §18.6): tulangan atas/bawah per ujung–tengah, sengkang, syarat daktail | P | ○ |
 | G4 | Desain otomatis kolom beton (ACI 318-19 §10, §18.7): tulangan memanjang dari P–M–M, sengkang Ash, kolom kuat–balok lemah 1,2 | P | ○ |

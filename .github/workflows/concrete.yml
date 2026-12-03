@@ -57,3 +57,7 @@ jobs:
         run: |
           node test/uniax_lib.js
           python -u tools/test_uniaxial.py test/uniax_cases.json
+      - name: Steel material library (Steel4, UVC, fracture, Dodd-Restrepo, rebar buckling)
+        run: |
+          node test/steel_lib.js
+          python -u tools/test_steel_lib.py test/steel_lib_cases.json

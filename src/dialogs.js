@@ -234,7 +234,7 @@
         ['hdr', 'Concrete arguments', 'hdr', null, mdl('Concrete01', 'Concrete02')], ['fc', "f'c (compression, positive)", 'num', UN, mdl('Concrete01', 'Concrete02')], ['ec0', "εc0 at f'c", 'num', '', mdl('Concrete01', 'Concrete02')],
         ['fcuRatio', "fcu / f'c (residual)", 'num', '', mdl('Concrete01', 'Concrete02')], ['ecu', 'εcu (crushing)', 'num', '', mdl('Concrete01', 'Concrete02')],
         ['ftRatio', "ft / f'c", 'num', '', mdl('Concrete02')], ['lambda', 'λ (unloading ratio)', 'num', '', mdl('Concrete02')], ['Ets', 'Ets softening (0 = ft/0.002)', 'num', UN, mdl('Concrete02')],
-        ['hdr', 'Steel arguments', 'hdr', null, mdl('Steel01', 'Steel02')], ['fy', 'fy', 'num', UN, mdl('Steel01', 'Steel02')], ['fu', 'fu (info)', 'num', UN, o => isS(o)], ['b', 'b = Esh/E0', 'num', '', mdl('Steel01', 'Steel02')],
+        ['hdr', 'Steel arguments', 'hdr', null, mdl('Steel01', 'Steel02')], ['fy', 'fy', 'num', UN, mdl('Steel01', 'Steel02')], ['fu', 'fu (info)', 'num', UN, o => isS(o) && !(OS.Mat.schema[o.model] || []).some(x => x[0] === 'fu')], ['b', 'b = Esh/E0', 'num', '', mdl('Steel01', 'Steel02')],
         ['R0', 'R0', 'num', '', mdl('Steel02')], ['cR1', 'cR1', 'num', '', mdl('Steel02')], ['cR2', 'cR2', 'num', '', mdl('Steel02')],
         ['epsyP', 'εy positive', 'num', '', mdl('ElasticPP')], ['epsyN', 'εy negative', 'num', '', mdl('ElasticPP')],
         ['Fy', 'Fy (yield force, sign = gap direction)', 'num', '', mdl('ElasticPPGap')], ['gap', 'gap (sign = direction)', 'num', '', mdl('ElasticPPGap')],
@@ -246,6 +246,7 @@
           : k === 'dmgType' ? [k, lab, 'select', ['energy', 'cycle'], mdl(md)]
           : k === 'frpMode' ? [k, lab, 'select', ['JacketC', 'Ultimate', 'None'], mdl(md)]
           : k === 'pts' ? [k, lab, 'text', null, mdl(md)]
+          : OS.Mat.choices && OS.Mat.choices[k] ? [k, lab, 'select', OS.Mat.choices[k], mdl(md)]
           : [k, lab, 'num', st ? UN : '', mdl(md)])))),
       extra: (o, redraw) => {
         // defaults when switching type / model
@@ -254,12 +255,13 @@
         if (isU(o)) { const c = OS.uniCat(M(), o); if (o.cat !== c) o.cat = c; if (!OS.UNI_CATS[c].models.includes(o.model)) { o.model = OS.UNI_CATS[c].models[0]; setTimeout(redraw, 0); } }
         else if (!(OS.Mat.models[o.type] || []).includes(o.model)) { o.model = (OS.Mat.models[o.type] || ['Elastic'])[0]; setTimeout(redraw, 0); }
         const sd = {}; (OS.Mat.schema[o.model] || []).forEach(([k, , d]) => { if (k !== 'E' && k !== 'inner') sd[k] = d; }); if (o.model === 'MinMax' && !o.inner) { const c = M().materials.find(x => x.name !== o.name && x.model !== 'MinMax'); if (c) sd.inner = c.name; }
+        if (o.model === 'UVCuniaxial' && OS.Mat.uvcPresets[o.uvcPreset] && o._uvcApplied !== o.uvcPreset) { OS.Mat.uvcKeys.forEach((k, i) => { o[k] = OS.Mat.uvcPresets[o.uvcPreset][i]; }); o._uvcApplied = o.uvcPreset; setTimeout(redraw, 0); }
         let ch = false; Object.entries(Object.assign(sd, dflt[o.model] || {})).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (o.E === undefined) { o.E = isC(o) ? 25743 : isU(o) ? 1e4 : 200000; ch = true; } if (ch) setTimeout(redraw, 0);
         const p = o.proto = o.proto || OS.Mat.defaultProto(o);
         // ---- parameter calculator: a few inputs → every argument of the chosen model (with the formulas used)
         let calcBox = null;
         if (o.autoFrom) calcBox = h('div', { class: 'note' }, `This plastic-hinge material is generated automatically by frame section '${o.autoFrom}' (Behavior = Hinge, Hinge properties = Automatic IMK from this section). Edit ν, L, θu or the reinforcement there — changes made here are overwritten the next time that section is opened. To keep your own values, set that section to 'Choose a material' first.`);
-        if (!o.autoFrom && (isC(o) || isS(o) || isU(o))) {
+        if (!o.autoFrom && o.model !== 'UVCuniaxial' && (isC(o) || isS(o) || isU(o))) {   // UVC: the calibrated presets replace the calculator
           // saved with the material: inputs, overrides (key → value the user wants instead of the generated one), auto flag
           const cs = o.calc = o.calc || {};
           const ci = cs.in = cs.in || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }

@@ -15,10 +15,29 @@
     // FRPConfinedConcrete02: the documentation lists ec0 / ecu as positive, but OpenSees 3.8 returns ~0 compressive stress then;
     // with ec0 and ecu NEGATIVE it works (CI 'Concrete materials', Dec 2026), so they are sent negative.
     Concrete: ['Concrete02', 'Concrete01', 'Concrete04', 'Concrete06', 'Concrete07', 'ConcreteCM', 'ConcreteD', 'FRPConfinedConcrete02', 'Concrete02IS', 'Concrete01WithSITC', 'ASDConcrete1D', 'Elastic'],
-    Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Elastic'],
-    Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Elastic'],
-    Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF'],
+    Rebar: ['Steel02', 'Steel01', 'SteelMPF', 'ReinforcingSteel', 'Dodd_Restrepo', 'Steel4', 'Elastic'],
+    Steel: ['Steel02', 'Steel01', 'SteelMPF', 'Steel4', 'UVCuniaxial', 'SteelFractureDI', 'Hardening', 'Elastic'],
+    Uniaxial: ['Elastic', 'ElasticPP', 'Steel01', 'Steel02', 'Hysteretic', 'IMKPeakOriented', 'ModIMKPeakOriented', 'Pinching4', 'BoucWen', 'MultiLinear', 'ViscousDamper', 'ElasticPPGap', 'ENT', 'MinMax', 'Concrete01', 'Concrete02', 'Concrete04', 'SteelMPF', 'Steel4', 'UVCuniaxial', 'SteelFractureDI', 'Hardening'],
   };
+  // UVCuniaxial parameters calibrated by Hartloper, de Castro e Sousa & Lignos (2021) on true stress–strain coupon tests
+  // (OpenSees wiki, UVCuniaxial page; 2 backstresses). E in MPa (table gives GPa), stresses MPa. Values are for the tested samples.
+  Mat.uvcPresets = {
+    'A992 Gr. 50 (W14X82 web)': [210740, 378.83, 122.63, 19.74, 143.49, 248.14, 31638.00, 277.32, 1548.60, 9.04],
+    'A992 Gr. 50 (W14X82 flange)': [191020, 373.72, 141.47, 15.20, 135.95, 211.16, 25621.00, 235.12, 942.18, 3.16],
+    'A500 Gr. B (HSS305X16)': [191210, 324.09, 228.02, 0.11, 50.41, 270.40, 17707.00, 207.18, 1526.20, 6.22],
+    'S355J2+N (25 mm plate)': [197410, 338.80, 134.34, 14.71, 133.75, 229.25, 26242.00, 199.04, 2445.30, 11.66],
+    'S355J2+N (50 mm plate)': [185970, 332.18, 120.48, 8.14, 93.15, 261.75, 21102.00, 173.60, 2300.60, 10.42],
+    'S355J2+N (HEB500 flange)': [192130, 315.04, 138.01, 11.36, 96.16, 223.66, 18587.84, 257.31, 1351.98, 6.52],
+    'S355J2+N (HEB500 web)': [199680, 334.94, 139.32, 14.07, 120.33, 274.73, 28528.03, 315.17, 2569.45, 24.68],
+    'S460NL (25 mm plate)': [187610, 439.20, 97.35, 14.02, 136.64, 226.40, 26691.00, 188.75, 2892.40, 10.44],
+    'S690QL (25 mm plate)': [188630, 685.39, 0.11, 0.11, 132.30, 285.15, 34575.00, 185.16, 3154.20, 20.14],
+    'BCP325 (22 mm plate)': [178610, 368.03, 112.25, 10.78, 105.95, 221.92, 20104.00, 200.43, 2203.00, 11.76],
+    'BCR295 (HSS350X22)': [178740, 412.21, 0.09, 0.09, 103.30, 212.83, 20750.59, 225.26, 1245.04, 2.09],
+    'HYP400 (27 mm plate)': [189360, 454.46, 62.63, 16.57, 109.28, 145.74, 13860.00, 141.61, 1031.10, 3.53],
+  };
+  Mat.uvcKeys = ['E', 'fy', 'QInf', 'bUVC', 'DInf', 'aUVC', 'C1', 'g1', 'C2', 'g2'];
+  // choices for string fields of the schemas (dialog select boxes)
+  Mat.choices = { uvcPreset: ['(own values)'].concat(Object.keys(Mat.uvcPresets)), s4iso: ['tidak', 'ya'], s4ult: ['tidak', 'ya'], rsBuck: ['none', 'DMBuck (Dhakal–Maekawa)', 'GABuck (Gomes–Appleton)'], rsFat: ['tidak', 'ya'] };
   // argument schemas for models whose arguments are passed straight through (order = OpenSees order).
   // s: true marks stress-like values that are entered in MPa for section materials (converted to kN/m²).
   // Sources: OpenSeesPy documentation pages of each material.
@@ -40,7 +59,29 @@
       ['tfrp', 'FRP thickness t (mm)', 1.0], ['Efrp', 'FRP modulus Efrp (MPa)', 230000], ['erup', 'hoop rupture strain εh,rup', 0.009], ['Rcol', 'column radius R (mm)', 250],
       ['fcu', "fcu ultimate (MPa, positive; Ultimate mode)", 50], ['ecu', 'εcu ultimate (Ultimate mode)', 0.015], ['ftRatio', "ft / f'c", 0.1], ['EtsRatio', 'Ets / Ec (tension softening)', 0.05]],
     Concrete04: [['fc', "f'c (positive)", 30, 1], ['ec0', 'εc at peak', 0.002], ['ecu', 'εcu', 0.004], ['E', 'Ec', 25743, 1], ['ftRatio', "ft / f'c", 0.1], ['et', 'εt end of tension softening (≥ ~8 ft/Ec; 0.0002 caused non-convergence)', 0.001], ['beta', 'beta (residual tension)', 0.1]],
-    ReinforcingSteel: [['fy', 'fy', 420, 1], ['fu', 'fu', 525, 1], ['E', 'Es', 200000, 1], ['Esh', 'Esh', 4000, 1], ['eps_sh', 'εsh (onset of hardening)', 0.01], ['eps_ult', 'εult', 0.1]],
+    ReinforcingSteel: [['fy', 'fy', 420, 1], ['fu', 'fu', 525, 1], ['E', 'Es', 200000, 1], ['Esh', 'Esh', 4000, 1], ['eps_sh', 'εsh (onset of hardening)', 0.01], ['eps_ult', 'εult', 0.1],
+      ['rsBuck', 'Bar buckling', 'none'], ['lsr', 'lsr = s/db slenderness (tie spacing / bar diameter)', 6], ['rsAlpha', 'DMBuck α (1.0 linear hardening, 0.75 elastic-perfectly plastic)', 1.0],
+      ['gaBeta', 'GABuck β amplification', 1.0], ['gaR', 'GABuck r reduction (0–1)', 0.0], ['gaGamma', 'GABuck γ buckling constant', 0.5],
+      ['rsFat', 'Coffin–Manson fatigue and cyclic strength loss (-CMFatigue)', 'tidak'], ['cmCf', 'Cf (suggested 0.26)', 0.26], ['cmAlpha', 'α (suggested 0.506)', 0.506], ['cmCd', 'Cd (suggested 0.389; 0 = no strength loss)', 0.389]],
+    // Steel4 (Zsarnóczay): uniaxialMaterial Steel4 tag fy E0 -kin b_k R0 r1 r2 <-iso b_i rho_i b_l R_i l_yp> <-ult fu R_u> -mem cycNum
+    // (OpenSees wiki: recommended R0 = 20, r1 = 0.90, r2 = 0.15; no documented defaults for the -iso and -ult values — enter them)
+    Steel4: [['fy', 'fy (tension = compression)', 355, 1], ['b', 'b_k kinematic hardening ratio Ek/E0', 0.01], ['R0', 'R0', 20], ['cR1', 'r1', 0.90], ['cR2', 'r2', 0.15],
+      ['s4iso', 'Isotropic hardening (-iso)', 'tidak'], ['s4bi', 'b_i initial isotropic hardening ratio', 0], ['s4rhoi', 'ρ_i intersection of the asymptotes', 0], ['s4bl', 'b_l saturated hardening ratio', 0], ['s4Ri', 'R_i transition', 0], ['s4lyp', 'l_yp yield plateau length (× εy)', 0],
+      ['s4ult', 'Ultimate strength limit (-ult)', 'tidak'], ['fu', 'fu', 490, 1], ['s4Ru', 'R_u transition to fu', 0], ['s4mem', 'memory: expected half-cycles (-mem; 0 = off)', 50]],
+    // UVCuniaxial (Hartloper, de Castro e Sousa & Lignos 2021): tag E fy QInf b DInf a N C1 γ1 C2 γ2 — true stress–strain
+    UVCuniaxial: [['uvcPreset', 'Calibrated steel (fills the values below)', '(own values)'], ['fy', 'fy initial yield stress', 378.83, 1], ['QInf', 'Q∞ isotropic hardening (max increase of fy)', 122.63, 1], ['bUVC', 'b saturation rate of Q∞', 19.74],
+      ['DInf', 'D∞ yield-plateau (discontinuous yielding) drop, 0 = off', 143.49, 1], ['aUVC', 'a saturation rate of D∞ (> 0)', 248.14], ['C1', 'C1 kinematic hardening 1', 31638.0, 1], ['g1', 'γ1', 277.32], ['C2', 'C2 kinematic hardening 2', 1548.6, 1], ['g2', 'γ2', 9.04]],
+    // SteelFractureDI (Steel02 + ductile fracture index): tag Fy FyC E b R0 cR1 cR2 a1 a2 a3 a4 σcr β σmin FI_lim
+    SteelFractureDI: [['fy', 'Fy tension yield', 355, 1], ['fyc', 'FyC compression yield (0 = Fy)', 0, 1], ['b', 'b strain-hardening ratio', 0.01], ['R0', 'R0 (10–20)', 20], ['cR1', 'cR1', 0.925], ['cR2', 'cR2', 0.15],
+      ['a1', 'a1 isotropic hardening', 0.08], ['a2', 'a2', 1.0], ['a3', 'a3', 0.08], ['a4', 'a4', 1.0],
+      ['sigcr', 'σcr critical stress of the fracture criterion (0 = 2·Fy, ratio of the documentation example — calibrate)', 0, 1], ['betaF', 'β asymmetry of the fracture criterion (0–1)', 0.8],
+      ['sigmin', 'σmin stress below which no damage accumulates (0 = Fy/3, ratio of the documentation example)', 0, 1], ['FIlim', 'FI_lim fracture index limit', 1.0]],
+    // Hardening (J2 1-D plasticity): tag E σy H_iso H_kin <η>
+    Hardening: [['fy', 'σy yield stress', 355, 1], ['Hiso', 'H_iso isotropic hardening modulus', 0, 1], ['Hkin', 'H_kin kinematic hardening modulus (e.g. 0.01·E)', 2000, 1], ['eta', 'η viscosity (0 = rate independent)', 0]],
+    // Dodd_Restrepo rebar: tag Fy Fsu ESH ESU Youngs ESHI FSHI <OmegaFac>
+    Dodd_Restrepo: [['fy', 'fy', 420, 1], ['fu', 'fsu ultimate strength', 630, 1], ['eps_sh', 'εsh onset of hardening', 0.01], ['eps_ult', 'εsu strain at fsu', 0.1],
+      ['eshi', 'εshi point on the hardening curve (0 = (εsu + 5εsh)/6, recommended range [(εsu+5εsh)/6, (εsu+3εsh)/4])', 0], ['fshi', 'fshi stress at εshi (0 = Mander (1984) curve with Esh below)', 0, 1],
+      ['Esh', 'Esh hardening slope for the Mander curve estimate', 4000, 1], ['omega', 'Ω roundness of the Bauschinger curve (0.75–1.15)', 1.0]],
     SteelMPF: [['fy', 'fy+', 420, 1], ['fyn', 'fy− (positive)', 420, 1], ['E', 'E0', 200000, 1], ['b', 'b+', 0.01], ['bn', 'b−', 0.01], ['R0', 'R0', 20], ['cR1', 'cR1', 0.925], ['cR2', 'cR2', 0.15]],
     // OpenSees ≥ 3.6: uniaxialMaterial IMKPeakOriented $tag $Ke $dp+ $dpc+ $du+ $Fy+ $FmaxFy+ $FresFy+ $dp− $dpc− $du− $Fy− $FmaxFy− $FresFy− $ΛS $ΛC $ΛA $ΛK $cS $cC $cA $cK $D+ $D− (all positive)
     IMKPeakOriented: [['Ke', 'Ke elastic stiffness', 50000], ['dp_pos', 'θp+ pre-capping plastic rotation', 0.03], ['dpc_pos', 'θpc+ post-capping rotation', 0.1], ['du_pos', 'θu+ ultimate rotation', 0.2],
@@ -73,7 +114,12 @@
     ElasticPPGap: 'Elastic-plastic with a gap: impact/bearings.',
     ENT: 'Elastic, no tension (compression only).',
     Concrete04: 'Popovics concrete with exponential tension. Suits a Mander-confined core.',
-    ReinforcingSteel: 'Chang & Mander rebar: yield plateau, strain hardening to fu, Bauschinger effect. Buckling/fatigue options not used.',
+    ReinforcingSteel: 'Chang & Mander rebar: yield plateau, strain hardening to fu, Bauschinger effect. Optional bar buckling (Dhakal–Maekawa or Gomes–Appleton, slenderness lsr = s/db) and Coffin–Manson low-cycle fatigue with cyclic strength loss (suggested constants of Brown & Kunnath 2000 for bars with lsr = 6 — calibrate for bars in concrete).',
+    Dodd_Restrepo: 'Dodd & Restrepo-Posada (1995) rebar: yield plateau, hardening curve through (εshi, fshi), Bauschinger curve with roundness Ω; works in natural (true) strain.',
+    Steel4: 'Steel4 (Zsarnóczay 2013): Menegotto–Pinto kinematic hardening plus optional isotropic hardening (yield plateau, saturation) and an ultimate strength limit. Suited to buckling-restrained braces and cyclic steel fibers.',
+    UVCuniaxial: 'Updated Voce–Chaboche (Hartloper, de Castro e Sousa & Lignos 2021): combined isotropic / kinematic hardening calibrated for structural steels under large cyclic strains, with the yield-plateau (discontinuous yielding) drop. Parameters are for TRUE stress–strain; presets from the OpenSees wiki table (values of the tested samples).',
+    SteelFractureDI: 'Steel02 with a ductile fracture index (stress-weighted damage): when the index reaches FI_lim the tensile capacity drops to zero. For brace fracture in concentrically braced frames; σcr and σmin need calibration.',
+    Hardening: 'Rate-independent 1-D J2 plasticity with linear isotropic and kinematic hardening (optional viscosity η).',
     SteelMPF: 'Menegotto-Pinto (Filippou) with separate tension and compression parameters.',
     IMKPeakOriented: 'Ibarra-Medina-Krawinkler plastic hinge, peak-oriented (current OpenSees version): capping, post-capping, residual and cyclic deterioration (reference energy = Λ·My). All values positive. For beam/column moment hinges (M–θ).',
     Concrete06: 'Thorenfeldt-type compression curve (Popovics family) with plastic strains in compression and tension and a tension-stiffening branch (exponent b).',
@@ -92,6 +138,14 @@
     MinMax: 'Wrapper: the inner material fails (force = 0) when the strain leaves [min, max].',
   };
 
+  // Dodd_Restrepo arguments (MPa): εshi defaults to the lower end of the recommended range (εsu + 5εsh)/6; fshi on the
+  // Mander (1984) hardening curve f = fsu + (fy − fsu)·((εsu − ε)/(εsu − εsh))^p with p = Esh·(εsu − εsh)/(fsu − fy)
+  Mat.doddRestrepo = (m) => {
+    const fy = +m.fy, fu = +m.fu || 1.5 * fy, esh = +(m.eps_sh ?? 0.01), esu = +(m.eps_ult ?? 0.1), Esh = +m.Esh || 4000;
+    const eshi = +m.eshi || (esu + 5 * esh) / 6, p = Esh * (esu - esh) / Math.max(1e-9, fu - fy);
+    const fshi = +m.fshi || fu + (fy - fu) * Math.pow(Math.max(0, (esu - eshi) / (esu - esh)), p);
+    return { fu, esh, esu, eshi: +eshi.toPrecision(6), fshi: +fshi.toPrecision(6), omega: +(m.omega ?? 1), p };
+  };
   // ---------- OpenSees arguments (units kN, m; section materials are entered in MPa) ----------
   Mat.uniax = (m, conf, opt) => {
     // opt.ecu: crushing strain of the confined core (e.g. from Mander); otherwise max(0.012, 3 εcu) when K > 1
@@ -134,7 +188,24 @@
         const fc = m.fc * f, ecu = m.ecu || 0.004;
         const a4 = [-K * fc, -(m.ec0 || 0.002) * (1 + 5 * (K - 1)), -EU(ecu, K), m.E * f];
         return { type: 'Concrete04', args: +(m.ftRatio ?? 0.1) > 0 ? a4.concat([(m.ftRatio ?? 0.1) * fc, +(m.et ?? 0.001), +(m.beta ?? 0.1)]) : a4 }; }   // ft = 0 → no-tension form
-      case 'ReinforcingSteel': return { type: 'ReinforcingSteel', args: [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)] };
+      case 'ReinforcingSteel': { const a = [m.fy * f, (m.fu || m.fy * 1.25) * f, m.E * f, (m.Esh || m.E * 0.02) * f, +(m.eps_sh ?? 0.01), +(m.eps_ult ?? 0.1)], bk = String(m.rsBuck || 'none');
+        if (/^DMBuck/.test(bk)) a.push('-DMBuck', +(m.lsr ?? 6), +(m.rsAlpha ?? 1));
+        else if (/^GABuck/.test(bk)) a.push('-GABuck', +(m.lsr ?? 6), +(m.gaBeta ?? 1), +(m.gaR ?? 0), +(m.gaGamma ?? 0.5));
+        if (m.rsFat === 'ya') a.push('-CMFatigue', +(m.cmCf ?? 0.26), +(m.cmAlpha ?? 0.506), +(m.cmCd ?? 0.389));
+        return { type: 'ReinforcingSteel', args: a }; }
+      case 'Steel4': {
+        const a = [m.fy * f, m.E * f, '-kin', +(m.b ?? 0.01), +(m.R0 ?? 20), +(m.cR1 ?? 0.9), +(m.cR2 ?? 0.15)];
+        if (m.s4iso === 'ya' && +m.s4bi > 0) a.push('-iso', +m.s4bi, +m.s4rhoi, +m.s4bl, +m.s4Ri || 1, +m.s4lyp || 0);
+        if (m.s4ult === 'ya' && +m.fu > m.fy && +m.s4Ru > 0) a.push('-ult', m.fu * f, +m.s4Ru);
+        a.push('-mem', Math.round(+(m.s4mem ?? 50)));
+        return { type: 'Steel4', args: a }; }
+      case 'UVCuniaxial': { const g = (k, d) => +(m[k] ?? d);
+        return { type: 'UVCuniaxial', args: [m.E * f, m.fy * f, g('QInf', 0) * f, Math.max(1e-6, g('bUVC', 1)), g('DInf', 0) * f, Math.max(1e-6, g('aUVC', 1)), 2, g('C1', 0) * f, g('g1', 1), g('C2', 0) * f, g('g2', 1)] }; }
+      case 'SteelFractureDI': { const g = (k, d) => +(m[k] ?? d), fy = +m.fy;
+        return { type: 'SteelFractureDI', args: [fy * f, (+m.fyc || fy) * f, m.E * f, g('b', 0.01), g('R0', 20), g('cR1', 0.925), g('cR2', 0.15), g('a1', 0.08), g('a2', 1), g('a3', 0.08), g('a4', 1),
+          (+m.sigcr || 2 * fy) * f, g('betaF', 0.8), (+m.sigmin || fy / 3) * f, g('FIlim', 1)] }; }
+      case 'Hardening': return { type: 'Hardening', args: [m.E * f, m.fy * f, +(m.Hiso ?? 0) * f, +(m.Hkin ?? 0.01 * m.E) * f].concat(+m.eta ? [+m.eta] : []) };
+      case 'Dodd_Restrepo': { const d = Mat.doddRestrepo(m); return { type: 'Dodd_Restrepo', args: [m.fy * f, d.fu * f, d.esh, d.esu, m.E * f, d.eshi, d.fshi * f, d.omega] }; }
       case 'SteelMPF': return { type: 'SteelMPF', args: [m.fy * f, (m.fyn || m.fy) * f, m.E * f, m.b ?? 0.01, m.bn ?? m.b ?? 0.01, m.R0 ?? 20, m.cR1 ?? 0.925, m.cR2 ?? 0.15] };
       case 'IMKPeakOriented': return { type: 'IMKPeakOriented', args: Mat.schema.IMKPeakOriented.map(([k, , d]) => Math.abs(+(m[k] ?? d))) };
       case 'ModIMKPeakOriented': return { type: 'ModIMKPeakOriented', args: Mat.schema.ModIMKPeakOriented.map(([k, , d]) => +(m[k] ?? d)) };
@@ -582,6 +653,9 @@
       case 'ElasticPP': case 'Elastic': case 'ENT': return a[0];
       case 'Steel01': case 'Steel02': return a[1];
       case 'SteelMPF': return a[2];
+      case 'Steel4': case 'Hardening': case 'UVCuniaxial': return a[0];
+      case 'SteelFractureDI': return a[2];
+      case 'Dodd_Restrepo': return a[4];
       default: return (m.E || 0) * f;
     }
   };
