@@ -80,9 +80,21 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 
 | # | Butir | R/P | Status |
 |---|---|---|---|
-| I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ○ |
+| I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ✓ |
 | I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ○ |
 | I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ○ |
+
+## Fase T — Show Tables lengkap (permintaan 3 Des 2026, setelah I1)
+
+Melengkapi Show Tables sampai setara daftar tabel perangkat lunak gedung pada umumnya, sebatas yang relevan untuk OpenSees.
+
+| # | Butir | R/P | Status |
+|---|---|---|---|
+| T1 | Model: project information, material per jenis (beton, baja, tulangan, kurva tegangan-regangan), section per jenis (baja I, beton persegi/bulat, tulangan balok dan kolom), ukuran tulangan, panel zone, diaphragm, massa per group, load case per jenis (static, modal, RS, pushover, TH), fungsi RS/TH, releases, end offsets, local axes, connectivity per jenis (joint/balok/kolom/bresing), restraints, analysis options, seismic design data, material list per story / jenis objek / section | P | ○ |
+| T2 | Hasil: analysis messages, joint drift, story max/avg displacement, kecepatan/percepatan joint (relatif & absolut) dan story acceleration (TH), gaya elemen kolom/balok/bresing terpisah, element joint forces, modal load participation, modal participation factors, RS modal info, diaphragm forces | P | ○ |
+| T3 | Desain: preferensi desain ACI 318-19 / AISC 360-16, overwrites per elemen, kombinasi desain beton/baja, gaya desain balok/kolom/bresing, ringkasan & envelope baja (balok/kolom/bresing), ringkasan & envelope beton (lentur/geser balok, PMM & geser kolom), cek joint balok-kolom ACI §18.8 (baru) | P | ○ |
+| T4 | Ditunda sampai fiturnya ada: komposit, shear wall design, pelat & punching (H6), steel joist | — | ○ |
+Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, auto-mesh khusus.
 
 ## Fase C — fitur riset
 
@@ -123,4 +135,4 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1–I3** → H2 → G7 (masuk I3) → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1** ✓ → **T1–T3** → **I2–I3** → H2 → G7 (masuk I3) → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.

@@ -754,12 +754,13 @@
         const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Case / combination'), h('th', {}, 'Factor'), h('th', {}, '')));
         o.items.forEach((it, k) => { const s = h('select', { onchange: e => { it.c = e.target.value; } }); opts(o).forEach(p => s.append(h('option', { value: p }, p))); s.value = it.c; tb.append(h('tr', {}, h('td', { class: 'l' }, s), h('td', {}, h('input', { type: 'number', step: 'any', value: it.sf, onchange: e => { it.sf = parseFloat(e.target.value) || 0; } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); o.items.splice(k, 1); redraw(); } }, 'delete')))); });
         return h('div', {}, tb, h('div', { class: 'btns' }, btn('+ Add', () => { o.items.push({ c: opts(o)[0], sf: 1 }); redraw(); }),
-          btn('Generate SNI 1727/2847 combinations…', () => D.genCombos())),
+          btn('Generate code combinations (SNI 1726 / ASCE 7-16)…', () => { D.close(); OS.ComboGen.dialog(); })),
           h('div', { class: 'note' }, 'Combinations are computed in the runner from linear cases, nonlinear static (final state) and response spectrum (± envelope). A combination may use combinations listed above it. Pushover and NLTHA are not combined.'));
       },
     });
   };
-  D.genCombos = () => {
+  D.genCombos = () => OS.ComboGen ? OS.ComboGen.dialog() : D.genCombosOld();
+  D.genCombosOld = () => {
     const m = M(); const has = n => m.cases.some(c => c.name === n);
     const D_ = ['DEAD', 'SIDL'].filter(has), L = has('LIVE') ? 'LIVE' : null, EX = has('RSX') ? 'RSX' : null, EY = has('RSY') ? 'RSY' : null;
     if (!D_.length) return OS.say('Needs a DEAD case (and optionally SIDL, LIVE, RSX, RSY).');

@@ -111,7 +111,7 @@
           ['Spring Properties', [['Hinges, Springs, Gaps & Dampers (uniaxial laws)…', () => D.uniaxial()], ['Link / Support Spring Properties…', () => D.links()]]],
           ['Diaphragms…', () => D.diaphragms()], ['Pier Labels…', () => OS.Groups.definePiers()], ['Spandrel Labels…', () => OS.Groups.defineSpandrels()], '-', ['Group Definitions…', () => OS.Groups.defineGroups()], ['Section Cuts…', () => OS.Groups.defineCuts()], '-',
           ['Functions', [['Response Spectrum & Time History…', () => D.functions()], ['Import Ground Motion Record…', () => D.importGM ? D.importGM() : D.functions()]]], '-',
-          ['Mass Source…', () => D.massSource()], '-', ['Load Patterns…', () => D.patterns()], ['Load Cases…', () => D.cases()], ['Load Combinations…', () => D.combos()], ['Generate Code Combinations (SNI 1727 / 1726)…', () => D.genCombos ? D.genCombos() : D.combos()], '-',
+          ['Mass Source…', () => D.massSource()], '-', ['Load Patterns…', () => D.patterns()], ['Load Cases…', () => D.cases()], ['Load Combinations…', () => D.combos()], ['Seismic Design Data & Load Combinations (SNI 1726 / ASCE 7-16)…', () => OS.ComboGen.dialog()], '-',
           ['Stories & Grids…', () => D.storiesGrids()]]],
         ['Draw', [['Select Object', () => this.setTool('select')], '-',
           ['Draw Beam / Column / Brace Objects', [['Column', () => this.setTool('drawColumn')], ['Beam', () => this.setTool('drawBeam')], ['Brace', () => this.setTool('drawBrace')]]],
