@@ -97,6 +97,14 @@ Melengkapi Show Tables sampai setara daftar tabel perangkat lunak gedung pada um
 | T4 | Ditunda sampai fiturnya ada: komposit, shear wall design, pelat & punching (H6), steel joist | — | ○ |
 Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, auto-mesh khusus.
 
+## Fase V — validasi uji laboratorium (permintaan 3 Des 2026, prioritas tinggi)
+
+| # | Fitur | Untuk | Status |
+|---|---|---|---|
+| V1 | Editor protokol beban siklik terkontrol perpindahan / drift: tabel amplitudo × jumlah ulangan, protokol standar ACI 374.1-05 dan FEMA 461, impor riwayat perpindahan uji dari Excel/CSV (◐ pushover siklik amplitudo × target sudah ada) | R | ◐ |
+| V2 | Impor kurva histeresis eksperimen (CSV/Excel), overlay eksperimen vs OpenSees, metrik selisih: kekuatan puncak ±, kekakuan awal / secant, energi disipasi kumulatif, kekuatan per siklus | R | ○ |
+| V3 | Model benda uji: joint balok–kolom dengan elemen OpenSees yang ada (Joint2D, BeamColumnJoint — hanya model 2D, ndm 2; pada model 3D: pegas geser joint ala scissors model) dan dinding geser (MVLEM / SFI-MVLEM / shell berlapis yang sudah ada) | R | ○ |
+
 ## Fase X — evaluasi gedung eksisting (permintaan 3 Des 2026)
 
 | # | Fitur | Untuk | Status |
@@ -158,4 +166,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → **V1–V3 validasi uji lab** → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
