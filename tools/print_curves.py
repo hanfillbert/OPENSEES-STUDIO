@@ -33,6 +33,17 @@ for name, c in r['cases'].items():
         print('HINGES', name, 'n=%d yielded(B, thp>=2e-4)=%d thp>=0.005: %d thp>=0.01: %d max thp=%.5f rad' % (len(hm), sum(1 for v in hm if v >= 2e-4),
               sum(1 for v in hm if v >= 0.005), sum(1 for v in hm if v >= 0.01), max(hm)), 'first:', first)
         hz = (r.get('model') or {}).get('hingeZ')
+        hg = (r.get('model') or {}).get('hinges') or []
+        if len(hg) == len(hm):
+            # final state per hinge with the acceptance criteria of the model (same rule as OS.Hinge.classify)
+            cnt = {}
+            for v, g in zip(hm, hg):
+                ac, lv, best = g.get('ac') or {}, 'A', -1
+                for k, lim in (('B', 2e-4), ('IO', ac.get('IO')), ('LS', ac.get('LS')), ('CP', ac.get('CP')), ('C', ac.get('a')), ('E', ac.get('b'))):
+                    if lim and lim > 0 and abs(v) >= lim and lim >= best:
+                        lv, best = k, lim
+                cnt[lv] = cnt.get(lv, 0) + 1
+            print('HINGESTATES', name, ' '.join('%s=%d' % (k, cnt.get(k, 0)) for k in ('A', 'B', 'IO', 'LS', 'CP', 'C', 'E')))
     cv = c.get('curve')
     if not cv:
         continue

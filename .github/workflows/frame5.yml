@@ -1,0 +1,45 @@
+# 10-storey shear-wall building, NLTHA El Centro 1940 N-S, run with the REAL OpenSeesPy (A: lumped hinges, B: fiber)
+name: Frame 5 storeys examples (real OpenSees)
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only these jobs, e.g. "a:PUSH-COLLAPSE-X b:PUSH-COLLAPSE-X" (empty = all)'
+        required: false
+        default: ''
+  push:
+    branches: [main]
+    paths: ['test/ex_frame5.js', '.github/workflows/frame5.yml']
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: g, case: PUSH-X }
+          - { model: g, case: NLTHA-ChiChi-X3 }
+          - { model: g, case: NLTHA-ElCentro-X2 }
+          - { model: f, case: PUSH-X }
+          - { model: f, case: NLTHA-ChiChi-X3 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: pip install "openseespy>=3.8.0.0"
+      - run: node test/ex_frame5.js
+      - name: Run NLTHA with OpenSees
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == '' || contains(inputs.only, format('{0}:{1}', matrix.model, matrix.case)) }}
+        working-directory: test
+        shell: pwsh
+        run: |
+          $k = "${{ matrix.model }}"
+          python -u "b5${k}_val.py" "--out=b5${k}_res.json" "--cases=MODAL,${{ matrix.case }}" | Select-String -NotMatch '^@@[PS]'
+          if (-not (Test-Path "b5${k}_res.json")) { throw "no results" }
+          python ..\tools\print_curves.py "b5${k}_res.json" | ForEach-Object { "[b5$k] $_" }
+          node -e "const t=require('fs').readFileSync('b5${k}_res.json','utf8'); const r=JSON.parse(t); console.log('[b5${k}] GUI-READABLE JSON', (t.length/1e6).toFixed(1)+' MB', Object.keys(r.cases).map(k=>k+(r.cases[k].hist?'(hist)':'')+(r.cases[k].curve?'(curve)':'')+(r.cases[k].snaps?'('+r.cases[k].snaps.length+' snaps)':'')+(r.cases[k].ok===false?'(not ok: '+r.cases[k].msg+')':'')).join(', '))"
