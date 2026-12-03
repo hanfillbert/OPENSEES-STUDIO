@@ -34,7 +34,7 @@ def beamIntegration(tp,t,*a):
     if tp=='HingeRadau': assert len(a)==5 and a[0] in S['secs'] and a[2] in S['secs'] and a[4] in S['secs'] and a[1]>0 and a[3]>0,a
     else: assert len(a)==2 and a[0] in S['secs']
     S['integ'].add(t)
-def geomTransf(tp,t,*v): assert len(v)==3 and tp in('Linear','PDelta','Corotational'); S['transf'].add(t)
+def geomTransf(tp,t,*v): assert (len(v)==3 or (len(v)==10 and v[3]=='-jntOffset')) and tp in('Linear','PDelta','Corotational'),v; S['transf'].add(t)
 def element(tp,t,*a):
     assert t not in S['ele']
     if tp=='elasticBeamColumn': assert len(a)==9 and a[8] in S['transf'] and all(x>0 for x in a[2:8]),a

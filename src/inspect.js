@@ -14,7 +14,7 @@
     fix: ['nodeTag', 'ux (1 = fixed)', 'uy', 'uz', 'rx', 'ry', 'rz'],
     mass: ['nodeTag', 'mx (t)', 'my (t)', 'mz (t)', 'mrx (t·m²)', 'mry', 'mrz'],
     rigidDiaphragm: ['perpDirn (3 = floor ⟂ Z)', 'rNodeTag (retained / master)', 'cNodeTags… (constrained)'],
-    geomTransf: ['transfType', 'transfTag', 'vecxz_X', 'vecxz_Y', 'vecxz_Z (vector in the local x–z plane)'],
+    geomTransf: ['transfType', 'transfTag', 'vecxz_X', 'vecxz_Y', 'vecxz_Z (vector in the local x–z plane)', '-jntOffset', 'dXi (m, rigid offset at end i, global)', 'dYi', 'dZi', 'dXj (m, rigid offset at end j)', 'dYj', 'dZj'],
     'beamIntegration:Lobatto': ['type', 'integrationTag', 'secTag', 'N (integration points)'],
     'beamIntegration:HingeRadau': ['type', 'integrationTag', 'secTagI', 'lpI (m, plastic hinge length)', 'secTagJ', 'lpJ (m)', 'secTagInterior (elastic)'],
     'element:forceBeamColumn': ['eleType', 'eleTag', 'iNode', 'jNode', 'transfTag', 'integrationTag', '-iter', 'maxIter (element iterations)', 'tol'],

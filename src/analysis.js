@@ -645,6 +645,46 @@
     A.totalMass = Object.values(A.masses).reduce((a, b) => a + b, 0);
     // patterns with no loads still exist
     M.patterns.forEach(p => pat(p.name));
+    // ---------- rigid end offsets (Analysis Options › Rigid-zone factor; 0 = off) ----------
+    // End length offsets from the connectivity: a beam end is offset by half the extent of the widest column at the joint
+    // (measured along the beam), a column end by half the depth of the deepest beam (measured along the column).
+    // Offset in OpenSees = rigid-zone factor × end length: geomTransf ... -jntOffset dXi dYi dZi dXj dYj dZj (global).
+    // Member loads on the rigid parts are moved to the joints (force w·a and moment r × F), so the load total is unchanged.
+    const rzf = Math.max(0, Math.min(1, +S.rigidZone || 0));
+    A.rigidZone = rzf;
+    if (rzf > 0) {
+      const dims = (name) => { const s = M.frameSections.find(q => q.name === name); if (!s) return null;
+        if (s.shape === 'RectRC' || s.shape === 'Rect') return [+s.h / 1000, +s.b / 1000];
+        if (s.shape === 'CircRC' || s.shape === 'Circ' || s.shape === 'Pipe') return [+s.D / 1000, +s.D / 1000];
+        if (s.shape === 'ISteel') return [+s.d / 1000, +s.bf / 1000];
+        const p = OS.secProps(s); return p && p.A > 0 ? [Math.sqrt(12 * p.I3 / p.A), Math.sqrt(12 * p.I2 / p.A)] : null; };
+      const half = (fr, u) => { const d = dims(fr.sec); return d && isFinite(d[0]) && isFinite(d[1]) ? 0.5 * (d[0] * Math.abs(V.dot(fr.axes.y, u)) + d[1] * Math.abs(V.dot(fr.axes.z, u))) : 0; };
+      const lastSeg = {}; A.frames.forEach(fr => { lastSeg[fr.fid] = Math.max(lastSeg[fr.fid] ?? 0, fr.seg); });
+      const atJoint = {}; const isVert = (fr) => Math.abs(fr.axes.x[2]) > 0.999, isHorz = (fr) => Math.abs(fr.axes.x[2]) < 1e-3;
+      A.frames.forEach(fr => { if (fr.seg === 0) (atJoint[fr.i] = atJoint[fr.i] || []).push(fr); if (fr.seg === lastSeg[fr.fid]) (atJoint[fr.j] = atJoint[fr.j] || []).push(fr); });
+      const eleBy = {}; A.elements.forEach(e => { eleBy[e.tag] = e; });
+      const pzEle = new Set(A.elements.filter(e => e.role === 'panelzone').flatMap(e => e.nodes));
+      let nOff = 0;
+      A.frames.forEach(fr => {
+        const e = eleBy[fr.tag]; if (!e || !e.transf || e.type === 'corotTruss' || e.transf.type === 'Corotational') return;
+        if (!(isVert(fr) || isHorz(fr))) return;            // braces / inclined members: no automatic offset
+        const endLen = (jt) => { if (pzEle.has(jt)) return 0; let o = 0; (atJoint[jt] || []).forEach(o2 => { if (o2 === fr) return;
+          if (isHorz(fr) && isVert(o2)) o = Math.max(o, half(o2, fr.axes.x)); else if (isVert(fr) && isHorz(o2)) o = Math.max(o, half(o2, fr.axes.x)); }); return o; };
+        let oi = fr.seg === 0 ? rzf * endLen(fr.i) : 0, oj = fr.seg === lastSeg[fr.fid] ? rzf * endLen(fr.j) : 0;
+        if (oi + oj > 0.5 * fr.L) { const k = 0.5 * fr.L / (oi + oj); oi *= k; oj *= k; warnOnce('rzlong', 'Rigid end offsets longer than half a member were reduced to half its length (short members at large joints).'); }
+        if (oi + oj <= 1e-6) return;
+        const dI = fr.axes.x.map(v => +(v * oi).toFixed(6)), dJ = fr.axes.x.map(v => +(-v * oj).toFixed(6));
+        e.transf = Object.assign({}, e.transf, { off: dI.concat(dJ) });
+        fr.off = [+oi.toFixed(5), +oj.toFixed(5)]; fr.Lf = +(fr.L - oi - oj).toFixed(5); nOff++;
+        // member loads on the rigid lengths → joint loads (resultant at the middle of each rigid part)
+        Object.values(A.patterns).forEach(p => p.ele.forEach(r => { if (r[0] !== fr.tag) return;
+          const wg = [0, 1, 2].map(i => r[1] * fr.axes.y[i] + r[2] * fr.axes.z[i] + r[3] * fr.axes.x[i]);
+          [[fr.i, dI, oi], [fr.j, dJ, oj]].forEach(([nt, d, a]) => { if (!(a > 0)) return;
+            const F = wg.map(v => v * a), Mm = V.cross(d.map(v => v / 2), F), cur = p.nodal[nt] || [0, 0, 0, 0, 0, 0];
+            p.nodal[nt] = cur.map((v, i) => v + (i < 3 ? F[i] : Mm[i - 3])); }); }));
+      });
+      A.rigidOffsets = nOff;
+    }
     // round pattern values
     Object.values(A.patterns).forEach(p => { Object.keys(p.nodal).forEach(k => { p.nodal[k] = p.nodal[k].map(v => +v.toFixed(6)); }); p.ele = p.ele.map(r => r.map((v, i) => i ? +v.toFixed(6) : v)); });
     A.stats = { nodes: A.nodes.length, elements: A.elements.length, frames: A.frames.length, shells: A.shells.filter(s => s.tag).length, links: A.links.length };

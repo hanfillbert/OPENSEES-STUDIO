@@ -208,7 +208,7 @@ CASES = {c['name']: c for c in m['cases']}
 FUNCS = {f['name']: f for f in m['functions']}
 STORIES = m['stories']
 LAYERED_FALLBACK = set()
-FLEN = {f['tag']: f['L'] for f in m['frames']}
+FLEN = {f['tag']: f.get('Lf', f['L']) for f in m['frames']}   # flexible length (face to face when rigid end offsets are used)
 ELW = {}  # element tag -> accumulated [wy, wz, wx] of applied beamUniform loads
 ZL_TAGS = []  # zeroLength springs (lumped hinges, releases, links): no stiffness-proportional damping
 NST = 5   # stations along each frame element for force diagrams
@@ -317,7 +317,10 @@ def build(zmax=None):
             continue
         if tp in ('elasticBeamColumn', 'forceBeamColumn', 'dispBeamColumn'):
             tr = e['transf']
-            ops.geomTransf(tr['type'], tag, *tr['vecxz'])
+            if tr.get('off'):   # rigid end offsets (global vectors from the nodes to the element ends)
+                ops.geomTransf(tr['type'], tag, *tr['vecxz'], '-jntOffset', *tr['off'])
+            else:
+                ops.geomTransf(tr['type'], tag, *tr['vecxz'])
             if tp == 'elasticBeamColumn':
                 ops.element('elasticBeamColumn', tag, nd[0], nd[1], e['A'], e['E'], e['G'], e['J'], e['Iy'], e['Iz'], tag)
             else:
