@@ -303,6 +303,23 @@ class H(BaseHTTPRequestHandler):
             j.write_status()
             JOBS[j.id] = j
             return self.send(200, {'id': j.id, 'dir': j.dir})
+        if u.path == '/api/commands':   # OpenSees commands of the model definition (runner --build-only), for the Command Inspector
+            import tempfile
+            d = tempfile.mkdtemp(prefix='oss_cmd_', dir=RUNS if os.path.isdir(RUNS) else None)
+            py, out = os.path.join(d, 'model.py'), os.path.join(d, 'model_commands')
+            with open(py, 'w', encoding='utf-8') as fh:
+                fh.write(b.get('script', ''))
+            cmd = ([sys.executable, '--run-script', py] if FROZEN else [sys.executable, '-u', py]) + ['--build-only', '--commands=' + out]
+            flags = 0x08000000 if os.name == 'nt' else 0
+            p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300, creationflags=flags)
+            res = {'ok': os.path.exists(out + '.json'), 'log': (p.stdout + p.stderr)[-4000:], 'dir': d}
+            if res['ok']:
+                with open(out + '.json', encoding='utf-8') as fh:
+                    res['data'] = json.load(fh)
+                for ext in ('py', 'tcl'):
+                    with open(out + '.' + ext, encoding='utf-8') as fh:
+                        res[ext] = fh.read()
+            return self.send(200, res)
         if u.path == '/api/cancel':
             j = JOBS.get(q.get('id') or b.get('id'))
             if j:

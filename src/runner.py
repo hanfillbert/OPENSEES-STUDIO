@@ -8,7 +8,8 @@ Usage:
     pip install openseespy
     python THIS_FILE.py                 # run all load cases
     python THIS_FILE.py --cases DEAD,MODAL
-    python THIS_FILE.py --tcl           # also write a .tcl-like log of the model commands
+    python THIS_FILE.py --tcl           # also write the commands given (THIS_FILE_commands .json/.py/.tcl)
+    python THIS_FILE.py --build-only    # only the model-definition commands, no analysis (OpenSees not needed)
 
 Output: THIS_FILE_results.json  -> open it in OpenSees Studio (File > Import Results).
 """
@@ -18,7 +19,9 @@ import math, os, sys, time
 try:
     import openseespy.opensees as ops
 except ImportError:  # pragma: no cover
-    sys.exit("OpenSeesPy is not installed. Run:  pip install openseespy")
+    if '--build-only' not in sys.argv:
+        sys.exit("OpenSeesPy is not installed. Run:  pip install openseespy")
+    ops = None   # --build-only: the model commands are only listed, OpenSees is not needed
 
 MODEL = json.loads(r'''__MODEL_JSON__''')
 BASE = os.path.abspath(__file__)
@@ -26,6 +29,14 @@ for _ext in ('.txt', '.py'):
     if BASE.lower().endswith(_ext):
         BASE = BASE[:-len(_ext)]
 OUT = BASE + '_results.json'
+CMD_OUT = None   # --commands=PATH (or --tcl): list every OpenSees command the runner gives, as JSON + readable .py / .tcl
+for _a in sys.argv[1:]:
+    if _a.startswith('--commands='):
+        CMD_OUT = _a.split('=', 1)[1]
+    elif _a == '--tcl':
+        CMD_OUT = BASE + '_commands.json'
+if '--build-only' in sys.argv and not CMD_OUT:
+    CMD_OUT = BASE + '_commands.json'
 PART = (0, 1)
 for _a in sys.argv[1:]:
     if _a.startswith('--out='):
@@ -57,6 +68,128 @@ def progress(k=None, n=None, stage=None):
     PROG['last'] = tot
     print('@@P ' + json.dumps({'case': PROG['case'], 'ci': PROG['ci'], 'nc': PROG['nc'], 'step': (k + 1) if n else 0, 'n': n or 0,
                                'case_frac': round(frac, 4), 'total': round(tot, 4), 'stage': stage or 'run', 'elapsed': round(time.time() - PROG['t0'], 1)}), flush=True)
+
+
+# ---------- command trace (--commands / --tcl / --build-only) ----------
+# Every call that changes the OpenSees domain or the analysis is recorded in the order given; queries (results, tags,
+# test norms) are not. The trace is the exact list of commands of this run, including solver fallbacks and sub-steps.
+TRACE = {'on': False, 'cmds': [], 'marks': []}
+CMD_QUERIES = {'nodeDisp', 'nodeVel', 'nodeAccel', 'nodeReaction', 'nodeResponse', 'nodeEigenvector', 'nodeCoord', 'eleForce',
+               'eleResponse', 'eleNodes', 'basicForce', 'basicDeformation', 'sectionForce', 'sectionDeformation', 'testNorm',
+               'testIter', 'systemSize', 'version', 'testUniaxialMaterial', 'setStrain', 'reactions', 'printModel', 'logFile'}
+
+
+def _cmd_arg(x):
+    if isinstance(x, bool):
+        return int(x)
+    if isinstance(x, (int, float, str)):
+        return x
+    try:
+        return float(x)
+    except Exception:
+        return str(x)
+
+
+class _CmdTracer(object):
+    def __init__(self, real):
+        self._real = real
+
+    def __getattr__(self, name):
+        real = self._real
+        if real is not None:
+            f = getattr(real, name)
+        elif name == 'getEleTags':
+            f = lambda *a: [e['tag'] for e in MODEL['elements']]
+        elif name == 'eigen':
+            f = lambda *a: [1.0] * int(a[-1])
+        else:
+            f = lambda *a, **k: 0
+        if name in CMD_QUERIES or name.startswith('get') or not callable(f):
+            return f
+
+        def call(*a, **k):
+            if TRACE['on']:
+                TRACE['cmds'].append([name, [_cmd_arg(x) for x in a]])
+            return f(*a, **k)
+        return call
+
+
+if CMD_OUT:
+    ops = _CmdTracer(ops)
+
+
+def _py_val(x):
+    return repr(x) if isinstance(x, str) else ('%.10g' % x if isinstance(x, float) else str(x))
+
+
+def _tcl_args(name, args):
+    out, i = [], 0
+    while i < len(args):
+        x = args[i]
+        if name == 'timeSeries' and x == '-values':   # Tcl takes the list in braces
+            j = i + 1
+            while j < len(args) and not isinstance(args[j], str):
+                j += 1
+            out += ['-values', '{' + ' '.join(_py_val(v) for v in args[i + 1:j]) + '}']
+            i = j
+            continue
+        out.append(x if isinstance(x, str) else _py_val(x))
+        i += 1
+    return out
+
+
+def _collapse(cmds):
+    """consecutive identical commands -> [name, args, count]"""
+    res = []
+    for c in cmds:
+        if res and res[-1][0] == c[0] and res[-1][1] == c[1]:
+            res[-1][2] += 1
+        else:
+            res.append([c[0], c[1], 1])
+    return res
+
+
+def write_commands(path):
+    cmds, marks = TRACE['cmds'], TRACE['marks']
+    root = path[:-5] if path.lower().endswith('.json') else path
+    with open(root + '.json', 'w', encoding='utf-8') as f:
+        json.dump({'model': m['name'], 'units': 'kN, m, s (mass t)', 'cmds': cmds, 'marks': marks}, f)
+    at = {mk['at']: mk['case'] for mk in marks}
+    head = ['OpenSees Studio - commands given for model "%s"' % m['name'],
+            'Units: kN, m, s (mass t). Compression negative. Recorded from a run of the OpenSees Studio runner:',
+            'a replay of the exact commands, including solver fallbacks and sub-steps (repeated identical commands are looped).',
+            'Results are not recorded here - run the model in OpenSees Studio for them.']
+    py = ['# ' + h for h in head] + ['import openseespy.opensees as ops', '']
+    tcl = ['# ' + h for h in head] + ['']
+    block = None   # Tcl: section Fiber { patch / layer / fiber }  and  pattern Plain { load / eleLoad / sp }
+    k = 0
+    for name, args, n in _collapse(cmds):
+        if k in at:
+            if block:
+                tcl.append('}')
+                block = None
+            py += ['', '# ---- load case: %s ----' % at[k]]
+            tcl += ['', '# ---- load case: %s ----' % at[k]]
+        k += n
+        pl = 'ops.%s(%s)' % (name, ', '.join(_py_val(a) for a in args))
+        py.append(pl if n == 1 else 'for _ in range(%d):\n    %s' % (n, pl))
+        if block == 'section' and name not in ('patch', 'layer', 'fiber') or block == 'pattern' and name not in ('load', 'eleLoad', 'sp'):
+            tcl.append('}')
+            block = None
+        tl = ' '.join([name] + _tcl_args(name, args))
+        if block:
+            tl = '    ' + tl
+        if name == 'section' and args and args[0] == 'Fiber' or name == 'pattern' and args and args[0] == 'Plain':
+            block = 'section' if name == 'section' else 'pattern'
+            tl += ' {'
+        tcl.append(tl if n == 1 else 'for {set i 0} {$i < %d} {incr i} { %s }' % (n, tl))
+    if block:
+        tcl.append('}')
+    with open(root + '.py', 'w', encoding='utf-8') as f:
+        f.write('\n'.join(py) + '\n')
+    with open(root + '.tcl', 'w', encoding='utf-8') as f:
+        f.write('\n'.join(tcl) + '\n')
+    log('Commands written: %s(.json/.py/.tcl), %d commands' % (root, len(cmds)))
 
 
 m = MODEL
@@ -1708,6 +1841,13 @@ def main():
     for a in sys.argv[1:]:
         if a.startswith('--cases'):
             want = set(a.split('=', 1)[1].split(',')) if '=' in a else None
+    if '--build-only' in sys.argv:   # model definition only (no analysis, OpenSees not needed)
+        TRACE['on'] = True
+        TRACE['marks'].append({'case': 'model definition', 'at': 0})
+        build()
+        TRACE['on'] = False
+        write_commands(CMD_OUT)
+        return
     log('OpenSees Studio runner — model', m['name'])
     log('  nodes %d, elements %d (frame %d, shell %d, link %d), total mass %.2f t' % (
         len(m['nodes']), len(m['elements']), len(FRAME_TAGS), len(SHELL_TAGS), len(LINK_TAGS), sum(MASSES.values())))
@@ -1716,7 +1856,7 @@ def main():
     results, info = {}, {}
     t0 = time.time()
     tests = {}
-    if '--no-tests' not in sys.argv:
+    if '--no-tests' not in sys.argv and not CMD_OUT:
         log('> Verifying materials & sections (testUniaxialMaterial / zeroLengthSection) ...')
         PROG['case'] = 'material test & penampang'
         progress(stage='tests')
@@ -1740,6 +1880,8 @@ def main():
         progress(stage='start')
         t1 = time.time()
         log('> Case %s (%s) ...' % (c['name'], c['type']))
+        TRACE['marks'].append({'case': c['name'], 'at': len(TRACE['cmds'])})
+        TRACE['on'] = bool(CMD_OUT)
         try:
             r = fn(c)
         except Exception as e:
@@ -1764,8 +1906,11 @@ def main():
         except Exception as e:
             combos[cb['name']] = {'ok': False, 'msg': 'error: %s' % e}
         log('> Combo %s: %s' % (cb['name'], combos[cb['name']].get('msg')))
+    TRACE['on'] = False
     write_results(results, combos, tests, t0, True)
     log('Results saved to', OUT)
+    if CMD_OUT:
+        write_commands(CMD_OUT)
     PROG['case'], PROG['ci'] = 'finished', PROG['nc']
     progress(stage='finished')
 
