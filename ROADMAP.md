@@ -101,9 +101,10 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Fitur | Untuk | Status |
 |---|---|---|---|
-| V1 | Editor protokol beban siklik terkontrol perpindahan / drift: tabel amplitudo × jumlah ulangan, protokol standar ACI 374.1-05 dan FEMA 461, impor riwayat perpindahan uji dari Excel/CSV (◐ pushover siklik amplitudo × target sudah ada) | R | ◐ |
-| V2 | Impor kurva histeresis eksperimen (CSV/Excel), overlay eksperimen vs OpenSees, metrik selisih: kekuatan puncak ±, kekakuan awal / secant, energi disipasi kumulatif, kekuatan per siklus | R | ○ |
-| V3 | Model benda uji: joint balok–kolom dengan elemen OpenSees yang ada (Joint2D, BeamColumnJoint — hanya model 2D, ndm 2; pada model 3D: pegas geser joint ala scissors model) dan dinding geser (MVLEM / SFI-MVLEM / shell berlapis yang sudah ada) | R | ○ |
+| V1 | Editor protokol beban siklik terkontrol perpindahan / drift: tabel amplitudo × jumlah ulangan, protokol standar ACI 374.1-05 dan FEMA 461, impor riwayat perpindahan uji dari Excel/CSV | R | ✓ |
+| V2 | Impor kurva histeresis eksperimen (CSV/Excel), overlay eksperimen vs OpenSees, metrik selisih: kekuatan puncak ±, kekakuan awal / secant, energi disipasi kumulatif, kekuatan per siklus | R | ✓ |
+| V3 | Mode benda uji 2D (Analyze › Laboratory Specimen 2D): kolom kantilever; joint balok–kolom interior/eksterior dengan model joint BeamColumnJoint (Lowes–Altoontash, BarSlip + panel), Joint2D (panel) atau kaku; dinding MVLEM / SFI_MVLEM. Parameter otomatis dari geometri dan tulangan, bisa diisi manual; panel, bar slip, momen muka kolom, regangan serat dipantau. Dinding shell berlapis: pakai model 3D dengan protokol siklik dan joint kontrol. Catatan: SFI_MVLEM siklik di OpenSees 3.8 masih sering berhenti setelah retak (monoton lancar) | R | ✓ |
+| V4 | Model kontinum (elemen quad/brick dengan beton plastic-damage) untuk benda uji — **nanti** (permintaan pengguna: "Continuum nanti saja") | R | nanti |
 
 ## Fase X — evaluasi gedung eksisting (permintaan 3 Des 2026)
 
@@ -166,4 +167,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → **V1–V3 validasi uji lab** → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.

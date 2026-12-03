@@ -2,12 +2,12 @@ import json, pathlib
 src = pathlib.Path(__file__).parent / 'src'
 css = (src/'style.css').read_text(encoding='utf-8')
 py = (src/'runner.py').read_text(encoding='utf-8')
-js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','xlsx.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','select.js','groups.js','design.js','autodesign.js','combogen.js','tables.js','tables2.js','designtables.js','report3d.js','report.js','labtest.js','inspect.js','sectools.js','db.js','importer.js','post.js','post2.js','fiberview.js','perf.js','local.js','splash.js','dash.js'])
+js = ''.join((src/f).read_text(encoding='utf-8') + '\n' for f in ['model.js','xlsx.js','geom.js','matlib.js','hinge.js','analysis.js','view3d.js','ui.js','dialogs.js','edit.js','select.js','groups.js','design.js','autodesign.js','combogen.js','tables.js','tables2.js','designtables.js','report3d.js','report.js','labtest.js','specimen.js','inspect.js','sectools.js','db.js','importer.js','post.js','post2.js','fiberview.js','perf.js','local.js','splash.js','dash.js'])
 import subprocess, datetime
 try: sha = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, cwd=pathlib.Path(__file__).parent).stdout.strip()
 except Exception: sha = ''
 build_id = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC') + (' · ' + sha if sha else '')
-runner = 'window.OS = window.OS || {}; OS.BUILD_ID = ' + json.dumps(build_id) + '; OS.RUNNER_PY = ' + json.dumps(py) + ';\nOS.LOGO_SVG = ' + json.dumps((src/'logo_svg.txt').read_text(encoding='utf-8').strip()) + ';\nOS.LOGOS = ' + json.dumps((src/'logos.b64').read_text(encoding='utf-8').strip()) + ';\n'
+runner = 'window.OS = window.OS || {}; OS.BUILD_ID = ' + json.dumps(build_id) + '; OS.RUNNER_PY = ' + json.dumps(py) + '; OS.SPECIMEN_PY = ' + json.dumps((src/'specimen.py').read_text(encoding='utf-8')) + ';\nOS.LOGO_SVG = ' + json.dumps((src/'logo_svg.txt').read_text(encoding='utf-8').strip()) + ';\nOS.LOGOS = ' + json.dumps((src/'logos.b64').read_text(encoding='utf-8').strip()) + ';\n'
 import urllib.parse
 fav = urllib.parse.quote((src/'logo_svg.txt').read_text(encoding='utf-8').strip())
 html = f'''<!DOCTYPE html>

@@ -126,7 +126,7 @@
           ['Joint Loads', [['Forces / Moments…', () => D.assignNodalLoad()]]], ['Frame Loads', [['Distributed…', () => D.assignFrameLoad()]]], ['Shell Loads', [['Uniform…', () => D.assignAreaLoad()]]],
           ['Loads (joints / frames / shells together)…', () => D.assignLoad()], '-', ['Assign Objects to Group…', () => OS.Groups.assignGroup()], '-', ['Quick Assign…', () => OS.Edit.quickAssign()]]],
         ['Analyze', [['Check Model…', () => D.checkModel()], '-', ['Set Load Cases To Run…', () => D.runCases()], ['Analysis Options (output, computer)…', () => D.analysisOptions()], ['Solver Settings…', () => D.solverSettings()], '-',
-          ['Run Analysis', () => D.runDialog(), 'F5'], ['Merge / Open Analysis Results…', () => OS.Local.openRuns()], '-',
+          ['Run Analysis', () => D.runDialog(), 'F5'], ['Merge / Open Analysis Results…', () => OS.Local.openRuns()], '-', ['Laboratory Specimen 2D (column, joint, wall)…', () => OS.Spec.dialog()], '-',
           ['Show Analysis Messages…', () => this.analysisMessages()], ['Last Analysis Run Log…', () => this.analysisMessages(true)], '-', ['Export OpenSeesPy Script…', () => (D.exportPy || D.runDialog)()], ['OpenSees Command Inspector…', () => OS.Inspect.dialog()]]],
         ['Display', [['Undeformed Shape', () => this.setMode('model'), 'F4'], ['Load Assigns', [['Show Loads…', () => D.showLoads()], ['Slab Load Distribution (45° envelope)', () => { this.viewer.opts.showDist = !this.viewer.opts.showDist; this.viewer.dirty = true; }]]], '-',
           ['Deformed Shape / Contours / Force Diagrams', () => this.setMode('post'), 'F6'],
