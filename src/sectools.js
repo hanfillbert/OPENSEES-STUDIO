@@ -85,10 +85,11 @@
         out.append(h('h4', {}, '3 · Automatic IMK hinge parameters (Haselton & Deierlein 2008)'),
           h('table', { class: 't' }, ...[['ν = P/(Ag f′c)', (+t.nu).toFixed(3)], ['ρsh (loading direction)', rhoSh.toFixed(4)], ['sn = (s/db)√(fy/100)', hz.sn.toFixed(2)], ['EIy/EIg', hz.EIr.toFixed(3)], ['Mc/My', hz.McMy.toFixed(3)], ['θp (cap, plastis)', hz.thp.toFixed(4) + ' rad'], ['θpc', hz.thpc.toFixed(4) + ' rad'], ['λ (normalised energy)', hz.lam.toFixed(1)], ['K0 spring = (n+1)·6EIy/L', K0.toFixed(0) + ' kNm/rad'], ['as pegas (dikoreksi n)', asSpr.toFixed(4)], ['Λ = λ·θy', L_.toFixed(3)]].map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b)))),
           h('div', { class: 'small muted' }, `Equations: θcap,pl = 0.12(1+0.55asl)(0.16)^ν(0.02+40ρsh)^0.43(0.54)^(0.01f′c)(0.66)^(0.1sn)(2.27)^(10ρ); θpc = 0.76(0.031)^ν(0.02+40ρsh)^1.02 ≤ 0.10; Mc/My = 1.25(0.89)^ν(0.91)^(0.01f′c); λ = 170.7(0.27)^ν(0.10)^(s/d); EIy/EIg = −0.07+0.59ν+0.07Ls/H (0.2–0.6). MPa units, asl = 1, ρ = total longitudinal ratio. My from the bilinear M–φ above. The elastic element uses EI·(n+1)/n so the member stiffness stays EIy. Check against PEER report 2007/08 before assessment use.`),
-          btn('Create the IMK material & use lumped hinges on this section', () => {
+          btn('Use these values as this section’s automatic hinge', () => {
             const nm = 'IMK_' + o.name, rr = ST.imk(Mdl, o, t); if (rr.error) return OS.say(rr.error);
             Mdl.materials = Mdl.materials.filter(x => x.name !== nm); Mdl.materials.push(Object.assign({ name: nm }, rr.mat));
-            o.behavior = 'Hinge'; o.hingeMat = nm; o.mod = o.mod || {}; o.mod.I3 = o.mod.I2 = rr.mod;
+            o.behavior = 'Hinge'; o.hingeSrc = 'Automatic IMK from this section'; o.hingeMat = nm; o.mod = o.mod || {}; o.mod.I3 = o.mod.I2 = rr.mod;
+            Object.assign(o, { hinNu: +t.nu, hinL: +t.L, hinN: +t.n || 10, hinThu: +t.thu || 0.2, hinAxis: t.axis || 'z', sTie: +t.sTie, legsX: +t.legsX || 2 }); Mdl.materials.find(x => x.name === nm).autoFrom = o.name;
             A().changed(); A().toast('Material ' + nm + ' created; the section now uses lumped hinges'); void prm;
           }, 'pri'));
       }

@@ -1,5 +1,11 @@
 # Changelog — OpenSees Studio
 
+### 1.6 — plastic hinge workflow (no more material ↔ section loop)
+- Frame Section › Behavior = Hinge now has **Hinge properties = Automatic IMK from this section** (default for RC sections): ν, L, n, θu are entered in the section; the IMKPeakOriented material `IMK_<section>` is created/updated automatically (also at every Run) and the elastic EI modifier is set. Defaults: ν = 0 for beams, 0.1 for columns; L = mean length of the members using the section.
+- **Choose a material** remains for advanced users (direct-input IMK, Hysteretic, Pinching4, non-RC sections); existing models with their own hinge materials keep them.
+- Materials dialog: section-generated IMK materials are marked as such; IMK materials show a tip pointing to the section route.
+- Section tools button renamed “Use these values as this section’s automatic hinge”. Quick Guide step 4 rewritten. Test: test/auto_hinge.js.
+
 ## 1.6 — 2026-12-02
 - **Quick Guide rewritten** (Help › Quick Guide): workflow Grids → Materials (parameter calculator, override) → Sections (behavior, confinement, walls) → plastic hinges IMK (Section tools, one IMK per section/axial load/length) → loads → load cases & Run (case selection, solver, parallel) → results (post-processing, modal results, charts & Excel, dashboard, Open Run Results).
 - New example **Gedung10_RangkaTanpaDinding_SendiPlastis**: the same 10-storey building as a moment frame without shear walls, lumped IMK hinges in beams and columns, El Centro ×1.5, Chi-Chi ×3.5 and pushover to collapse — hinges spread over many floors (in the wall buildings the walls take most of the lateral load and the hinges stay near the walls).

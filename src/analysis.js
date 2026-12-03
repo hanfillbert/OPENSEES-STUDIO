@@ -29,8 +29,33 @@
 
   const MPA = 1000; // MPa -> kN/m²
 
+  // RC sections with Behavior = Hinge and "Automatic IMK from this section": (re)generate IMK_<section> before building
+  // sensible defaults from where the section is used: beams ν = 0, columns ν = 0.1; L = mean length of those members
+  OS.hingeDefaults = (M, o) => {
+    const fr = (M.frames || []).filter(f => f.sec === o.name), nd = {}; (M.nodes || []).forEach(n => nd[n.id] = n);
+    const Ls = fr.map(f => { const a = nd[f.i], b = nd[f.j]; return a && b ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : 0; }).filter(x => x > 0);
+    const beam = fr.length ? fr.every(f => f.kind === 'Beam') : /^B/i.test(o.name || '');
+    return { nu: beam ? 0 : 0.1, L: Ls.length ? +(Ls.reduce((a, b) => a + b, 0) / Ls.length).toFixed(2) : 3.5 };
+  };
+  OS.syncAutoHinges = (M) => {
+    const out = [];
+    (M.frameSections || []).forEach(o => {
+      const rc = ['RectRC', 'CircRC', 'PolyRC'].includes(o.shape);
+      if (o.behavior !== 'Hinge' || !rc || !OS.SecTools || !OS.SecTools.imk) return;
+      const src = o.hingeSrc || ((o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M, o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section');
+      if (src !== 'Automatic IMK from this section') return;
+      const dh = OS.hingeDefaults(M, o); if (o.hinNu === undefined) o.hinNu = dh.nu; if (o.hinL === undefined) o.hinL = dh.L;
+      const r = OS.SecTools.imk(M, o, { nu: +o.hinNu, sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +o.hinL, n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
+      if (r.error) { out.push(`Section ${o.name}: automatic hinge not computed (${r.error})`); return; }
+      const nm = 'IMK_' + o.name; let mt = (M.materials || []).find(x => x.name === nm);
+      if (!mt) { mt = { name: nm }; M.materials.push(mt); }
+      Object.keys(mt).forEach(k => { if (k !== 'name') delete mt[k]; }); Object.assign(mt, r.mat, { autoFrom: o.name });
+      o.hingeSrc = src; o.hingeMat = nm; o.mod = Object.assign(o.mod || {}, { I3: r.mod, I2: r.mod });
+    });
+    return out;
+  };
   OS.buildAnalysis = (M) => {
-    const warnings = OS.validateModel(M).slice();
+    const warnings = OS.syncAutoHinges(M).concat(OS.validateModel(M));
     const S = M.settings || {};
     const g = S.g || 9.81, mesh = Math.max(0.1, +S.meshSize || 1);
     const A = {

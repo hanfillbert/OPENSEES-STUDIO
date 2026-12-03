@@ -208,7 +208,8 @@
         const p = o.proto = o.proto || OS.Mat.defaultProto(o);
         // ---- parameter calculator: a few inputs → every argument of the chosen model (with the formulas used)
         let calcBox = null;
-        if (isC(o) || isS(o) || isU(o)) {
+        if (o.autoFrom) calcBox = h('div', { class: 'note' }, `This plastic-hinge material is generated automatically by frame section '${o.autoFrom}' (Behavior = Hinge, Hinge properties = Automatic IMK from this section). Edit ν, L, θu or the reinforcement there — changes made here are overwritten the next time that section is opened. To keep your own values, set that section to 'Choose a material' first.`);
+        if (!o.autoFrom && (isC(o) || isS(o) || isU(o))) {
           // saved with the material: inputs, overrides (key → value the user wants instead of the generated one), auto flag
           const cs = o.calc = o.calc || {};
           const ci = cs.in = cs.in || (isC(o) ? { fc: o.fc || 30, EcRule: OS.Mat.EcRules[0], ftRule: OS.Mat.ftRules[0], ec0Rule: OS.Mat.ec0Rules[1], ecu: 0.0035, wc: 2400 }
@@ -268,7 +269,8 @@
         const fa = a => a.map(v => typeof v === 'number' ? +v.toPrecision(6) : typeof v === 'string' ? `'${v}'` : v).join(', ');
         const cmd = d.pre ? `ops.uniaxialMaterial('${d.pre.type}', tag0, ${fa(d.pre.args)})  # N, mm, MPa\nops.uniaxialMaterial('${d.type}', tag, tag0, ${fa(d.args)})  # MPa -> kN/m²`
           : `ops.uniaxialMaterial('${d.type}', tag, ${fa(d.args)})`;
-        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), calcBox, h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
+        const imkTip = (!o.autoFrom && isU(o) && /IMK/.test(o.model || '')) ? h('div', { class: 'note' }, 'Tip: for RC beam/column hinges you do not need to create this material by hand. Open Define › Frame Sections, set Behavior = Hinge and keep "Automatic IMK from this section" — the IMK material is generated from that section and kept up to date. Use this dialog for direct input or for hinges that are not RC sections.') : null;
+        box.append(h('div', { class: 'note' }, OS.Mat.info[o.model] || ''), imkTip, calcBox, h('h4', {}, 'Material test (FullCycle / Monotonic)'), cv, rd,
           h('div', { class: 'cols2' }, pf, h('div', {}, h('div', { class: 'small muted' }, 'Generated OpenSees command (kN, m):'), h('div', { class: 'code', style: { fontSize: '11px' } }, cmd), h('div', { class: 'btns' }, btn('Copy command', () => D.copyText(cmd)), btn('Curve → Excel', () => OS.exportPlot(cv, o.name + '_' + o.model + '_test', true)), isC(o) ? btn("E = 4700√f'c", () => { o.E = +(4700 * Math.sqrt(o.fc)).toFixed(0); redraw(); }) : null))),
           isC(o) && o.model === 'Concrete02' ? h('div', { class: 'small muted' }, "Note: Concrete02 uses the initial stiffness 2f'c/εc0 (from its arguments), not E above. E is used for elastic sections and shells.") :'');
         setTimeout(run, 30);
@@ -300,7 +302,10 @@
         ['integ', 'Integration', 'select', ['Lobatto', 'HingeRadau'], o => o.behavior === 'Fiber' && o.elem !== 'disp'],
         ['lp', 'Plastic hinge length Lp (0 = 0.5h)', 'num', 'mm', o => o.behavior === 'Fiber' && o.integ === 'HingeRadau' && o.elem !== 'disp'],
         ['hdr', 'Lumped plastic hinges (zeroLength at the ends of an elastic element)', 'hdr', null, o => o.behavior === 'Hinge'],
-        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge'],
+        ['hingeSrc', 'Hinge properties', 'select', o => rc(o) ? ['Automatic IMK from this section', 'Choose a material'] : ['Choose a material'], o => o.behavior === 'Hinge'],
+        ['hinNu', 'Axial load ratio ν = P/(Ag f′c) (beams 0)', 'num', '', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinL', 'Member length L (shear span L/2)', 'num', 'm', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
+        ['hinN', 'Stiffness factor n (spring = (n+1)·6EI/L)', 'num', '10', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinThu', 'Ultimate rotation θu', 'num', 'rad', o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'], ['hinAxis', 'Bending axis for M–φ', 'select', ['z', 'y'], o => o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section'],
+        ['hingeMat', 'Hinge material M3 (M–θ)', 'select', () => ['(choose)'].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge' && !(rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section')],
         ['hingeMat2', 'Hinge material M2 (blank = same)', 'select', () => [''].concat(M().materials.filter(m => m.type === 'Uniaxial').map(m => m.name)), o => o.behavior === 'Hinge'],
         ['hingeEnds', 'Hinge location', 'select', ['both', 'i', 'j'], o => o.behavior === 'Hinge'],
         ['hdr', 'Hinge acceptance criteria (IO / LS / CP)', 'hdr', null, o => o.behavior !== 'Elastic'],
@@ -325,7 +330,20 @@
         ['frpEu', 'FRP rupture strain εju (coupon)', 'num', '', o => rc(o) && o.confModel === 'FRP jacket'], ['frpK', 'Hoop rupture strain / coupon εju (0.5–0.8)', 'num', 'circular', o => o.shape === 'CircRC' && o.confModel === 'FRP jacket'], ['frpRc', 'Corner radius rc', 'num', 'mm (ACI 440.2R)', o => o.shape === 'RectRC' && o.confModel === 'FRP jacket'],
         ['hdr', 'Stiffness modifiers (cracked)', 'hdr'], ['mod.A', 'Area A', 'num'], ['mod.I3', 'I33', 'num', 'SNI: columns 0.7, beams 0.35'], ['mod.I2', 'I22', 'num'], ['mod.J', 'Torsion J', 'num']],
       extra: (o, redraw) => {
-        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6, frpRc: 25 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        { const df = { pz: 'tidak', tdp: 0, buckle: 'tidak', nSub: 4, impRatio: 500, fatigue: 'tidak', fatE0: 0.191, fatM: -0.458, elem: 'force', integ: 'Lobatto', lp: 0, acType: 'Auto', acNr: 0.1, acRho: 0.005, acVr: 0.8, acL: 6, hingeEnds: 'both', hingeMat: '(choose)', hingeMat2: '', hingeSrc: (o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M(), o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section', hinNu: OS.hingeDefaults(M(), o).nu, hinL: OS.hingeDefaults(M(), o).L, hinN: 10, hinThu: 0.2, hinAxis: 'z', confModel: 'Factor K', sTie: 100, legsX: 2, legsY: 2, esu: 0.09, cc01Type: 'auto', frpT: 1.0, frpE: 230000, frpEu: 0.015, frpK: 0.6, frpRc: 25 }; let ch = false; Object.entries(df).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; ch = true; } }); if (ch) setTimeout(redraw, 0); }
+        // automatic plastic hinge: the IMK material is created / updated from this section (M–φ + Haselton & Deierlein)
+        let hingeBox = null;
+        if (o.behavior === 'Hinge' && rc(o) && (o.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section' && OS.SecTools && OS.SecTools.imk) {
+          const r = OS.SecTools.imk(M(), o, { nu: +(o.hinNu ?? 0.1), sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +(o.hinL || 3.5), n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
+          if (r.error) hingeBox = h('div', { class: 'note' }, 'Automatic hinge not computed: ' + r.error);
+          else {
+            const nm = 'IMK_' + o.name; let mt = M().materials.find(x => x.name === nm);
+            if (!mt) { mt = { name: nm }; M().materials.push(mt); }
+            Object.keys(mt).forEach(k => { if (k !== 'name') delete mt[k]; }); Object.assign(mt, r.mat, { autoFrom: o.name });
+            o.hingeMat = nm; o.mod = Object.assign(o.mod || {}, { I3: r.mod, I2: r.mod });
+            hingeBox = h('div', { class: 'okbox' }, `Plastic hinge ${nm} (IMKPeakOriented), updated from this section: My = ${r.bl.My.toFixed(1)} kNm, θy = ${(r.mat.Fy_pos / r.mat.Ke).toFixed(5)} rad, θp = ${r.hz.thp.toFixed(4)}, θpc = ${r.hz.thpc.toFixed(4)}, Mc/My = ${r.hz.McMy.toFixed(3)}, Ke = ${r.mat.Ke.toFixed(0)} kNm/rad; elastic member EI modifier = ${r.mod}. No need to define it in Materials — change ν, L or the reinforcement here and it is recomputed.`);
+          }
+        }
         const cv = h('canvas', { class: 'prev', style: { height: '230px' } });
         const p = OS.secProps(o); const bars = OS.rebarLayout(o); const Ab = Math.PI * (o.dia || 0) ** 2 / 4;
         const rho = rc(o) ? (bars.length * Ab) / (p.A * 1e6) : 0;
@@ -363,14 +381,14 @@
         };
         const pf = D.form(tp, [['P', 'Test axial load P', 'num', 'kN (compression −)'], ['axis', 'Axis', 'select', ['z', 'y']], ['phi', 'Max curvature', 'num', '1/m'], ['mode', 'Protocol', 'select', ['full', 'mono']], ['n', 'Cycles', 'num', '', x => x.mode === 'full']], () => { runMC(); runPM(); });
         const slider = h('input', { type: 'range', min: Math.round(P0 * 0.8), max: Math.round(-P0 * 0.2), step: 10, value: tp.P, style: { width: '100%' }, oninput: e => { tp.P = +e.target.value; pf.rerender(); runMC(); runPM(); } });
-        const box = h('div', {}, h('h4', {}, 'Section (local 2 up, 3 to the right)'), cv, tb, note, confBox,
+        const box = h('div', {}, h('h4', {}, 'Section (local 2 up, 3 to the right)'), cv, tb, note, confBox, hingeBox,
           h('div', { class: 'btns' }, btn('Section tools: Mander · bilinear M–φ · automatic IMK…', () => D.sectionTools(o), 'pri')));
         if (o.behavior !== 'Elastic') { // acceptance criteria preview (beam & column variants when Auto)
           const tbl = h('table', { class: 't', style: { fontSize: '11px', marginTop: '6px' } }, h('tr', {}, ...['Applied to', 'IO', 'LS', 'CP', 'a (C)', 'b (E)', 'Source'].map(t => h('th', {}, t))));
           [['Beam', 'Beam'], ['Column', 'Column']].forEach(([lb, kd]) => { const ac = OS.Hinge.criteria(o, M(), kd); if (ac) tbl.append(h('tr', {}, h('td', {}, lb), ...['IO', 'LS', 'CP', 'a', 'b'].map(k => h('td', {}, (+ac[k]).toFixed(4))), h('td', { class: 'small' }, ac.src))); });
           box.append(h('h4', {}, 'Plastic hinge acceptance criteria (plastic rotation, rad)'), tbl,
             h('div', { class: 'small muted' }, 'ASCE/SEI 41 defaults as a starting point; check them against the standard’s tables for your reinforcement, shear and detailing. Hinge states in the post-processor: B (yield) → IO → LS → CP → C (past a) → E (past b), with the usual performance-level colours.'),
-            o.behavior === 'Hinge' ? h('div', { class: 'small muted' }, 'Lumped hinge: θp = zeroLength θ − M/K0 of the hinge material. Use effective stiffness for the elastic element and an IMKPeakOriented / Hysteretic / Pinching4 material (Uniaxial type, kNm & rad).') :
+            o.behavior === 'Hinge' ? h('div', { class: 'small muted' }, 'Lumped hinge: θp = zeroLength θ − M/K0 of the hinge material (kNm & rad). RC sections: the IMK material is generated from this section; other sections: choose a Uniaxial material.') :
             o.elem === 'disp' ? h('div', { class: 'small', style: { color: '#c92a2a' } }, 'dispBeamColumn has no plasticDeformation response, so hinge states are not computed. Use forceBeamColumn for hinges.') :
             h('div', { class: 'small muted' }, o.integ === 'HingeRadau' ? 'forceBeamColumn + HingeRadau: fibers only in the hinge regions Lp (two-point Gauss-Radau over 4Lp), elastic interior. θp from the plasticDeformation response.' : 'forceBeamColumn + Lobatto: distributed plasticity. θp from the plasticDeformation response (Scott 2007).'));
         }
@@ -932,12 +950,13 @@
 <li>Fiber: <b>Confinement model</b> = Factor K · <b>Mander (from ties)</b> · ConfinedConcrete01 · <b>FRP jacket</b> (thickness, Ef, εfu). The window shows f′cc, εcu and the OpenSees material of core and cover.</li>
 <li>Walls: <b>MVLEM</b> (macro-fiber) or <b>ShellLayered</b> (ASDShellQ4 + ASDConcrete3D, boundary zones) — or ShellElastic.</li></ol>
 
-<h4>4 · Plastic hinges (IMK) — after material and section</h4>
-<ol><li>Open the RC frame section → <b>Section tools: Mander · bilinear M–φ · automatic IMK…</b></li>
-<li>Enter the axial-load ratio ν = P/(Ag f′c) (beams 0), tie spacing and legs, member length L, stiffness factor n (10).</li>
-<li><b>Create the IMK material &amp; use lumped hinges on this section</b>: My from moment–curvature, θp, θpc, Mc/My, λ from Haselton &amp; Deierlein (2008), Ke = (n+1)·6EI/L; the section becomes <i>Hinge</i>.</li>
-<li>One IMK per section + axial load + length: copy the section for different floors (K700-L1, K700-L6 …).</li>
-<li>Manual alternative: Define › Materials › Uniaxial › IMKPeakOriented → calculator (RC frame section or Direct input).</li></ol>
+<h4>4 · Plastic hinges (IMK) — all inside the frame section</h4>
+<ol><li>Define › Frame Sections → the RC section → <b>Behavior = Hinge</b>. <b>Hinge properties = Automatic IMK from this section</b> (default).</li>
+<li>Check ν = P/(Ag f′c) (beams 0, columns ≈ 0.1 by default), member length L (default: mean length of the members using the section), n = 10, θu. Tie spacing and legs are taken from the confinement fields of the same section.</li>
+<li>The material <b>IMK_&lt;section&gt;</b> (IMKPeakOriented) is created and kept up to date automatically: My from moment–curvature, θp, θpc, Mc/My, λ from Haselton &amp; Deierlein (2008), Ke = (n+1)·6EI/L, EI modifier of the elastic member. You do <b>not</b> define it in Materials; it is regenerated at every Run.</li>
+<li>Different axial load or length per floor → copy the section (K700-L1, K700-L6 …); each copy gets its own IMK.</li>
+<li>Section tools (M–φ, bilinear, IMK table) only show the details; <i>Use these values as this section’s automatic hinge</i> copies ν, L, n, θu into the section.</li>
+<li>Advanced: <b>Hinge properties = Choose a material</b> → any Uniaxial material you made (IMK by direct input, Hysteretic, Pinching4 …), also for non-RC sections.</li></ol>
 
 <h4>5 · Draw, assign, loads</h4>
 <ul><li>Draw columns, beams, braces, slabs, walls, openings, links (easiest in Plan; tick <i>All stories</i>).</li>
