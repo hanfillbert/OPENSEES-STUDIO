@@ -1,4 +1,4 @@
-require('../src/model.js'); require('../src/analysis.js');
+global.window = globalThis; for (const f of ['model', 'geom', 'matlib', 'hinge', 'analysis']) require('../src/' + f + '.js');
 const OS=globalThis.OS;
 const M=OS.templateModel({nx:3,ny:2,ns:3,walls:'core'});
 console.log('nodes',M.nodes.length,'frames',M.frames.length,'areas',M.areas.length);

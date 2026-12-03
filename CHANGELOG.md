@@ -1,5 +1,10 @@
 # Changelog — OpenSees Studio
 
+## 1.8 — 2026-12-03 (in progress)
+- **Drift check per SNI 1726:2019 §7.8.6 / §7.12.1** (Analyze › Analysis Options › Story drift check): allowable drift Δa/hsx (Table 20, default 0.020), Cd, Ie and ρ. Elastic results (linear static, response spectrum, combinations) are multiplied by Cd/Ie and compared with Δa/ρ; nonlinear results (pushover, time history) are compared without amplification. Tables *Story drifts* (new column Design drift) and *Drift check: all cases & combinations* (columns Cd/Ie, Design drift, Limit). Before, the drift limit could not be set in the program (the tables only said "multiply by Cd/Ie"). Test: test/drift_cd.js.
+- **FRP jacket: warning when fl/f′c < 0.08** (ACI 440.2R-17 §12.1 — below it the jacket must not be counted as confinement): shown in the section window (with the value) and in the model warnings before a run; circular jackets use fl = 2·Ej·tj·k·εju/D. Test: test/frp_warn.js (hand values).
+- test/t1.js, t2.js load the geometry modules again (they stopped with "OS.Geo undefined").
+
 ## 1.7 (continued) — damping models for time history
 - Load case › Damping model (time history and IDA): Rayleigh (default) anchored at modes i / j or at two periods (**new default when j is blank: T1 and 0.2·T1** — before: modes 1 and 2, which in 3D buildings are often the X and Y modes with almost the same period and overdamp the higher modes), with the stiffness in the damping matrix chosen — committed (default, as before), initial or tangent; mass-proportional only; stiffness-proportional only; **modal damping** (`ops.modalDamping`, ζ in the first n modes; falls back to Rayleigh with a log message if the OpenSees build lacks it). zeroLength springs still get no stiffness-proportional damping. The log states the coefficients.
 - Eigen analysis for damping tries ARPACK, genBandArpack and fullGenLapack (ARPACK failed with info -9999 after the gravity analysis when 9 modes were requested).

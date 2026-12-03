@@ -18,7 +18,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = '1.7'
+APP_VERSION = '1.8'
 FROZEN = getattr(sys, 'frozen', False)
 HERE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 HOME = os.path.join(os.path.expanduser('~'), 'OpenSeesStudio')

@@ -99,7 +99,7 @@
     // a material definition {type, args, pre?} (from OS.Mat.sectionConcrete) → tag, cached by content
     const defMat = (d) => { const key = 'D|' + JSON.stringify(d); if (matCache[key]) return matCache[key];
       return (matCache[key] = d.pre ? umat(d.type, [umat(d.pre.type, d.pre.args)].concat(d.args)) : umat(d.type, d.args)); };
-    const secConc = (s, mat) => { const sc = OS.Mat.sectionConcrete(M, s, mat); return { core: defMat(sc.core), cov: defMat(sc.cover) }; };
+    const secConc = (s, mat) => { const sc = OS.Mat.sectionConcrete(M, s, mat); if (sc.info && sc.info.frpWarn && !warnings.includes(sc.info.frpWarn)) warnings.push(sc.info.frpWarn); return { core: defMat(sc.core), cov: defMat(sc.cover) }; };
     const getMat = (name) => { const m = OS.matByName(M, name); if (!m) { warnings.push(`Material ${name} missing; using fc30 defaults.`); return OS.defaultMaterials()[0]; } return m; };
 
     // ---------- frame sections ----------

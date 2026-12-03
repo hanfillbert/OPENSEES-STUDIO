@@ -1,7 +1,7 @@
 /* OpenSees Studio — start screen (shown when the program opens; Help › Start Screen shows it again). */
 (function (G) {
   const OS = G.OS, h = OS.h;
-  OS.APP_VERSION = '1.7';
+  OS.APP_VERSION = '1.8';
   // the start screen shows the OpenSees version actually found by the local server (ops.version())
   const fillEngine = (n) => { const e = document.getElementById('spEngine'), i = OS.Local && OS.Local.info && OS.Local.info.opensees;
     if (e && i && i.ok) e.textContent = 'OpenSees ' + i.version + ' (OpenSeesPy)'; else if (n > 0) setTimeout(() => fillEngine(n - 1), 500); };

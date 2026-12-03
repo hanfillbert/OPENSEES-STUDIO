@@ -335,14 +335,18 @@
       // FRPConfinedConcrete02 (Teng et al. 2009), N-mm-MPa, whole section (cover is under the jacket). Steel-tie confinement is not added.
       const ft = (mat.ftRatio ?? 0.1) * fc, Ets = 0.05 * Ec, ec0 = -Math.abs(+(mat.ec0 || 0.002));
       let mid, info = md;
-      if (s.shape === 'CircRC') mid = ['-JacketC', tj, Ej, (s.frpK ?? 0.6) * eju, s.D / 2];   // hoop rupture strain = k·εju
+      if (s.shape === 'CircRC') { mid = ['-JacketC', tj, Ej, (s.frpK ?? 0.6) * eju, s.D / 2];   // hoop rupture strain = k·εju
+        info = Object.assign({}, md || {}, { aci: null, flc: 2 * Ej * tj * (s.frpK ?? 0.6) * eju / s.D }); }
       else { // ACI 440.2R-17 §12.1–12.3: rectangular sections, corner radius rc, κε = 0.55, ψf = 0.95, εccu ≤ 0.01
         const b = +s.b, hh = +s.h, rc = +(s.frpRc ?? 25), Ag = b * hh, rg = OS.rebarLayout ? (OS.rebarLayout(s).length * Math.PI * (s.dia || 19) ** 2 / 4) / Ag : 0.01;
         const AeAc = (1 - ((b / hh) * (hh - 2 * rc) ** 2 + (hh / b) * (b - 2 * rc) ** 2) / (3 * Ag) - rg) / (1 - rg);
         const D = Math.hypot(b, hh), efe = 0.55 * eju, fl = 2 * Ej * tj * efe / D, ka = AeAc * (b / hh) ** 2, kb = AeAc * Math.sqrt(hh / b);
         const fcc = fc + 0.95 * 3.3 * ka * fl, eccu = Math.min(0.01, 0.002 * (1.5 + 12 * kb * (fl / fc) * (efe / 0.002) ** 0.45));
-        mid = ['-Ultimate', -fcc, -eccu]; info = Object.assign({}, md || {}, { aci: { fl, fcc, eccu, ka, kb, efe } });
+        mid = ['-Ultimate', -fcc, -eccu]; info = Object.assign({}, md || {}, { aci: { fl, fcc, eccu, ka, kb, efe }, flc: fl });
       }
+      // ACI 440.2R-17 §12.1: the jacket counts as confinement only when fl/f'c >= 0.08 (else no ascending second branch)
+      info.flRatio = info.flc / fc;
+      if (info.flRatio < 0.08) info.frpWarn = `FRP jacket of section ${s.name}: fl/f′c = ${info.flRatio.toFixed(3)} < 0.08 — ACI 440.2R-17 §12.1 requires at least 0.08 for the jacket to be counted as confinement (thicker or stiffer jacket, or more plies).`;
       const d = scaled({ type: 'FRPConfinedConcrete02', args: [-fc, Ec, ec0].concat(mid, [ft, Ets, 1]) });
       return { core: d, cover: d, info };
     }
