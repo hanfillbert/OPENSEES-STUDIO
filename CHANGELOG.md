@@ -1,5 +1,9 @@
 # Changelog — OpenSees Studio
 
+## 1.7 (continued) — results per load combination
+- Show Tables: story displacements, drifts, story shear and story stiffness now also for **load combinations** (linear add and envelope, nested combinations, response-spectrum cases as ±; value max / min). Works on older result files too (combined in the app from the case results and the combination definitions of the open model).
+- New table **Drift check: all cases & combinations** — max drift X / Y, story, ratio to the limit, OK / EXCEEDS for every case and every combination (max and min) in one table.
+
 ## 1.7 (continued) — selection, tables, resume
 - **Resume a stopped run**: the runner rewrites its results file after every case and saves partial results of long pushover / time-history cases every 10 min (Analysis Options); the app marks such processes *incomplete* (or cancelled) and still loads what was saved. The Run window shows the latest earlier run of the model (finished / still to run) and offers **Resume**: finished nonlinear cases are reused when model and case are unchanged (fingerprints), only the rest is run, and everything is merged into one result. An interrupted case restarts from its beginning (OpenSees cannot restore the state of every element/material).
 - **Select menu**: joints, supports, columns, beams, braces, slabs, walls, links; invert; previous selection (Ctrl+P); **Select / Deselect by Properties** (Ctrl+Shift+S) — object type, story, frame / shell section, material, grid line X / Y, loaded pattern; add / remove / replace with a live count.

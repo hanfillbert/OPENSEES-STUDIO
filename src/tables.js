@@ -84,16 +84,41 @@
   add('Results', 'Joint displacements', ({ R, r, sd }) => { if (!r || !r.disp) return { head: [], rows: [] }; const xyz = {}; R.model.nodes.forEach(n => { xyz[n[0]] = n; }); const d = side(r.disp, sd), st = R.model.stories || [];
     return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Story', 'Ux (m)', 'Uy (m)', 'Uz (m)', 'Rx (rad)', 'Ry (rad)', 'Rz (rad)'],
       rows: Object.entries(d).filter(([t]) => +t < 100000 && xyz[t]).map(([t, v]) => { const p = xyz[t], s = st.find(s_ => Math.abs(s_.z - p[3]) < TOL); return [+t, p[1], p[2], p[3], s ? s.name : '', ...v]; }) }; }, { needsR: true, needsCase: true, story: (r, st) => r[4] === st });
-  const storyRows = (r) => (r && r.stories ? r.stories.slice().reverse() : []);
-  add('Results', 'Story displacements', ({ r }) => ({ head: ['Story', 'Z (m)', 'Ux (m)', 'Uy (m)'], rows: storyRows(r).map(s => [s.name, s.z, s.ux, s.uy]), note: 'Displacement of the story (diaphragm master or average of the story joints), at the end of the case / envelope value.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
-  add('Results', 'Story drifts', ({ r, m }) => { const lim = +(m.settings || {}).driftLimit || 0.02;
+  // story results of a load combination: the runner combines joint/frame results only, so the story rows are combined here
+  // from the cases (same rule as the runner: linear add = Σ sf·value, envelope = max/min; an RS case is ±)
+  T.comboStoriesHL = (R, key, depth = 0) => {   // → [{ name, z, f: {field: [hi, lo]} }] ; items may be cases or other combinations
+    const def = (M().combos || []).find(c => c.name === key); if (!def || depth > 5) return null;
+    const F = ['ux', 'uy', 'driftX', 'driftY', 'vx', 'vy'], env = /envelope/i.test(def.type || '');
+    const parts = (def.items || []).map(it => { const sf = +it.sf || 1, c = R.cases[it.c];
+      if (c && c.stories && c.stories.length) { const rs = /ResponseSpectrum/.test(c.caseType || ''); return c.stories.map(rw => ({ name: rw.name, z: rw.z, f: Object.fromEntries(F.map(f => { const v = rw[f]; if (v == null) return [f, null]; const x = sf * v, y = rs ? -x : x; return [f, [Math.max(x, y), Math.min(x, y)]]; })) })); }
+      const sub = R.combos && R.combos[it.c] ? T.comboStoriesHL(R, it.c, depth + 1) : null; if (!sub) return null;
+      return sub.map(rw => ({ name: rw.name, z: rw.z, f: Object.fromEntries(F.map(f => { const p = rw.f[f]; if (!p) return [f, null]; const x = sf * p[0], y = sf * p[1]; return [f, [Math.max(x, y), Math.min(x, y)]]; })) }));
+    }).filter(Boolean);
+    if (!parts.length) return null;
+    return parts[0].map(row => ({ name: row.name, z: row.z, f: Object.fromEntries(F.map(f => { let hi = null, lo = null;
+      parts.forEach(pt => { const rr = pt.find(x => x.name === row.name), p = rr && rr.f[f]; if (!p) return;
+        if (env) { hi = hi == null ? p[0] : Math.max(hi, p[0]); lo = lo == null ? p[1] : Math.min(lo, p[1]); } else { hi = (hi || 0) + p[0]; lo = (lo || 0) + p[1]; } });
+      return [f, hi == null ? null : [hi, lo]]; })) }));
+  };
+  T.comboStories = (R, key, sd) => { const hl = T.comboStoriesHL(R, key); if (!hl) return null;
+    return hl.map(rw => Object.assign({ name: rw.name, z: rw.z }, Object.fromEntries(Object.entries(rw.f).map(([f, p]) => [f, p ? +(sd === 'min' ? p[1] : p[0]).toPrecision(6) : null])))); };
+  const storyRows = (r, ctx) => { let st = r && r.stories; if (!st && ctx && ctx.R && ctx.R.combos && ctx.R.combos[ctx.key]) st = T.comboStories(ctx.R, ctx.key, ctx.sd); return st ? st.slice().reverse() : []; };
+  add('Results', 'Story displacements', (c) => ({ head: ['Story', 'Z (m)', 'Ux (m)', 'Uy (m)'], rows: storyRows(c.r, c).map(s => [s.name, s.z, s.ux, s.uy]), note: 'Displacement of the story (diaphragm master or average of the story joints), at the end of the case / envelope value.' }), { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+  add('Results', 'Story drifts', (cx) => { const { r, m } = cx; const lim = +(m.settings || {}).driftLimit || 0.02;
     return { head: ['Story', 'Z (m)', 'Drift X (Δ/h)', 'Drift Y (Δ/h)', 'Max', `Check (≤ ${lim})`, ...(r && r.driftEnv ? ['Peak drift in time history'] : []), ...(r && r.residualDrift ? ['Residual drift'] : [])],
-      rows: storyRows(r).map(s => { const mx = Math.max(Math.abs(s.driftX || 0), Math.abs(s.driftY || 0)); return [s.name, s.z, s.driftX, s.driftY, +mx.toFixed(6), mx <= lim ? 'OK' : 'EXCEEDS', ...(r.driftEnv ? [r.driftEnv[s.name] ?? ''] : []), ...(r.residualDrift ? [r.residualDrift[s.name] ?? ''] : [])]; }),
+      rows: storyRows(r, cx).map(s => { const mx = Math.max(Math.abs(s.driftX || 0), Math.abs(s.driftY || 0)); return [s.name, s.z, s.driftX, s.driftY, +mx.toFixed(6), mx <= lim ? 'OK' : 'EXCEEDS', ...(r && r.driftEnv ? [r.driftEnv[s.name] ?? ''] : []), ...(r && r.residualDrift ? [r.residualDrift[s.name] ?? ''] : [])]; }),
       note: 'Δ/h from story displacements. For design checks per SNI 1726 multiply elastic drifts by Cd/Ie. Limit from Analysis Options (driftLimit) or 0.02.' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
-  add('Results', 'Story forces (story shear)', ({ r }) => { const rs = storyRows(r); return { head: ['Story', 'Z (m)', 'VX (kN)', 'VY (kN)', 'Story force FX = V(i) − V(i+1) (kN)', 'FY (kN)'],
+  add('Results', 'Drift check: all cases & combinations', ({ R, m }) => { const lim = +(m.settings || {}).driftLimit || 0.02, rows = [];
+    Object.keys(R.cases).concat(Object.keys(R.combos || {})).forEach(k => { const isC = !R.cases[k]; ['max', 'min'].forEach(sd => { if (sd === 'min' && !isC) return;
+      const st = isC ? T.comboStories(R, k, sd) : R.cases[k].stories; if (!st || !st.length) return;
+      let bx = { v: 0, s: '' }, by = { v: 0, s: '' }; st.forEach(x => { if (Math.abs(x.driftX || 0) > Math.abs(bx.v)) bx = { v: x.driftX, s: x.name }; if (Math.abs(x.driftY || 0) > Math.abs(by.v)) by = { v: x.driftY, s: x.name }; });
+      const mx = Math.max(Math.abs(bx.v), Math.abs(by.v)); rows.push([k, isC ? 'Combination (' + sd + ')' : (R.cases[k].caseType || ''), +(+bx.v).toPrecision(5), bx.s, +(+by.v).toPrecision(5), by.s, +(mx / lim).toFixed(3), mx <= lim ? 'OK' : 'EXCEEDS']); }); });
+    return { head: ['Case / combination', 'Kind', 'Max drift X', 'at story', 'Max drift Y', 'at story', 'Ratio to limit', `Check (limit ${lim})`], rows,
+      note: 'Combinations combine the linear cases (static, response spectrum); nonlinear cases (pushover, time history) are checked on their own. Elastic drifts: multiply by Cd/Ie before comparing with the SNI 1726 limit.' }; }, { needsR: true });
+  add('Results', 'Story forces (story shear)', (cx) => { const rs = storyRows(cx.r, cx); return { head: ['Story', 'Z (m)', 'VX (kN)', 'VY (kN)', 'Story force FX = V(i) − V(i+1) (kN)', 'FY (kN)'],
     rows: rs.map((s, i) => [s.name, s.z, s.vx ?? '', s.vy ?? '', i ? +((s.vx || 0) - (rs[i - 1].vx || 0)).toFixed(3) : s.vx ?? '', i ? +((s.vy || 0) - (rs[i - 1].vy || 0)).toFixed(3) : s.vy ?? '']), note: 'Shear in the columns / walls just below the story level (sum of element end forces at a horizontal cut).' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
-  add('Results', 'Story stiffness & soft story check', ({ r }) => {
-    const up = r && r.stories ? r.stories : []; const k = up.map((s, i) => { if (!i) return [null, null]; const dx = (s.ux - up[i - 1].ux), dy = (s.uy - up[i - 1].uy); return [Math.abs(dx) > 1e-12 ? Math.abs((s.vx || 0) / dx) : null, Math.abs(dy) > 1e-12 ? Math.abs((s.vy || 0) / dy) : null]; });
+  add('Results', 'Story stiffness & soft story check', (cx) => {
+    const up = storyRows(cx.r, cx).slice().reverse(); const k = up.map((s, i) => { if (!i) return [null, null]; const dx = (s.ux - up[i - 1].ux), dy = (s.uy - up[i - 1].uy); return [Math.abs(dx) > 1e-12 ? Math.abs((s.vx || 0) / dx) : null, Math.abs(dy) > 1e-12 ? Math.abs((s.vy || 0) / dy) : null]; });
     const rows = []; for (let i = up.length - 1; i >= 1; i--) { const s = up[i], above = k[i + 1] || [null, null], avg3 = d => { const v = [1, 2, 3].map(j => (k[i + j] || [])[d]).filter(x => x); return v.length === 3 ? v.reduce((a, b) => a + b) / 3 : null; };
       const rx = above[0] && k[i][0] ? k[i][0] / above[0] : null, ry = above[1] && k[i][1] ? k[i][1] / above[1] : null, ax = avg3(0) && k[i][0] ? k[i][0] / avg3(0) : null, ay = avg3(1) && k[i][1] ? k[i][1] / avg3(1) : null;
       const flag = [rx, ry].some(v => v != null && v < 0.6) || [ax, ay].some(v => v != null && v < 0.7) ? 'Extreme soft story (1b)' : [rx, ry].some(v => v != null && v < 0.7) || [ax, ay].some(v => v != null && v < 0.8) ? 'Soft story (1a)' : 'OK';
