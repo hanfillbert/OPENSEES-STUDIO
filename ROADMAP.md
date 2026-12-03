@@ -76,6 +76,14 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | H5 | Perkiraan kuantitas material: volume beton, berat tulangan (dari tulangan hasil desain), berat baja; tabel per lantai / per jenis elemen | P | ○ |
 | H6 | Desain pelat dua arah dan fondasi ACI 318-19 (footing, pile cap) | P | ○ |
 
+## Fase I — proyek gedung: kombinasi, sistem struktur, laporan (permintaan 3 Des 2026, prioritas tinggi setelah H1)
+
+| # | Butir | R/P | Status |
+|---|---|---|---|
+| I1 | Load Combination Generator SNI 1726:2019 (= ASCE 7-16): input SDS, SD1, R, Ω0, Cd, Ie, ρ, kategori risiko → kombinasi kekuatan dan layan otomatis, efek vertikal 0,2·SDS·D, kombinasi dengan Ω0, arah ortogonal 100/30 | P | ○ |
+| I2 | Sistem struktur: beton SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), baja SRPMB/SRPMM/SRPMK (OMF/IMF/SMF), SRBKB/SRBKK (OCBF/SCBF), SRBE (EBF) — mengisi R, Ω0, Cd untuk I1 dan memilih aturan detailing / desain kapasitas (ACI 318-19 Bab 18, AISC 341-16) di desain otomatis | P | ○ |
+| I3 | Laporan struktur bergaya konsultan (Word/PDF): material, beban, kombinasi, periode, partisipasi massa, base shear dan skala, drift, P-Δ, hasil desain per elemen, hasil nonlinear | P | ○ |
+
 ## Fase C — fitur riset
 
 | # | Butir | Status |
@@ -115,4 +123,4 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1–H2** → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → **H1** → **I1–I3** → H2 → G7 (masuk I3) → H3, H5, H4, H6 → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
