@@ -24,7 +24,7 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | # | Butir | R/P | Status |
 |---|---|---|---|
 | B1 | Dinding interaksi geser–lentur SFI-MVLEM-3D | R | ✓ 1.8 (konvergensi pushover masih perlu langkah kecil) |
-| B2 | Kolom getas geser (pegas geser Pinching4 / batas Elwood) untuk gedung lama | R/P | ▶ |
+| B2 | Kolom getas geser (pegas geser Hysteretic, Vn ACI 318-19 + batas drift Elwood–Moehle) untuk gedung lama | R/P | ✓ 1.8 |
 | B3 | Bond-slip dasar kolom (Bond_SP01, zeroLengthSection) | R | ○ |
 | B4 | SSI: pegas fondasi PySimple1 / QzSimple1 / TzSimple1 | R/P | ○ |
 | B5 | BRB (truss + Steel02/SteelBRB bila tersedia) dan friction pendulum 3D | R/P | ◐ (singleFPBearing 2D-geser sudah ada) |
@@ -47,6 +47,23 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 
 **Di luar lingkup** (fokus gedung beton dan baja): jembatan, geoteknik kontinum (elemen tanah quad/brick, likuifaksi),
 kebakaran/termal, fluida. SSI hanya sebatas pegas fondasi (B4).
+
+## Fase G — desain otomatis ACI 318-19 / AISC 360-16 → analisis nonlinear (permintaan 3 Des 2026, dikerjakan sekarang)
+
+Alur yang dituju: model → analisis linear → **desain otomatis** (tulangan / profil dipilih program) → penampang hasil desain
+langsung menjadi **model nonlinear** (fiber terkekang, sendi IMK, material baja) → pushover / NLTHA. Standar desain: **ACI 318-19**
+(beton) dan **AISC 360-16 + AISC 341-16** (baja, LRFD). Pengecekan yang sudah ada tetap dipertahankan (isinya sama dengan SNI 2847:2019 /
+SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
+
+| # | Butir | R/P | Status |
+|---|---|---|---|
+| G1 | Pustaka material baja OpenSees 3.8 lengkap untuk gedung: Steel4 (isotropik + kinematik), UVCuniaxial (Hartloper–de Castro–Lignos), Dodd_Restrepo dan ReinforcingSteel dengan tekuk tulangan (GABuck) untuk tulangan, SteelFractureDI (fraktur bresing), Hardening, SteelBRB — hanya yang benar-benar ada di OpenSees 3.8 (dicek dengan OpenSeesPy 3.8) | R/P | ▶ |
+| G2 | Label desain ACI 318-19 / AISC 360-16 di menu, tabel dan laporan (pengecekan lama dipertahankan) | P | ○ |
+| G3 | Desain otomatis balok beton SRPMK (ACI 318-19 §9, §18.6): tulangan atas/bawah per ujung–tengah, sengkang, syarat daktail | P | ○ |
+| G4 | Desain otomatis kolom beton (ACI 318-19 §10, §18.7): tulangan memanjang dari P–M–M, sengkang Ash, kolom kuat–balok lemah 1,2 | P | ○ |
+| G5 | Desain otomatis baja (AISC 360-16 Ch. E/F/G/H + AISC 341-16 SMF/SCBF): profil teringan dari database yang lolos, rasio kekompakan seismik, SCWB, kelangsingan bresing | P | ○ |
+| G6 | Hasil desain → model nonlinear satu klik: fiber beton terkekang Mander dari sengkang hasil desain, sendi IMK otomatis, fiber baja Steel02/Steel4/UVC; siklus desain–analisis ulang sampai stabil | R/P | ○ |
+| G7 | Laporan desain (per elemen, rasio, tulangan / profil terpilih) siap cetak | P | ○ |
 
 ## Fase C — fitur riset
 
@@ -87,4 +104,4 @@ kebakaran/termal, fluida. SSI hanya sebatas pegas fondasi (B4).
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B (B7 di akhir) → F → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
+Urutan kerja: A ✓ → B1–B2 ✓ → **G (desain otomatis ACI/AISC → nonlinear)** → B3–B6 → F → B7 → D1–D2, D8–D11 → C → E → sisanya menurut permintaan pengguna.
