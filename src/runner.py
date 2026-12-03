@@ -1311,7 +1311,18 @@ def set_damping(c):
     kind = c.get('dampType', 'Rayleigh') or 'Rayleigh'
     K = c.get('dampK', 'committed') or 'committed'
     nm = max(2, int(c.get('dampModeJ', 2) or 2), int(c.get('dampModeI', 1) or 1), int(c.get('dampModes', 0) or 0))
-    lam = ops.eigen('-fullGenLapack', nm) if len(MASSES) < 3 else ops.eigen(nm)
+    lam = None
+    solvers = ((('-fullGenLapack', nm),) if len(MASSES) < 3 else ()) + ((nm,), ('-genBandArpack', nm), ('-fullGenLapack', nm))
+    for args in solvers:   # the default ARPACK solver can fail after a static analysis (info -9999): try the others
+        try:
+            lam = ops.eigen(*args)
+            if lam and all(v > 0 for v in lam):
+                break
+        except Exception as ex:
+            log('  ! eigen', args, ex)
+            lam = None
+    if not lam:
+        raise RuntimeError('eigen analysis for the damping failed')
     w = [math.sqrt(abs(v)) for v in lam]
     if kind == 'Modal':
         nmd = int(c.get('dampModes', 0) or 0) or len(w)
@@ -1324,10 +1335,13 @@ def set_damping(c):
             kind = 'Rayleigh'
     if c.get('dampT1') and c.get('dampT2'):
         wi, wj = 2 * math.pi / float(c['dampT1']), 2 * math.pi / float(c['dampT2'])
-    else:
+    elif c.get('dampModeJ'):
         i, j = int(c.get('dampModeI', 1) or 1), int(c.get('dampModeJ', 2) or 2)
         wi = w[min(i, len(w)) - 1]
         wj = w[min(j, len(w)) - 1] if len(w) >= 2 else wi * 3
+    else:   # default: T1 and 0.2·T1 (the period range that matters for a yielding building; modes 1 and 2 of a 3D model are often X and Y with almost the same period)
+        wi = w[int(c.get('dampModeI', 1) or 1) - 1]
+        wj = 5 * wi
     if kind == 'Mass-proportional':
         a0, a1 = 2 * z * wi, 0.0
     elif kind == 'Stiffness-proportional':

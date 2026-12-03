@@ -668,7 +668,7 @@
         ['dampType', 'Damping model', 'select', ['Rayleigh', 'Modal', 'Mass-proportional', 'Stiffness-proportional'], T('TimeHistory', 'IDA')],
         ['dampK', 'Stiffness in the damping matrix', 'select', ['committed', 'initial', 'tangent'], o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') !== 'Modal' && o.dampType !== 'Mass-proportional'],
         ['dampModeI', 'Rayleigh anchored at mode i', 'num', '1', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh' && !(+o.dampT1 > 0)],
-        ['dampModeJ', '… and mode j', 'num', '2 (or the mode reaching 90 % mass)', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh' && !(+o.dampT1 > 0)],
+        ['dampModeJ', '… and mode j', 'num', 'blank = at 0.2·T1 (5 ω1)', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh' && !(+o.dampT1 > 0)],
         ['dampT1', 'or periods Ti', 'num', 's (blank = modes)', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') !== 'Modal'], ['dampT2', 'Tj', 'num', 's', o => ['TimeHistory', 'IDA'].includes(o.type) && (o.dampType || 'Rayleigh') === 'Rayleigh'],
         ['dampModes', 'Modes with damping (modal)', 'num', 'number of modes, e.g. 12', o => ['TimeHistory', 'IDA'].includes(o.type) && o.dampType === 'Modal'],
         ['pattern', 'Lateral load pattern', 'select', ['Modal', 'Triangular', 'Uniform'], T('Pushover')], ['target', 'Target roof displacement', 'num', '< 0.2 = drift ratio; ≥ 0.2 = meter', T('Pushover')],
