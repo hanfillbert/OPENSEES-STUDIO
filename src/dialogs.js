@@ -944,14 +944,27 @@
   D.checkModel = () => {
     let a; try { a = OS.buildAnalysis(M()); } catch (e) { return D.open('Check Model', h('div', { class: 'note' }, 'Error: ' + e.message)); }
     const tot = {};
-    Object.entries(a.patterns).forEach(([k, p]) => { let fz = 0, fx = 0, fy = 0; Object.values(p.nodal).forEach(v => { fx += v[0]; fy += v[1]; fz += v[2]; }); p.ele.forEach(r => { const fr = a.frames.find(f => f.tag === r[0]); if (!fr) return; const ax = fr.axes; const w = [0, 1, 2].map(i => r[3] * ax.x[i] + r[1] * ax.y[i] + r[2] * ax.z[i]); fx += w[0] * fr.L; fy += w[1] * fr.L; fz += w[2] * fr.L; }); tot[k] = [fx, fy, fz]; });
+    Object.entries(a.patterns).forEach(([k, p]) => { let fz = 0, fx = 0, fy = 0; Object.values(p.nodal).forEach(v => { fx += v[0]; fy += v[1]; fz += v[2]; }); p.ele.forEach(r => { const fr = a.frames.find(f => f.tag === r[0]); if (!fr) return; const ax = fr.axes, Lf = fr.Lf ?? fr.L; const w = [0, 1, 2].map(i => r[3] * ax.x[i] + r[1] * ax.y[i] + r[2] * ax.z[i]); fx += w[0] * Lf; fy += w[1] * Lf; fz += w[2] * Lf; }); tot[k] = [fx, fy, fz]; });
     const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Load pattern'), h('th', {}, 'ΣFx (kN)'), h('th', {}, 'ΣFy (kN)'), h('th', {}, 'ΣFz (kN)')));
     Object.entries(tot).forEach(([k, v]) => tb.append(h('tr', {}, h('td', {}, k), ...v.map(x => h('td', {}, x.toFixed(1))))));
     const st = h('table', { class: 't' }); Object.entries(a.stats).forEach(([k, v]) => st.append(h('tr', {}, h('td', {}, k), h('td', {}, String(v)))));
     st.append(h('tr', {}, h('td', {}, 'Total mass'), h('td', {}, a.totalMass.toFixed(2) + ' ton  (' + (a.totalMass * a.g).toFixed(0) + ' kN)')));
-    st.append(h('tr', {}, h('td', {}, 'Diafragma'), h('td', {}, String(a.diaphragms.length))));
-    D.open('Check Model', h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Analysis model (after meshing)'), st, a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Warnings:'), h('ul', {}, ...a.warnings.map(w => h('li', {}, w)))) : h('div', { class: 'okbox' }, 'No warnings.')),
-      h('div', {}, h('h4', {}, 'Load resultant per pattern (incl. self-weight)'), tb)), null, '860px');
+    st.append(h('tr', {}, h('td', {}, 'Rigid diaphragms'), h('td', {}, String(a.diaphragms.length))));
+    const chk = OS.modelChecks(M(), a), nErr = chk.filter(c => c.level === 'error').length, nW = chk.filter(c => c.level === 'warning').length;
+    const ico = { error: '⛔', warning: '⚠', info: 'ℹ' };
+    const chkList = h('table', { class: 't' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'Check'), h('th', {}, '')), ...chk.map(c => h('tr', {}, h('td', {}, ico[c.level]), h('td', {}, c.msg),
+      h('td', {}, c.ids.length ? h('button', { class: 'btn', onclick: () => { D.close(); OS.Sel.apply(c.ids, 'replace'); } }, 'Select ' + c.ids.length) : ''))));
+    const eig = h('div', { class: 'small muted' }, OS.Local && OS.Local.ok ? 'Mechanism check: runs an eigen analysis of the model in OpenSees (a few seconds); a period above 50 s or a failed eigen solution means a part of the structure can move without resistance.' : 'Mechanism check (eigen analysis in OpenSees) needs the desktop program.');
+    const eigBtn = OS.Local && OS.Local.ok ? h('button', { class: 'btn', onclick: async () => { eig.textContent = 'Running eigen analysis …'; try {
+      const r = await fetch('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: OS.makePython(M()).py, eigen: true }) }).then(x => x.json());
+      const T = r.eigen; eig.innerHTML = '';
+      if (!T) eig.append(h('div', { class: 'note' }, '⛔ The eigen analysis failed — usually a mechanism (unrestrained part, missing connection or support) or no mass. Log: ' + (r.log || '').slice(-600)));
+      else { const bad = T.filter(t => !(t > 0 && t < 50)); eig.append(h('div', { class: bad.length ? 'note' : 'okbox' }, (bad.length ? '⛔ Possible mechanism: ' : '✓ No mechanism found. ') + 'Periods: ' + T.map((t, i) => `T${i + 1} = ${t >= 1e8 ? '∞' : t >= 1000 ? t.toExponential(2) : t.toFixed(3)} s`).join(', '))); }
+    } catch (e) { eig.textContent = 'Error: ' + e.message; } } }, 'Check for mechanisms (eigen)') : null;
+    D.open('Check Model', h('div', {}, h('div', { class: nErr ? 'note' : 'okbox' }, nErr ? `${nErr} error(s), ${nW} warning(s) — fix the errors before running.` : nW ? `No errors, ${nW} warning(s).` : 'No errors or warnings.'), chkList,
+      h('div', { class: 'btns', style: { alignItems: 'center' } }, eigBtn, eig),
+      h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Analysis model (after meshing)'), st, a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Model warnings:'), h('ul', {}, ...a.warnings.map(w => h('li', {}, w)))) : h('div', { class: 'okbox' }, 'No model warnings.')),
+      h('div', {}, h('h4', {}, 'Load resultant per pattern (incl. self-weight)'), tb))), null, '900px');
     return a;
   };
   OS.hashStr = (t) => { let h1 = 0x811c9dc5, h2 = 0x1505; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = (Math.imul(h2, 33) + c) | 0; } return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0'); };

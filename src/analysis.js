@@ -693,4 +693,59 @@
     A.cuts = OS.Groups && OS.Groups.buildCuts ? OS.Groups.buildCuts(M, A) : [];
     return A;
   };
+
+  // ---------- merge coincident joints (tolerance in m): references move to the first joint, restraints are combined ----------
+  OS.mergeJoints = (M, tol = 0.001) => {
+    const keep = {}, map = {}, key = (n) => [n.x, n.y, n.z].map(v => Math.round(v / tol)).join(',');
+    M.nodes.forEach(n => { const k = key(n); if (keep[k]) { map[n.id] = keep[k].id; keep[k].restraint = keep[k].restraint.map((v, i) => v || (n.restraint || [])[i] ? 1 : 0); if (n.spring && !keep[k].spring) keep[k].spring = n.spring; } else keep[k] = n; });
+    const r = (id) => map[id] || id, n0 = M.nodes.length;
+    if (!Object.keys(map).length) return 0;
+    M.frames.forEach(f => { f.i = r(f.i); f.j = r(f.j); });
+    M.areas.forEach(a => { a.nodes = a.nodes.map(r).filter((x, i, arr) => arr.indexOf(x) === i); });
+    (M.linkEls || []).forEach(l => { l.i = r(l.i); l.j = r(l.j); });
+    (M.loads.nodal || []).forEach(l => { l.node = r(l.node); });
+    M.nodes = M.nodes.filter(n => !map[n.id]);
+    return n0 - M.nodes.length;
+  };
+
+  // ---------- pre-run model checks (Analyze › Check Model) ----------
+  // Returns [{level: 'error' | 'warning' | 'info', msg, ids}] — ids are model object ids that can be selected.
+  OS.modelChecks = (M, A) => {
+    const out = [], add = (level, msg, ids) => out.push({ level, msg, ids: ids || [] });
+    const P = {}; M.nodes.forEach(n => { P[n.id] = n; });
+    if (!M.nodes.some(n => (n.restraint || []).some(v => v)) && !M.nodes.some(n => n.spring)) add('error', 'No supports: no joint is restrained and there are no support springs — the structure is a mechanism.');
+    // joints not used by any frame, area or link (and not a support with a spring)
+    const used = new Set(); M.frames.forEach(f => { used.add(f.i); used.add(f.j); }); M.areas.forEach(a => a.nodes.forEach(n => used.add(n)));
+    (M.linkEls || []).forEach(l => { used.add(l.i); used.add(l.j); });
+    const free = M.nodes.filter(n => !used.has(n.id)).map(n => n.id);
+    if (free.length) add('warning', `${free.length} joint(s) are not connected to any frame, area or link (they are left out of the analysis; loads or masses on them are lost).`, free);
+    // coincident joints (≤ 1 mm) that are different objects
+    const key = (n) => [n.x, n.y, n.z].map(v => Math.round(v * 1000)).join(','), seen = {}, dup = [];
+    M.nodes.forEach(n => { const k = key(n); if (seen[k]) dup.push(seen[k], n.id); else seen[k] = n.id; });
+    if (dup.length) add('warning', `${new Set(dup).size} joints lie on top of another joint (≤ 1 mm) but are separate objects: members meeting there are NOT connected. Merge them (Edit › Merge Coincident Joints) unless this is intended.`, [...new Set(dup)]);
+    // zero-length and duplicate frames
+    const L0 = M.frames.filter(f => P[f.i] && P[f.j] && Math.hypot(P[f.i].x - P[f.j].x, P[f.i].y - P[f.j].y, P[f.i].z - P[f.j].z) < 1e-3).map(f => f.id);
+    if (L0.length) add('error', `${L0.length} frame(s) have zero length (both ends within 1 mm).`, L0);
+    const fk = {}, fd = []; M.frames.forEach(f => { const k = [f.i, f.j].sort().join('|'); if (fk[k]) fd.push(fk[k], f.id); else fk[k] = f.id; });
+    if (fd.length) add('warning', `${new Set(fd).size} frames share both end joints with another frame (drawn twice?): stiffness and self-weight are counted twice.`, [...new Set(fd)]);
+    // concrete strength entered with a sign: the dialogs expect f′c positive (the program sends compression negative to OpenSees)
+    M.materials.filter(m => m.type === 'Concrete' && !(+m.fc > 0)).forEach(m => add('error', `Material ${m.name}: f′c = ${m.fc} — enter f′c as a positive number (MPa); compression is made negative for OpenSees automatically.`));
+    if (A) {
+      // DOFs with no stiffness: nodes reached only by trusses / translational springs, rotations not restrained
+      const types = {}; A.elements.forEach(e => e.nodes.forEach(n => { (types[n] = types[n] || new Set()).add(e.type === 'zeroLength' && e.dirs && !e.dirs.some(d => d > 3) ? 'ztrans' : e.type); }));
+      const fixedRot = new Set(A.fix.filter(f => f[4] && f[5] && f[6]).map(f => f[0]));
+      const trussOnly = Object.entries(types).filter(([n, t]) => [...t].every(x => x === 'corotTruss' || x === 'Truss' || x === 'ztrans') && !fixedRot.has(+n)).map(([n]) => +n);
+      if (trussOnly.length) { const ids = M.nodes.filter(n => A.nodes.some(([t, x, y, z]) => trussOnly.includes(t) && Math.abs(x - n.x) + Math.abs(y - n.y) + Math.abs(z - n.z) < 1e-6)).map(n => n.id);
+        add('error', `${trussOnly.length} joint(s) are connected only to trusses / translational springs: their rotations have no stiffness and the stiffness matrix is singular. Restrain the rotations of these joints (Assign › Joint › Restraints rx ry rz) or connect a frame.`, ids); }
+      // mass for dynamic cases
+      const dyn = M.cases.filter(c => ['Modal', 'ResponseSpectrum', 'TimeHistory', 'IDA'].includes(c.type));
+      if (dyn.length && !(A.totalMass > 0)) add('error', `No mass in the model but ${dyn.map(c => c.name).join(', ')} need(s) it: check the Mass Source (Define › Mass Source).`);
+      A.diaphragms.forEach(d => { if (!(A.masses[d.master] > 0) && !d.slaves.some(t => A.masses[t] > 0)) add('warning', `Floor ${d.story}: rigid diaphragm without mass (story is not excited in modal / time-history analyses).`); });
+      // cases with time-history function but no record points
+      M.cases.filter(c => c.type === 'TimeHistory' && c.func).forEach(c => { const f = M.functions.find(q => q.name === c.func); if (f && !((f.values || f.data || []).length)) add('warning', `Case ${c.name}: function ${c.func} has no values.`); });
+      if (A.rigidZone > 0) add('info', `Rigid end offsets: factor ${A.rigidZone}, ${A.rigidOffsets || 0} frame elements with an offset.`);
+      add('info', `Analysis model: ${A.stats.nodes} nodes, ${A.stats.elements} elements, total mass ${A.totalMass.toFixed(2)} t, ${A.diaphragms.length} rigid diaphragms.`);
+    }
+    return out;
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

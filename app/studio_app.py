@@ -309,10 +309,16 @@ class H(BaseHTTPRequestHandler):
             py, out = os.path.join(d, 'model.py'), os.path.join(d, 'model_commands')
             with open(py, 'w', encoding='utf-8') as fh:
                 fh.write(b.get('script', ''))
-            cmd = ([sys.executable, '--run-script', py] if FROZEN else [sys.executable, '-u', py]) + ['--build-only', '--commands=' + out]
+            cmd = ([sys.executable, '--run-script', py] if FROZEN else [sys.executable, '-u', py]) + ['--build-only', '--commands=' + out] + (['--eigen-check'] if b.get('eigen') else [])
             flags = 0x08000000 if os.name == 'nt' else 0
             p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300, creationflags=flags)
             res = {'ok': os.path.exists(out + '.json'), 'log': (p.stdout + p.stderr)[-4000:], 'dir': d}
+            for line in p.stdout.splitlines():
+                if line.startswith('@@EIG '):
+                    try:
+                        res['eigen'] = json.loads(line[6:])
+                    except ValueError:
+                        pass
             if res['ok']:
                 with open(out + '.json', encoding='utf-8') as fh:
                     res['data'] = json.load(fh)

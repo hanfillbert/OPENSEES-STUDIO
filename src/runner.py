@@ -372,6 +372,11 @@ def build(zmax=None):
         if keep is not None and t not in keep:
             continue
         ops.mass(t, ms * MDIR[0], ms * MDIR[1], ms * MDIR[2], 0.0, 0.0, 0.0)
+    # analysis components right away: an eigen analysis straight after the build (Modal, response spectrum, Check Model)
+    # otherwise ran with the OpenSees default linear system, ~35× slower (69 s → 2 s for a 1600-node shell building)
+    set_constraints()
+    ops.numberer(SOLV.get('numberer', 'RCM'))
+    set_system()
 
 
 # ---------- solver settings (Analyze > Solver Settings); defaults = previous behaviour ----------
@@ -1850,6 +1855,20 @@ def main():
         build()
         TRACE['on'] = False
         write_commands(CMD_OUT)
+        if '--eigen-check' in sys.argv and isinstance(ops, _CmdTracer) and ops._real is not None:   # Check Model › mechanisms
+            n = max(1, min(3, len(MASSES) - 1))
+            T = None
+            # full solver only for small models (it took ~1 min for 1600 nodes); an eigen failure of the others = likely mechanism
+            for args in ((n,), ('-genBandArpack', n)) + ((('-fullGenLapack', n),) if len(m['nodes']) < 600 else ()):
+                try:
+                    lam = list(ops.eigen(*args) or [])
+                    if len(lam) < n:
+                        continue
+                    T = [(2 * math.pi / math.sqrt(x)) if x > 0 else float('inf') for x in lam]
+                    break
+                except Exception as ex:
+                    log('  ! eigen', args, ex)
+            print('@@EIG ' + json.dumps(None if T is None else [t if math.isfinite(t) else 1e9 for t in T]), flush=True)
         return
     log('OpenSees Studio runner — model', m['name'])
     log('  nodes %d, elements %d (frame %d, shell %d, link %d), total mass %.2f t' % (
