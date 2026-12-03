@@ -736,7 +736,7 @@
   };
   D.analysisOptions = () => {
     const s = M().settings, pc = OS.pcSettings(); A().snapshot();
-    D.open('Analysis Options', h('div', {}, D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'snapshots kept for post-processing (pushover/NLTHA/nonlinear static)'], ['snapMB', 'Max. size of stored steps per case', 'num', 'MB (default 60; large fiber models store fewer steps so the results stay loadable)'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), D.form(pc, [
+    D.open('Analysis Options', h('div', {}, D.form(s, [['meshSize', 'Max shell mesh size', 'num', 'm'], ['pdelta', 'P-Delta on columns (geomTransf PDelta)', 'check'], ['intPts', 'Integration points (forceBeamColumn)', 'num', 'Lobatto'], ['rigidK', '"Rigid" stiffness for releases', 'num', 'kN/m'], ['loadSeg', 'Edge-beam segments (membrane slabs)', 'num', 'for triangular/trapezoidal profiles'], ['snaps', 'Stored steps (post)', 'num', 'snapshots kept for post-processing (pushover/NLTHA/nonlinear static)'], ['snapMB', 'Max. size of stored steps per case', 'num', 'MB (default 60; large fiber models store fewer steps so the results stay loadable)'], ['ckptMin', 'Save partial results of a long pushover / time history every', 'num', 'min (default 10, 0 = off) — lets a stopped run be resumed and its partial results viewed'], ['g', 'Gravity acceleration', 'num', 'm/s²']]), D.form(pc, [
       ['hdr', 'Computer (this PC — saved on this computer, not in the model)', 'hdr'], ['parallel', `Parallel analysis processes (this PC: ${(OS.Local && OS.Local.info && OS.Local.info.cpu) || '?'} logical processors, ${(OS.Local && OS.Local.info && OS.Local.info.ram) || '?'} GB RAM → Auto = ${OS.autoParallel ? OS.autoParallel() : '?'})`, 'select', ['Auto', '1', '2', '3', '4', '6', '8', '12', '16', '24', '32']],
       ['threads', 'Math threads per process (BLAS)', 'select', ['Auto', '1', '2', '4', '8']]], () => OS.pcSettings(pc)), h('div', { class: 'note' }, 'OpenSees solves one analysis on one core. Auto = half the logical processors (about the number of physical cores), but not more than one process per 2 GB of RAM. Parallel processes run the heavy nonlinear cases (pushover, time history, IDA) at the same time, each on its own core; every process recomputes its preceding case (e.g. gravity), so memory use grows with the number of processes. Linear, modal and response-spectrum cases and the combinations stay in the main process. IDA records are split with the IDA case’s own "parallel" setting. Math threads: 1 avoids oversubscription when many processes run; Auto leaves the library default. They are stored on this computer, so the same model can use other values on another PC (e.g. i7 vs i9).')), null, '600px');
   };
@@ -935,8 +935,14 @@
       h('div', {}, h('h4', {}, 'Load resultant per pattern (incl. self-weight)'), tb)), null, '860px');
     return a;
   };
+  OS.hashStr = (t) => { let h1 = 0x811c9dc5, h2 = 0x1505; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = (Math.imul(h2, 33) + c) | 0; } return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0'); };
   OS.makePython = (m) => {
     const a = OS.buildAnalysis(m);
+    // fingerprints for "resume a stopped run": the model without its load cases, and each case with the cases it starts from
+    // (a finished case of an earlier run is reused only when both are unchanged)
+    const strip = Object.assign({}, a, { cases: [], hash: undefined, warnings: [], settings: Object.assign({}, a.settings, { snapMB: 0, ckptMin: 0 }) }), mh = OS.hashStr(JSON.stringify(strip)), byN = {}; a.cases.forEach(c => { byN[c.name] = c; });
+    const cdef = (c, seen = new Set()) => { if (!c || seen.has(c.name)) return ''; seen.add(c.name); const o = Object.assign({}, c); delete o.run; delete o.hash; return JSON.stringify(o) + cdef(byN[c.prev], seen); };
+    a.hash = mh; a.cases.forEach(c => { c.hash = OS.hashStr(mh + cdef(c)); });
     const json = JSON.stringify(a).replace(/'''/g, "' ''");
     return { py: OS.RUNNER_PY.replace('__MODEL_JSON__', () => json), a };
   };

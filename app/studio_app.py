@@ -46,7 +46,10 @@ def list_runs(limit=40):
         nm = st.get('name') or d[16:]
         if len(nm) < len(e['name']):
             e['name'] = nm
-        e['jobs'].append({'dir': d, 'state': st.get('state', 'done' if res else 'unknown'), 'rc': st.get('rc'),
+        stt = st.get('state', 'done' if res else 'unknown')
+        if stt == 'running' and not any(j.dir == p and j.state == 'running' for j in JOBS.values()):
+            stt = 'incomplete' if res else 'stopped'   # the app was closed / the PC was switched off during the run
+        e['jobs'].append({'dir': d, 'state': stt, 'rc': st.get('rc'),
                           'files': [{'name': f, 'size': os.path.getsize(os.path.join(p, f))} for f in res], 'log_tail': st.get('log_tail', [])[-20:]})
     return sorted(groups.values(), key=lambda e: -e['time'])[:limit]
 
@@ -67,25 +70,53 @@ def merged_results(group):
     if not runs:
         raise RuntimeError('run not found')
     base, notes = None, []
-    for jb in runs[0]['jobs']:
-        for f in jb['files']:
-            if f['name'] == 'merged_results.json':
-                continue
+    files = [(jb, f) for jb in runs[0]['jobs'] for f in jb['files']]
+    # the per-process files first; a merged file (it may hold cases kept from an earlier run that was resumed) last
+    files = [x for x in files if x[1]['name'] != 'merged_results.json'] + [x for x in files if x[1]['name'] == 'merged_results.json']
+    for jb, f in files:
+        if True:
             with open(os.path.join(RUNS, jb['dir'], f['name']), encoding='utf-8') as fh:
                 txt = fh.read()
             r = json.loads(txt)  # Python also reads NaN / Infinity; finite() below turns them into null
+            if f['name'] == 'merged_results.json' and base is not None:
+                for k, v in r.get('cases', {}).items():
+                    base['cases'].setdefault(k, v)
+                notes.append('%s (merged): %s' % (jb['dir'], ', '.join(r.get('cases', {}).keys())))
+                continue
             if base is None or (len(r.get('cases', {})) > 0 and 'tests' in r and r.get('tests') and not base.get('tests')):
                 if base is not None:
                     r['cases'] = dict(base['cases'], **r['cases'])
                 base = r
             else:
                 for k, v in r.get('cases', {}).items():
-                    base['cases'].setdefault(k, v)
+                    if k not in base['cases'] or (v.get('ok') and not base['cases'][k].get('ok')):
+                        base['cases'][k] = v
             notes.append('%s: %s' % (jb['dir'], ', '.join(r.get('cases', {}).keys())))
     if base is None:
         raise RuntimeError('no results files in this run')
     base['log'] = (base.get('log') or []) + ['==== merged from ====', *notes]
     return json.dumps(_finite(base), allow_nan=False, separators=(',', ':')).encode('utf-8')
+
+
+def run_summary(group):
+    """per case of a run: ok / partial / failed, message and fingerprint — without sending the (large) results to the GUI"""
+    runs = [r for r in list_runs(400) if r['group'] == group]
+    if not runs:
+        raise RuntimeError('run not found')
+    out, mh = {}, ''
+    files = [(jb, f) for jb in runs[0]['jobs'] for f in jb['files']]
+    files = [x for x in files if x[1]['name'] != 'merged_results.json'] + [x for x in files if x[1]['name'] == 'merged_results.json']
+    for jb, f in files:
+        if True:
+            with open(os.path.join(RUNS, jb['dir'], f['name']), encoding='utf-8') as fh:
+                r = json.load(fh)
+            mh = mh or (r.get('meta') or {}).get('modelHash', '')
+            for k, v in (r.get('cases') or {}).items():
+                cur = out.get(k)
+                e = {'ok': bool(v.get('ok')), 'partial': bool(v.get('partial')), 'msg': v.get('msg', ''), 'hash': v.get('defHash', ''), 'type': v.get('caseType', '')}
+                if not cur or (e['ok'] and not cur['ok']):
+                    out[k] = e
+    return {'group': group, 'name': runs[0]['name'], 'time': runs[0]['time'], 'modelHash': mh, 'cases': out, 'jobs': [{'dir': j['dir'], 'state': j['state']} for j in runs[0]['jobs']]}
 
 
 def ram_gb():
@@ -172,7 +203,9 @@ class Job:
         if self.state == 'running':
             # finished = the results file exists (the exit code alone is not reliable: OpenSees can crash while the
             # process shuts down after the results were written)
-            self.state = 'done' if os.path.exists(self.out) and os.path.getsize(self.out) > 0 else 'failed'
+            has = os.path.exists(self.out) and os.path.getsize(self.out) > 0
+            # complete = the runner wrote its final file (marker); incomplete = it stopped after saving some cases
+            self.state = 'done' if has and os.path.exists(self.out + '.complete') else 'incomplete' if has else 'failed'
             if self.state == 'done' and self.rc not in (0, None):
                 self.log.append('  (process exit code %s after the results were saved - results kept)' % self.rc)
         self.write_status()
@@ -196,6 +229,7 @@ class Job:
         if self.p.poll() is None:
             self.p.kill()
         self.state = 'cancelled'
+        self.write_status()
 
 
 class H(BaseHTTPRequestHandler):
@@ -240,6 +274,11 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send(404, {'error': str(e)})
             return self.send(200, data, 'application/json')
+        if u.path == '/api/run-summary':
+            try:
+                return self.send(200, run_summary(q.get('group', '')))
+            except Exception as e:
+                return self.send(404, {'error': str(e)})
         if u.path == '/api/models':
             os.makedirs(MODELS, exist_ok=True)
             fs = sorted((f for f in os.listdir(MODELS) if f.endswith('.json')), key=lambda f: -os.path.getmtime(os.path.join(MODELS, f)))

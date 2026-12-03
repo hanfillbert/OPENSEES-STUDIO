@@ -42,7 +42,7 @@
   L.bar = (frac, color) => h('div', { style: { height: '14px', background: '#e3e8ef', borderRadius: '7px', overflow: 'hidden' } },
     h('div', { style: { width: (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%', height: '100%', background: color || '#1663c7', transition: 'width .25s' } }));
 
-  L.run = async (args = []) => {
+  L.run = async (args = [], resume = null) => {
     const m = M(); let res;
     try { res = OS.makePython(m); } catch (e) { return OS.say('Could not build the analysis model: ' + e.message); }
     if (!(L.info.opensees || {}).ok) OS.say('OpenSeesPy was not found on this computer (' + ((L.info.opensees || {}).error || '') + '). Install it with: pip install openseespy — or use the .exe build that bundles it.');
@@ -120,13 +120,13 @@
     const draw = () => {
       const S = jobs.map(j => j.last || { state: 'running', progress: {}, elapsed: 0 });
       const tots = S.map(s => s.state === 'done' ? 1 : ((s.progress || {}).total || 0)), tot = tots.reduce((a, b) => a + b, 0) / tots.length, el = Math.max(...S.map(s => s.elapsed || 0));
-      const state = S.some(s => s.state === 'running') ? 'running' : S.every(s => s.state === 'done') ? 'done' : S.some(s => s.state === 'cancelled') ? 'cancelled' : 'failed';
+      const state = S.some(s => s.state === 'running') ? 'running' : S.every(s => s.state === 'done') ? 'done' : S.some(s => s.state === 'cancelled') ? 'cancelled' : S.some(s => s.state === 'done' || s.state === 'incomplete') ? 'incomplete' : 'failed';
       hist.push([el, tot]); if (hist.length > 40) hist.shift();
       const [t0, f0] = hist[0], rate = (tot - f0) / Math.max(1e-6, el - t0), eta = rate > 0 && tot < 1 ? (1 - tot) / rate : null;
       const p0 = S[0].progress || {};
-      title.textContent = { running: `Running OpenSees — ${m.name || 'model'}${p0.case ? ' · ' + p0.case : ''}${p0.n ? ` (step ${p0.step}/${p0.n})` : ''}`, done: `Finished ✓ — ${m.name || 'model'}`, failed: 'Analysis failed ✕ (see the log)', cancelled: 'Cancelled' }[state];
+      title.textContent = { running: `Running OpenSees — ${m.name || 'model'}${p0.case ? ' · ' + p0.case : ''}${p0.n ? ` (step ${p0.step}/${p0.n})` : ''}`, done: `Finished ✓ — ${m.name || 'model'}`, failed: 'Analysis failed ✕ (see the log)', cancelled: 'Cancelled — finished cases are kept; Run › Resume continues', incomplete: 'Stopped — partial results kept; Run › Resume continues the unfinished cases' }[state];
       pct.textContent = ` ${(tot * 100).toFixed(1)} %`; time.textContent = ` · ${fmtT(el)} elapsed${eta != null ? ' · ≈ ' + fmtT(eta) + ' left' : ''}`;
-      bar.style.width = (Math.max(0, Math.min(1, tot)) * 100).toFixed(1) + '%'; bar.style.background = state === 'failed' ? '#c92a2a' : state === 'done' ? '#2b8a3e' : '#1663c7';
+      bar.style.width = (Math.max(0, Math.min(1, tot)) * 100).toFixed(1) + '%'; bar.style.background = state === 'failed' ? '#c92a2a' : state === 'incomplete' || state === 'cancelled' ? '#e67700' : state === 'done' ? '#2b8a3e' : '#1663c7';
       if (st.open) {
         bars.innerHTML = '';
         jobs.forEach((j, i) => { const s = S[i], p = s.progress || {};
@@ -139,8 +139,18 @@
       return state;
     };
     const merge = async () => {
-      const R = await Promise.all(jobs.map(j => j.last.state === 'done' ? fetch('/api/result?id=' + j.id).then(r => r.text()).then(OS.parseResults) : null));
-      const ok = R.filter(Boolean); if (!ok.length) throw new Error('no results');
+      // every process that left a results file: finished, stopped after some cases, or cancelled (cases saved so far)
+      const R = await Promise.all(jobs.map(j => ['done', 'incomplete', 'cancelled'].includes(j.last.state) ? fetch('/api/result?id=' + j.id).then(r => r.ok ? r.text().then(OS.parseResults) : null).catch(() => null) : null));
+      let ok = R.filter(Boolean);
+      // resume: cases finished in the earlier run (unchanged model and case definition) are added
+      if (resume && resume.keep.length) {
+        try { const prev = OS.parseResults(await (await fetch('/api/run-results?group=' + encodeURIComponent(resume.group))).text());
+          if (!ok.length) { prev.cases = {}; prev.combos = {}; ok = [prev]; R.push(prev); }
+          const tgt = ok[0]; resume.keep.forEach(cn => { if (prev.cases[cn] && !(tgt.cases || {})[cn]) { tgt.cases[cn] = prev.cases[cn]; tgt.cases[cn].resumedFrom = resume.time; } });
+          if (!tgt.tests && prev.tests) tgt.tests = prev.tests;
+        } catch (e) { OS.say('The finished cases of the earlier run could not be read: ' + e.message); }
+      }
+      if (!ok.length) throw new Error('no results');
       const base = R[0] || ok[0];
       par.forEach(c => { const parts = R.filter((r, i) => r && jobs[i].ida === c.name && r.cases[c.name]).map(r => r.cases[c.name]); if (parts.length) base.cases[c.name] = OS.Perf.mergeIda(parts); });
       R.forEach((r, i) => { if (r && r !== base && jobs[i].cases) jobs[i].cases.forEach(cn => { if (r.cases && r.cases[cn]) base.cases[cn] = r.cases[cn]; }); if (r && r !== base && !base.tests && r.tests) base.tests = r.tests; });
@@ -151,12 +161,12 @@
     const finish = async (state) => {
       foot.innerHTML = '';
       foot.append(btn('Open results folder', () => api('/api/open-folder', { path: jobs[0].last.dir }).catch(() => {})));
-      if (state === 'done' || jobs.some(j => j.last.state === 'done')) {
+      if (state === 'done' || jobs.some(j => ['done', 'incomplete', 'cancelled'].includes(j.last.state)) || (resume && resume.keep.length)) {
         const bad = jobs.filter(j => j.last.state !== 'done');
-        if (bad.length) OS.say(`Some analysis processes did not finish (${bad.map(j => j.label + ': ' + j.last.state).join('; ')}). Their cases are missing in the results — see the run log (Show details) for the reason, e.g. out of memory or a Python error. The other cases are loaded.`);
+        if (bad.length && state !== 'cancelled') OS.say(`Some analysis processes did not finish (${bad.map(j => j.label + ': ' + j.last.state).join('; ')}). Cases they finished (and the partial results of an interrupted case) are kept and loaded; the others are missing — see the run log (Show details) for the reason. Run › Run Analysis › Resume continues only the unfinished cases.`);
         try { const r = await merge(); A().loadResults(r, true);
           const miss = run.filter(c => !r.cases[c.name]).map(c => c.name); if (miss.length) OS.say('These selected cases have no results: ' + miss.join(', ') + '. Open "Show details" in the run bar (log) or File › Open Run Results to see why.');
-          if (jobs.length > 1) api('/api/save-result', { id: jobs[0].id, content: JSON.stringify(r) }).catch(() => {}); // merged file next to the main run (for Import Results)
+          if (jobs.length > 1 || resume) api('/api/save-result', { id: jobs[0].id, content: JSON.stringify(r) }).catch(() => {}); // merged file next to the main run (for Import Results)
           foot.prepend(btn('▶ Show results', () => A().setMode('post'), 'pri')); A().toast('Results ready — click “Post-processing” or “Show results”', 4000); } catch (e) { OS.say('Could not read results: ' + e.message); }
       }
       foot.append(btn('Close ✕', close));
@@ -185,16 +195,41 @@
       upd(); };
     const upd = () => { const sel = m.cases.filter(on), heavy = sel.filter(c => ['TimeHistory', 'Pushover', 'IDA'].includes(c.type));
       info.textContent = `${sel.length} of ${m.cases.length} cases selected · ${heavy.length} nonlinear (pushover / time history / IDA) · parallel processes on this PC: ${OS.pcSettings().parallel === 'Auto' ? 'Auto = ' + OS.autoParallel() : OS.pcSettings().parallel}`; };
+    // ---- resume: the latest earlier run of this model; finished nonlinear cases with unchanged model + case are reused ----
+    const resBox = h('div'); let resume = null;
+    (async () => {
+      try {
+        const lst = await api('/api/runs'), nm = m.name || 'model', rn = (lst.runs || []).find(r => r.name === nm || r.name.replace(/\W+/g, '_') === nm.replace(/\W+/g, '_'));
+        if (!rn) return;
+        const sm = await api('/api/run-summary?group=' + encodeURIComponent(rn.group)), heavyT = ['TimeHistory', 'Pushover', 'IDA'];
+        const cur = {}; res.a.cases.forEach(c => { cur[c.name] = c; });
+        const reuse = Object.entries(sm.cases).filter(([k, v]) => v.ok && cur[k] && v.hash && v.hash === cur[k].hash && heavyT.includes(cur[k].type)).map(([k]) => k);
+        const todo = m.cases.filter(c => heavyT.includes(c.type) && !reuse.includes(c.name));
+        const stale = Object.entries(sm.cases).filter(([k, v]) => v.ok && cur[k] && heavyT.includes(cur[k].type) && v.hash !== cur[k].hash).map(([k]) => k);
+        const when = new Date(sm.time * 1000).toLocaleString();
+        const stateTxt = sm.jobs.map(j => j.state).join(', ');
+        resBox.append(h('div', { class: 'note' }, h('b', {}, `Earlier run of this model (${when}; processes: ${stateTxt})`),
+          h('div', { class: 'small' }, '✓ Finished, reusable: ' + (reuse.join(', ') || '—')),
+          h('div', { class: 'small' }, '↻ Still to run: ' + (todo.map(c => c.name + (sm.cases[c.name] ? ` (${sm.cases[c.name].partial ? 'partial — ' : ''}${sm.cases[c.name].msg || 'failed'})` : ' (not run)')).join(', ') || '—')),
+          stale.length ? h('div', { class: 'small' }, '⚠ Changed since that run (will run again): ' + stale.join(', ')) : null,
+          reuse.length ? h('div', { class: 'btns' }, btn('Resume: keep the finished cases, run the rest', () => {
+            m.cases.forEach(c => { if (reuse.includes(c.name)) c.run = 'tidak'; else if (heavyT.includes(c.type) && c.type !== 'IDA') c.run = 'ya'; });
+            resume = { group: sm.group, time: when, keep: reuse.slice() }; drawList();
+            info.textContent += ` · RESUME: ${reuse.length} finished case(s) of ${when} are added to the results.`;
+          }, 'pri')) : null,
+          h('div', { class: 'small muted' }, 'A case that was interrupted is started again from its beginning (OpenSees cannot continue an analysis from a saved state for every element and material). Its partial results stay in the earlier run (File › Open Run Results).')));
+      } catch (e) { /* no earlier run / older app */ }
+    })();
     OS.Dlg._commitOnX = true; // case choices are kept even when the window is closed with ×
     OS.Dlg.open('Run Analysis (local OpenSees)', h('div', {},
       h('div', { class: 'okbox' }, `Model: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t.`),
       res.a.warnings.length ? h('div', { class: 'note' }, res.a.warnings.map(w => h('div', {}, '⚠ ' + w))) : '',
-      h('h4', {}, 'Load cases to run'), list,
+      resBox, h('h4', {}, 'Load cases to run'), list,
       h('div', { class: 'btns' }, btn('All', () => { m.cases.forEach(c => { if (c.type !== 'IDA') c.run = 'ya'; }); drawList(); }), btn('None', () => { m.cases.forEach(c => { c.run = 'tidak'; }); drawList(); }),
         btn('Only nonlinear', () => { m.cases.forEach(c => { c.run = ['TimeHistory', 'Pushover', 'IDA', 'NonlinearStatic', 'Modal'].includes(c.type) && c.type !== 'IDA' ? 'ya' : 'tidak'; }); drawList(); })), info,
       OS.Dlg.form(o, [['tests', 'Test materials & sections with OpenSees (for the dialog overlays)', 'check']]),
       h('div', { class: 'small muted' }, `OpenSees: ${(L.info.opensees || {}).ok ? L.info.opensees.version : 'not found'} · CPU ${L.info.cpu || '?'} · RAM ${L.info.ram || '?'} GB · working folder ${L.info.home}`)),
-      [btn('Export .py only', () => OS.Dlg.exportPy()), btn('Cancel', () => OS.Dlg.close()), btn('Run', () => { if (!m.cases.some(on)) return OS.say('Select at least one load case.'); OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests']); }, 'pri')], '680px');
+      [btn('Export .py only', () => OS.Dlg.exportPy()), btn('Cancel', () => OS.Dlg.close()), btn('Run', () => { if (!m.cases.some(on)) return OS.say('Select at least one load case.'); OS.Dlg.close(); L.run(o.tests ? [] : ['--no-tests'], resume); }, 'pri')], '680px');
     drawList();
   };
 

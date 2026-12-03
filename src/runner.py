@@ -91,6 +91,24 @@ FSEC = {f['tag']: f['sec'] for f in m['frames']}
 MON = m.get('monitors', [])
 SNAPS = max(2, int(m.get('settings', {}).get('snaps', 30) or 30))
 SNAP_MB = max(5, float(m.get('settings', {}).get('snapMB', 60) or 60))  # max. size of the stored steps per case (MB)
+# interrupted runs: the results file is rewritten after every case, and long nonlinear cases also save their partial
+# results every CKPT minutes (0 = off), so a run that is stopped (cancel, closed app, power cut) can be resumed.
+CKPT = {'every': 60.0 * float(m.get('settings', {}).get('ckptMin', 10) or 0), 't': time.time(), 'fn': None}
+
+
+def checkpoint(name, pack):
+    if CKPT['fn'] is None or CKPT['every'] <= 0 or time.time() - CKPT['t'] < CKPT['every']:
+        return
+    t0 = time.time()
+    try:
+        r = pack()
+        r['ok'], r['partial'] = False, True
+        CKPT['fn'](name, r)
+        log('  checkpoint: partial results of %s saved (%s, %.1f s)' % (name, r.get('msg', ''), time.time() - t0))
+    except Exception as ex:
+        log('  ! checkpoint failed:', ex)
+    CKPT['t'] = time.time()
+    CKPT['every'] = max(CKPT['every'], 20 * (time.time() - t0))  # never spend more than ~5 % of the time on checkpoints
 
 
 def rnd(v, n=5):
@@ -1212,11 +1230,14 @@ def case_pushover(c):
         for s in STORIES:
             hist[s['name']].append(rnd(story_disp(s, d)))
         rec.step(k, ops.nodeDisp(cn, d + 1))
-    r = collect()
-    out = as_env(r)
-    out.update({'ok': ok_all, 'msg': msg, 'curve': curve, 'storyHist': hist, 'controlNode': cn, 'dir': c.get('dir', 'X'), 'protocol': c.get('protocol', 'mono')})
-    out.update(rec.out())
-    return out
+        checkpoint(c['name'], lambda: pack(False, 'interrupted at step %d/%d (partial results)' % (k + 1, n)))
+
+    def pack(ok_, msg_):
+        out = as_env(collect())
+        out.update({'ok': ok_, 'msg': msg_, 'curve': curve, 'storyHist': hist, 'controlNode': cn, 'dir': c.get('dir', 'X'), 'protocol': c.get('protocol', 'mono')})
+        out.update(rec.out())
+        return out
+    return pack(ok_all, msg)
 
 
 def rayleigh_springs_off():
@@ -1285,6 +1306,9 @@ def case_th(c):
     lim = float(c.get('collapseDrift', 0.10))
     collapse = False
     rec = None if light else Rec(n, 'time (s)')
+
+    def pack(ok_, msg_):
+        return _th_pack(c, d, fenv, pfa, tail, n_rec, hist, sh, denv, cn, rec, ok_, msg_)
     for k in range(n):
         t_goal = ops.getTime() + dt
 
@@ -1325,12 +1349,17 @@ def case_th(c):
                 sh[s['name']].append(rnd(story_disp(s, d)))
         if rec:
             rec.step(k, t)
+            checkpoint(c['name'], lambda: pack(False, 'interrupted at t=%.3f s (partial results)' % ops.getTime()))
         if light and max(denv.values() or [0.0]) > lim:
             collapse = True
             break
     if light:
         return {'ok': ok_all, 'collapse': collapse or not ok_all, 'drift': max(denv.values() or [0.0]), 'driftStory': dict(denv),
                 'pfa': max(pfa.values() or [0.0]), 'roof': max(abs(v) for v in hist['roof']) if hist['roof'] else 0.0}
+    return pack(ok_all, msg)
+
+
+def _th_pack(c, d, fenv, pfa, tail, n_rec, hist, sh, denv, cn, rec, ok_all, msg):
     r = collect()
     out = as_env(r)
     out['forcesEnv'] = {e: [rnd(v) for v in fe] for e, fe in fenv.items()}
@@ -1546,6 +1575,35 @@ def finite(o):
     return o
 
 
+def write_results(results, combos, tests, t0, final):
+    try:
+        ver = ops.version()
+    except Exception:
+        ver = '?'
+    res = {'format': 'opensees-studio-results', 'version': 1, 'complete': bool(final),
+           'meta': {'name': m['name'], 'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'runtime': round(time.time() - t0, 2), 'opensees': str(ver),
+                    'modelHash': m.get('hash', '')},
+           'model': {'nodes': m['nodes'], 'frames': [{k: f[k] for k in ('tag', 'i', 'j', 'fid', 'sec', 'kind', 'L', 'axes')} for f in m['frames']],
+                     'shells': [{'tag': s['tag'], 'nodes': s['nodes'], 'kind': s['kind']} for s in m['shells']],
+                     'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
+                     'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
+                     'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
+                     'infills': INFILLS, 'mvlem': MVLEM,
+                     'fiberNp': FIBER, 'monitors': MON,
+                     'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
+           'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
+           'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
+    tmp = OUT + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        # strict JSON: NaN / Infinity (e.g. a diverged step, a residual norm of inf) would make the whole file unreadable
+        # for the GUI (JavaScript JSON.parse rejects them) — they are written as null
+        json.dump(finite(res), fh, separators=(',', ':'), allow_nan=False)
+    os.replace(tmp, OUT)
+    if final:
+        with open(OUT + '.complete', 'w') as fh:
+            fh.write('ok')
+
+
 def main():
     want = None
     for a in sys.argv[1:]:
@@ -1569,6 +1627,13 @@ def main():
             log('  ! material/section tests skipped:', ex)
     todo = [c for c in m['cases'] if not (want and c['name'] not in want) and RUNNERS.get(c['type']) and c.get('run') not in (False, 'tidak')]
     PROG['nc'] = max(1, len(todo))
+    def ck(name, partial):
+        pc = dict(results)
+        partial['caseType'] = next((c_['type'] for c_ in todo if c_['name'] == name), '')
+        partial['defHash'] = next((c_.get('hash', '') for c_ in todo if c_['name'] == name), '')
+        pc[name] = partial
+        write_results(pc, {}, tests, t0, False)
+    CKPT['fn'], CKPT['t'] = ck, time.time()
     for ci, c in enumerate(todo):
         fn = RUNNERS.get(c['type'])
         PROG['case'], PROG['ci'] = c['name'], ci
@@ -1582,8 +1647,11 @@ def main():
             traceback.print_exc()
             r = {'ok': False, 'msg': 'error: %s' % e}
         r['caseType'] = c['type']
+        r['defHash'] = c.get('hash', '')
         r['time'] = round(time.time() - t1, 2)
         results[c['name']] = r
+        if ci < len(todo) - 1:
+            write_results(results, {}, tests, t0, False)   # completed cases are on disk even if the run is stopped later
         log('  %s  %s  (%.1f s)' % ('OK ' if r.get('ok') else 'FAILED', r.get('msg', ''), r['time']))
         PROG['ci'] = ci + 1
         progress(stage='done' if r.get('ok') else 'failed')
@@ -1596,26 +1664,7 @@ def main():
         except Exception as e:
             combos[cb['name']] = {'ok': False, 'msg': 'error: %s' % e}
         log('> Combo %s: %s' % (cb['name'], combos[cb['name']].get('msg')))
-    try:
-        ver = ops.version()
-    except Exception:
-        ver = '?'
-    res = {'format': 'opensees-studio-results', 'version': 1,
-           'meta': {'name': m['name'], 'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'runtime': round(time.time() - t0, 2), 'opensees': str(ver)},
-           'model': {'nodes': m['nodes'], 'frames': [{k: f[k] for k in ('tag', 'i', 'j', 'fid', 'sec', 'kind', 'L', 'axes')} for f in m['frames']],
-                     'shells': [{'tag': s['tag'], 'nodes': s['nodes'], 'kind': s['kind']} for s in m['shells']],
-                     'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
-                     'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
-                     'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
-                     'infills': INFILLS, 'mvlem': MVLEM,
-                     'fiberNp': FIBER, 'monitors': MON,
-                     'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
-           'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
-           'building': {'W': rnd(W_TOTAL), 'H': rnd(H_TOTAL), 'strainSource': STRAIN_SRC['src']}}
-    with open(OUT, 'w', encoding='utf-8') as fh:
-        # strict JSON: NaN / Infinity (e.g. a diverged step, a residual norm of inf) would make the whole file unreadable
-        # for the GUI (JavaScript JSON.parse rejects them) — they are written as null
-        json.dump(finite(res), fh, separators=(',', ':'), allow_nan=False)
+    write_results(results, combos, tests, t0, True)
     log('Results saved to', OUT)
     PROG['case'], PROG['ci'] = 'finished', PROG['nc']
     progress(stage='finished')
