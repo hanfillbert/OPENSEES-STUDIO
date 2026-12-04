@@ -150,6 +150,18 @@
     const Vp = 0.6 * Fy * Alw / 1000, Mp = Fy * Z * 1e-6, rho = e * Vp / Mp, gCap = rho <= 1.6 ? 0.08 : rho >= 2.6 ? 0.02 : 0.08 - (rho - 1.6) * 0.06;
     return { Fy, Ry, Alw, Vp, Mp, e, rho, gCap, type: rho <= 1.6 ? 'shear' : rho >= 2.6 ? 'flexure' : 'intermediate', Ks: G * 1000 * Alw * 1e-6 / e, b: +(sec.linkB ?? 0.03) };
   };
+  // ---------- diagonally reinforced coupling beam (F9) ----------
+  // ACI 318-19 §18.10.7.4 (SI): Vn = 2·Avd·fy·sin α ≤ 0.83√f′c·Acw, Acw = b·h, tan α = (h − 2·yd)/ln (yd = face to centroid of a diagonal group);
+  // §18.10.7.1–3: ln/h ≥ 4 → design as a beam (§18.6); ln/h < 2 with Vu > 0.33λ√f′c·Acw → diagonal bars required; between, either.
+  // Model: shear spring (Steel01, Ks = Gc·Acw/ln with Gc = Ec/2.4, yield = over·Vn, hardening 1 %, program defaults) in series with the beam.
+  OS.CouplingBeam = (M, sec, ln) => {
+    if (sec.shape !== 'RectRC' || sec.cbDiag !== 'ya' || !(ln > 0)) return null;
+    const cm = OS.matByName(M, sec.mat) || { fc: 30 }, rb = OS.matByName(M, sec.cbRebar || sec.rebarMat) || { fy: 420 }, fc = +cm.fc || 30, fy = +rb.fy || 420, Ec = +cm.E || 4700 * Math.sqrt(fc);
+    const h = +sec.h, b = +sec.b, Acw = b * h, yd = +sec.cbDy || 100, Avd = +sec.cbAvd || 0, lnmm = ln * 1000, alpha = Math.atan(Math.max(0, h - 2 * yd) / lnmm);
+    const Vd = 2 * Avd * fy * Math.sin(alpha) / 1000, Vmax = 0.83 * Math.sqrt(fc) * Acw / 1000, Vn = Math.min(Vd, Vmax), over = +(sec.cbOver || 1.0);
+    const ar = lnmm / h, cls = ar >= 4 ? 'beam (§18.6)' : ar < 2 ? 'diagonal bars required if Vu > 0.33√f′c·Acw' : 'diagonal or beam';
+    return { fc, fy, h, b, Acw, Avd, yd, alpha, Vd, Vmax, Vn, over, Vlim: 0.33 * Math.sqrt(fc) * Acw / 1000, ar, cls, Ks: Ec / 2.4 * 1000 * Acw * 1e-6 / ln, b1: 0.01 };
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -694,7 +706,18 @@
       return dup;
     };
     const linkNode = (tag, axes, sec, si, f) => {
-      const L = V.len(V.sub(P(f.j), P(f.i))), k = OS.EbfLink(sec, si.mat, L); if (!k) { warnOnce('ebf', 'EBF shear links need an ISteel section; other members are ignored.'); return tag; }
+      const L = V.len(V.sub(P(f.j), P(f.i)));
+      if (sec.cbDiag === 'ya') {   // coupling beam: same spring layout, recorded with the links (kind 'coupling')
+        const q = OS.CouplingBeam(M, sec, L); if (!q || !(q.Vn > 0)) { warnOnce('cb' + sec.name, `Section ${sec.name}: coupling beam needs the diagonal bar area Avd — no shear spring added.`); return tag; }
+        const mt = umat('Steel01', [+(q.over * q.Vn).toPrecision(8), +q.Ks.toPrecision(8), q.b1]);
+        const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+        const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === 2 ? mt : relMat.rigid); dirs.push(d); }
+        const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, orient: [...axes.x, ...axes.y].map(v => +v.toFixed(8)), role: 'coupling' });
+        (A.ebfLinks = A.ebfLinks || []).push({ kind: 'coupling', ele: zl, node: tag, dup, fid: f.id, sec: sec.name, e: +L.toFixed(4), Vn: +q.Vn.toFixed(1), Vd: +q.Vd.toFixed(1), Vmax: +q.Vmax.toFixed(1), Vlim: +q.Vlim.toFixed(1),
+          alpha: +(q.alpha * 180 / Math.PI).toFixed(2), ar: +q.ar.toFixed(2), cls: q.cls, over: q.over, uy: axes.y.map(v => +v.toFixed(8)) });
+        return dup;
+      }
+      const k = OS.EbfLink(sec, si.mat, L); if (!k) { warnOnce('ebf', 'EBF shear links need an ISteel section; other members are ignored.'); return tag; }
       const mt = umat('Steel01', [+(k.Ry * k.Vp).toPrecision(8), +k.Ks.toPrecision(8), k.b]);
       const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
       const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === 2 ? mt : relMat.rigid); dirs.push(d); }
@@ -766,7 +789,7 @@
         let hzI = null, hzJ = null;
         if (si.bsTag && isCol) { if (endI && isSupport(f.i)) ni = bondNode(ni, axes, si, f.id); if (endJ && isSupport(f.j)) nj = bondNode(nj, axes, si, f.id); }
         else if (s0.bondSlip === 'ya' && endI && !si.bsTag) warnOnce('bs', 'Bond-slip springs need RC sections with Fiber behavior on vertical columns; other members are ignored.');
-        if (s0.ebfLink === 'ya' && f.kind === 'Beam' && endI) ni = linkNode(ni, axes, s0, si, f);
+        if ((s0.ebfLink === 'ya' || s0.cbDiag === 'ya') && f.kind === 'Beam' && endI) ni = linkNode(ni, axes, s0, si, f);
         if (s0.gusset === 'ya' && s0.buckle === 'ya' && si.fiberTag) { if (endI) ni = gussetNode(ni, axes, s0, si, f.id, 'i'); if (endJ) nj = gussetNode(nj, axes, s0, si, f.id, 'j'); }
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
         else if (s0.semiRigid === 'ya' && f.kind === 'Beam') { if (endI) ni = srNode(ni, axes, s0, f.id); if (endJ) nj = srNode(nj, axes, s0, f.id); }

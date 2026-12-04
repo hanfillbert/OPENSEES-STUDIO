@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **Coupling beams and RC wall design (F9).** RectRC beams can be diagonally reinforced coupling beams: Vn = 2Avd·fy·sinα ≤ 0.83√f′c·Acw and the ln/h classification of ACI 318-19 §18.10.7, modelled with a shear spring in series (rotation recorded like EBF links); table "Coupling beams (diagonal reinforcement)". New design table "RC walls (ACI 318-19 §18.10)" per pier and story: αc, φVn, minimum reinforcement, two curtains and the stress check for special boundary elements, from the pier forces of the selected case. Tests: test/coupling.js, test/wallaci.js.
+
 - **RC joint shear check, ACI 318-19 §18.8 (F8).** New design table "RC joint shear (ACI 318-19 §18.8)": per beam-column joint and direction, Vu = 1.25fy(As,top + As,bot) − ΣMpr/Hc, Aj = h·bj, Vn = γ√f′c·Aj with γ from column continuity, beams on both faces and confinement by transverse beams (Table 18.8.4.3, verify), φ = 0.85. Completes F8 together with the steel panel zones and the ASCE 41 joint springs (X2). Test: test/jointaci.js.
 
 - **EBF shear links (F7).** ISteel beam members can be flagged as an eccentrically braced frame link: a shear spring (Steel01, Ks = G·Alw/e, yield Ry·Vp) in series at the i end, with Vp = 0.6FyAlw and Mp = FyZ (AISC 341-16 §F3.5b). The runner records the link rotation; table "EBF shear links: link rotation" checks it against the §F3.4a limit (0.08 / 0.02 rad, interpolated). Test: test/ebflink.js.

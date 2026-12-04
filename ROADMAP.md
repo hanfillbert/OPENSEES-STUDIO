@@ -43,7 +43,7 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | F6 | Bresing konsentris tekuk global (◐ sudah ada: sub-elemen + camber + Corotational) → plat buhul, fraktur fatigue, BRB | ✓ 1.8 (pegas gusset Hsiao, fatigue, BRB) |
 | F7 | Rangka bresing eksentris (link geser EBF) | ✓ 1.8 (pegas geser link, cek rotasi AISC 341) |
 | F8 | Panel zone baja (◐ sudah ada: Krawinkler) → panel zone / joint beton (Joint2D-style pegas geser joint) | ✓ 1.8 (pegas joint ASCE 41 + cek geser joint ACI §18.8) |
-| F9 | Dinding beton: balok kopel (tulangan diagonal), dinding berpasangan, dinding-rangka; desain dinding SNI 2847 | ○ |
+| F9 | Dinding beton: balok kopel (tulangan diagonal), dinding berpasangan, dinding-rangka; desain dinding SNI 2847 | ✓ 1.8 (balok perangkai diagonal, cek dinding §18.10; dinding berpasangan = dinding + balok perangkai) |
 
 **Di luar lingkup** (fokus gedung beton dan baja): jembatan, geoteknik kontinum (elemen tanah quad/brick, likuifaksi),
 kebakaran/termal, fluida. SSI hanya sebatas pegas fondasi (B4).

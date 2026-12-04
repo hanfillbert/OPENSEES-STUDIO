@@ -315,10 +315,52 @@
         'Compare the strains / ductility with the qualified test values of the BRB product (AISC 341-16 Chapter K3). ' + (rows.length ? '' : 'No BRB in these results (Truss section › BRB = yes).') }; }, { needsR: true, needsCase: true });
   T.add('Results', 'Element Output', 'EBF shear links: link rotation', ({ R, r }) => {
     const ll = (R && R.model && R.model.ebfLinks) || [], g = (r && r.linkRot) || [];
-    const rows = ll.map((l, i) => { const v = g[i]; return [l.fid, l.sec, l.e, l.Vp, l.Mp, l.rho, l.type, l.Ry, r4(l.Ry * l.Vp), v == null ? '' : r4(v), l.gCap, v == null ? '' : r4(v / l.gCap), v == null ? '' : v <= l.gCap ? 'OK' : 'NG']; });
+    const rows = ll.map((l, i) => { if (l.kind === 'coupling') return null; const v = g[i]; return [l.fid, l.sec, l.e, l.Vp, l.Mp, l.rho, l.type, l.Ry, r4(l.Ry * l.Vp), v == null ? '' : r4(v), l.gCap, v == null ? '' : r4(v / l.gCap), v == null ? '' : v <= l.gCap ? 'OK' : 'NG']; }).filter(Boolean);
     return { head: ['Link', 'Section', 'e (m)', 'Vp = 0.6FyAlw (kN)', 'Mp = FyZ (kNm)', 'ρ = e·Vp/Mp', 'Type', 'Ry', 'Spring yield RyVp (kN)', 'Max link rotation γ (rad)', 'Limit (rad)', 'γ / limit', 'Check'], rows,
       note: 'AISC 341-16 §F3.5b Vp = 0.6FyAlw, Alw = (d − 2tf)tw (axial force in the link assumed ≤ 0.15Py); §F3.4a link rotation ≤ 0.08 rad for e ≤ 1.6Mp/Vp, ≤ 0.02 rad for e ≥ 2.6Mp/Vp, linear between. ' +
         'Model: shear spring (Steel01, Ks = G·Alw/e, yield RyVp, hardening ratio program default 0.03) in series with the link member, whose own section carries the flexure. γ = spring shear deformation / e (envelope over the case); the elastic flexural part is not included. ' + (rows.length ? '' : 'No EBF links in these results (ISteel beam section › EBF shear link = yes).') }; }, { needsR: true, needsCase: true });
+  T.add('Model', 'Property Definitions', 'Coupling beams (diagonal reinforcement)', ({ m, R, r }) => {
+    const a = R && R.model && R.model.ebfLinks ? R.model.ebfLinks : (T.ana().ebfLinks || []), g = (r && r.linkRot) || [];
+    const rows = a.map((l, i) => l.kind === 'coupling' ? [l.fid, l.sec, l.e, l.ar, l.cls, l.alpha, l.Vd, l.Vmax, l.Vn, l.Vlim, r4(l.over * l.Vn), g[i] == null ? '' : r4(g[i])] : null).filter(Boolean);
+    return { head: ['Beam', 'Section', 'ln (m)', 'ln/h', 'ACI 318-19 §18.10.7', 'α (°)', '2Avd·fy·sinα (kN)', '0.83√f′c·Acw (kN)', 'Vn (kN)', '0.33√f′c·Acw (kN)', 'Spring yield (kN)', 'Max shear rotation (rad, case)'], rows,
+      note: 'ACI 318-19 §18.10.7.4 (SNI 2847:2019 identical): Vn = 2Avd·fy·sinα ≤ 0.83√f′c·Acw (SI), tan α = (h − 2yd)/ln. Classification: ln/h ≥ 4 design as a beam; ln/h < 2 and Vu > 0.33λ√f′c·Acw diagonal bars required; otherwise either. ' +
+        'Model: shear spring in series at the i end (Steel01, Ks = (Ec/2.4)·Acw/ln, yield = factor·Vn, 1 % hardening — program defaults) with the beam carrying the flexure (set its stiffness modifier). The rotation column is the spring shear deformation / ln of the selected case; compare with ASCE 41-17 Table 10-19 for diagonally reinforced coupling beams. ' +
+        (rows.length ? '' : 'None (RectRC beam section › coupling beam with diagonal bars = yes).') }; });
+  // ACI 318-19 §18.10 special structural walls (F9), per pier and story from the pier forces at the story bottom (case values or envelope).
+  OS.WallACI = (m, r) => {
+    const nd = {}; (m.nodes || []).forEach(n => nd[n.id] = n); const cuts = r && r.cuts ? r.cuts : null, out = [];
+    const val = (k) => { if (!cuts) return null; const a = (cuts.max || cuts)[k], b = cuts.min ? cuts.min[k] : null; if (!a) return null; return a.map((v, i) => b ? Math.max(Math.abs(v), Math.abs(b[i])) : Math.abs(v)); };
+    (m.piers || []).forEach(pr => {
+      const ar = (m.areas || []).filter(x => x.pier === pr.name && x.kind === 'Wall'); if (!ar.length) return;
+      const ss = (m.shellSections || []).find(x => x.name === ar[0].sec) || {}, cm = OS.matByName(m, ss.mat) || { fc: 30 }, rb = OS.matByName(m, ss.rebarMat) || { fy: 420 };
+      const pts = [...new Set(ar.flatMap(x => x.nodes))].map(id => nd[id]).filter(Boolean);
+      const mx = pts.reduce((a, q) => a + q.x, 0) / pts.length, my = pts.reduce((a, q) => a + q.y, 0) / pts.length; let sxx = 0, syy = 0, sxy = 0;
+      pts.forEach(q => { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); });
+      const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ex = Math.cos(th), ey = Math.sin(th), pr2 = pts.map(q => q.x * ex + q.y * ey);
+      const lw = (Math.max(...pr2) - Math.min(...pr2)) * 1000, tw = +ss.t || 200, hw = (Math.max(...pts.map(q => q.z)) - Math.min(...pts.map(q => q.z))) * 1000;
+      const fc = +cm.fc || 30, fy = +rb.fy || 420, rt = +(ss.rhoH ?? 0), rl = +(ss.rhoV ?? 0), Acv = lw * tw, sq = Math.sqrt(fc), ratio = hw / lw;
+      const ac = ratio <= 1.5 ? 0.25 : ratio >= 2 ? 0.17 : 0.25 - (ratio - 1.5) / 0.5 * 0.08;
+      const Vn = Math.min((ac * sq + rt * fy) * Acv, 0.83 * sq * Acv) / 1000, phiVn = 0.75 * Vn, Ig = tw * lw ** 3 / 12;
+      const stories = [...new Set((m.stories || []).map(x => x.name))], keys = cuts ? Object.keys(cuts.max || cuts).filter(k => k.startsWith(pr.name + '|') && k.endsWith('|Bottom')) : [];
+      const list = keys.length ? keys : [null];
+      list.forEach(k => {
+        const v = k ? val(k) : null, story = k ? k.split('|')[1] : '', Pu = v ? v[0] : null, Vu = v ? v[1] : null, Mu = v ? v[5] : null;
+        const sig = v ? Pu * 1e3 / Acv + Mu * 1e6 * (lw / 2) / Ig : null;
+        out.push({ pier: pr.name, story, lw, tw, hw, ratio, fc, fy, rt, rl, ac, Acv, Vn, phiVn, Pu, Vu, Mu, sig,
+          minOK: (rl >= 0.0025 && rt >= 0.0025) || (Vu != null && Vu * 1e3 <= 0.083 * sq * Acv), twoCurt: (Vu != null && Vu * 1e3 > 0.17 * sq * Acv) || ratio >= 2,
+          sbe: sig == null ? null : sig > 0.2 * fc, ok: Vu == null ? null : Vu <= phiVn, order: stories.indexOf(story) });
+      });
+    });
+    return out.sort((a, b) => a.pier < b.pier ? -1 : a.pier > b.pier ? 1 : b.order - a.order);
+  };
+  T.add('Design', 'Concrete Frame Design', 'RC walls (ACI 318-19 §18.10)', ({ m, r }) => {
+    const rows = OS.WallACI(m, r).map(w => [w.pier, w.story, Math.round(w.lw), w.tw, +(w.ratio).toFixed(2), r4(w.ac), w.rl, w.rt, w.minOK ? 'OK' : 'NG (≥ 0.0025)', w.twoCurt ? 'yes' : 'no', r4(w.phiVn),
+      w.Vu == null ? '' : r4(w.Vu), w.Vu == null ? '' : r4(w.Vu / w.phiVn), w.ok == null ? '' : w.ok ? 'OK' : 'NG', w.Pu == null ? '' : r4(w.Pu), w.Mu == null ? '' : r4(w.Mu), w.sig == null ? '' : r4(w.sig), w.sbe == null ? '' : w.sbe ? 'required' : 'not required']);
+    return { head: ['Pier', 'Story', 'lw (mm)', 'tw (mm)', 'hw/lw', 'αc', 'ρl', 'ρt', 'Min. reinforcement', 'Two curtains', 'φVn (kN)', 'Vu (kN)', 'Vu / φVn', 'Shear', '|P| (kN)', '|M3| (kNm)', 'Edge stress (MPa)', 'Special boundary element'], rows,
+      note: 'ACI 318-19 §18.10 (SNI 2847:2019 identical), using the pier forces at the bottom of each story for the selected case (largest magnitude of the envelope for nonlinear / combined cases; use a factored combination). ' +
+        'Vn = (αc·λ√f′c + ρt·fy)·Acv ≤ 0.83√f′c·Acv (§18.10.4), αc = 0.25 for hw/lw ≤ 1.5, 0.17 for ≥ 2.0, linear between; φ = 0.75 (0.60 applies when the wall shear is not capacity-designed, §21.2.4.1). ' +
+        'ρl, ρt ≥ 0.0025 unless Vu ≤ 0.083λ√f′c·Acv (§18.10.2.1); two curtains when Vu > 0.17λ√f′c·Acv or hw/lw ≥ 2 (§18.10.2.2). Special boundary elements by the stress method (§18.10.6.3): P/Ag + M·(lw/2)/Ig > 0.2f′c with gross section, compression taken with the absolute axial force (conservative). ' +
+        'hw = height of the whole pier. λ = 1 (normalweight). ' + (rows.length ? '' : 'No wall piers (assign Pier labels to wall areas: Assign › Pier Label).') }; }, { needsCase: true });
   T.add('Results', 'Structure Output', 'Progressive collapse: column removal', ({ R }) => {
     const rows = []; Object.entries((R && R.cases) || {}).forEach(([k, r]) => { const q = r.removal; if (!q) return;
       const hm = r.hingeMax || [], hs = (R.model.hinges || []), lv = { CP: 0, E: 0 }; hm.forEach((v, i) => { const ac = (hs[i] || {}).ac; if (!ac) return; const tp = Math.abs(v); if (tp > (ac.CP || 1e9)) lv.CP++; if (tp > (ac.b || 1e9)) lv.E++; });
