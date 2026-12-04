@@ -27,7 +27,7 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | B2 | Kolom getas geser (pegas geser Hysteretic, Vn ACI 318-19 + batas drift Elwood–Moehle) untuk gedung lama | R/P | ✓ 1.8 |
 | B3 | Bond-slip dasar kolom (Bond_SP01, zeroLengthSection) | R | ✓ 1.8 |
 | B4 | SSI: pegas fondasi PySimple1 / QzSimple1 / TzSimple1 | R/P | ✓ 1.8 (sebagai DOF pegas tumpuan / link) |
-| B5 | BRB (truss + Steel02/SteelBRB bila tersedia) dan friction pendulum 3D | R/P | ◐ (singleFPBearing 2D-geser sudah ada) |
+| B5 | BRB (truss + Steel02/SteelBRB bila tersedia) dan friction pendulum 3D | R/P | ✓ 1.8 (BRB truss + KF, regangan inti, ω/β; FP: singleFPBearing dua arah geser) |
 | B6 | Progressive collapse: skenario pelepasan kolom (GSA/UFC) dengan element removal | R/P | ○ |
 | B7 | Investigasi gedung 10 lantai: base shear pushover model A terus naik; NLTHA model D berhenti di 2,745 s | R | ○ |
 

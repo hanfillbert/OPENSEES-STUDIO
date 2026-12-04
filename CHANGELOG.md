@@ -1,6 +1,12 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Buckling-restrained braces (B5).** Truss sections get a *BRB* option.
+  - **Inputs:** core area Asc, stiffness modification factor KF (Keff = KF·E·Asc/L; default 1.4, take it from the supplier), core length ratio, Ry, and ω / β from qualification tests.
+  - **Run output:** the runner records the maximum elongation and shortening of each BRB.
+  - **New result table:** core strain (deformation / yielding core length), ductility Δ/Δby, and the adjusted strengths ωRyPysc and βωRyPysc of AISC 341-16 §F4.2a.
+  - **Friction pendulum:** the singleFPBearing isolator already acts in both horizontal directions.
+  - **Test:** test/brb.js. The BRB force after yield is 383 kN against Fy·Asc = 375 kN.
 - **Soil springs for soil–structure interaction (B4).** Link / support-spring DOFs now offer PySimple1 (lateral p–y), QzSimple1 (end bearing q–z) and TzSimple1 (side friction t–z) (Boulanger et al. 1999).
   - Inputs: soil type (clay / sand), ultimate capacity per spring, y50 / z50, and drag ratio Cd or suction.
   - A DOF with ult ≤ 0 or y50 ≤ 0 is dropped with a warning. A joint moving down loads the bearing side of QzSimple1.

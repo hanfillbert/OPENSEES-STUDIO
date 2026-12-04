@@ -221,6 +221,7 @@ MVLEM = m.get('mvlem', [])
 SCUTS = m.get('cuts', [])   # user section cuts, piers, spandrels (the story-shear cuts are CUTS below)
 INFILLS = m.get('infills', [])
 SHSPR = m.get('shearSprings', [])   # shear-critical columns: drift at shear / axial failure (Elwood & Moehle 2005)
+BRBS = m.get('brbs', [])   # buckling-restrained braces: max elongation / shortening (m) from the end-joint displacements
 JTSPR = m.get('jointSprings', [])   # RC joints: rotational joint shear springs (ASCE 41-17 joint strength)
 HLEV = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
 YIELD_TOL = 2e-4
@@ -944,6 +945,8 @@ class Rec:
         if INFILLS:
             self.imin = [0.0] * len(INFILLS)
         self.cmx, self.cmn = {}, {}
+        if BRBS:
+            self.brb = [[0.0, 0.0] for _ in BRBS]
         if SHSPR or JTSPR:
             self.shmax, self.jtmax = [[0.0] * 4 for _ in SHSPR], [0.0] * len(JTSPR)
             self.mon['springFirst'] = {}
@@ -979,6 +982,14 @@ class Rec:
         if (k + 1) % self.severy == 0 or k == self.n - 1:
             print('@@S ' + json.dumps({'c': PROG['case'], 'k': k + 1, 'x': rnd(x), 'ux': top['ux'] if top else 0.0, 'uy': top['uy'] if top else 0.0,
                                        'vx': rnd(V[0]), 'vy': rnd(V[1]), 'it': CONV[-1][0] if CONV else 0, 'hw': CONV[-1][2] if CONV else 0}), flush=True)
+        if BRBS:
+            for b, mm in zip(BRBS, self.brb):
+                try:
+                    ui, uj = ops.nodeDisp(b['ni']), ops.nodeDisp(b['nj'])
+                    d = sum((uj[k] - ui[k]) * b['ux'][k] for k in range(3))
+                    mm[0], mm[1] = max(mm[0], d), min(mm[1], d)
+                except Exception:
+                    pass
         if SHSPR or JTSPR:
             sh, jt = spring_state()
             self.shmax = [[max(a, b) for a, b in zip(p, q)] for p, q in zip(self.shmax, sh)]
@@ -1051,6 +1062,8 @@ class Rec:
             o['hingeMax'] = [rnd(v, 4) for v in self.hmax]
         if INFILLS:
             o['infMin'] = [rnd(v, 4) for v in self.imin]
+        if BRBS:
+            o['brbDef'] = [[rnd(a, 6), rnd(b, 6)] for a, b in self.brb]
         if SHSPR or JTSPR:
             o['springMax'] = {'shear': [[rnd(v, 6) for v in p] for p in self.shmax], 'joint': [rnd(v, 6) for v in self.jtmax]}
         return o
@@ -1990,7 +2003,7 @@ def write_results(results, combos, tests, t0, final):
                      'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
                      'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
-                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR,
+                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR, 'brbs': BRBS,
                      'fiberNp': FIBER, 'monitors': MON,
                      'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,

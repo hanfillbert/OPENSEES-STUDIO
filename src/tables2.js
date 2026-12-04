@@ -228,6 +228,14 @@
     const fs = (r.mon && r.mon.springFirst) || {}, first = Object.keys(fs).map(k => `${k} at ${r.mon.xname || 'step'} = ${fs[k].x}`).join(', ');
     return { head: ['Object', 'Kind', 'Story', 'Max drift / joint shear angle', 'Shear failure drift 2 / 3 · joint γ loss', 'Axial failure drift 2 / 3 · joint γ residual', 'Status'], rows,
       note: 'Column drift = relative displacement of the column end joints / L per direction (max over the case). Shear failure when the column drift passes the shear-failure drift or the shear spring passes the end of its plateau; axial failure (Elwood & Moehle 2005) is checked only after shear failure. ' + (first ? 'First reached: ' + first + '.' : 'No failure reached in this case.') }; }, { needsR: true, needsCase: true });
+  T.add('Results', 'Element Output', 'Buckling-restrained braces: core strain and adjusted strengths', ({ R, r }) => {
+    const bb = (R && R.model && R.model.brbs) || [], dd = (r && r.brbDef) || [];
+    const rows = bb.map((b, i) => { const d = dd[i] || [null, null], dby = b.fy * b.L / (b.KF * (b.Es || 200000)), Py = b.fy * b.Asc / 1000;
+      return [b.fid, b.sec, b.Asc, b.L, b.Lc, b.KF, r4(Py), b.omega ? r4(b.omega * b.Ry * Py) : '', b.omega && b.beta ? r4(b.beta * b.omega * b.Ry * Py) : '',
+        d[0] == null ? '' : r4(d[0] * 1000), d[1] == null ? '' : r4(d[1] * 1000), d[0] == null ? '' : r4(d[0] / b.Lc * 100), d[1] == null ? '' : r4(d[1] / b.Lc * 100), d[0] == null ? '' : r4(Math.max(d[0], -d[1]) / dby)]; });
+    return { head: ['Brace', 'Section', 'Asc (mm²)', 'L (m)', 'Lysc (m)', 'KF', 'Pysc = Fy·Asc (kN)', 'Tmax = ωRyPysc (kN)', 'Cmax = βωRyPysc (kN)', 'Max elongation (mm)', 'Max shortening (mm)', 'Core strain tension (%)', 'Core strain compression (%)', 'Ductility Δ/Δby'], rows,
+      note: 'Core strain ≈ brace deformation / yielding core length (elastic end segments neglected); Δby = Fy·L/(KF·Es). Adjusted brace strengths per AISC 341-16 §F4.2a with ω and β from qualification tests (not assumed by the program). ' +
+        'Compare the strains / ductility with the qualified test values of the BRB product (AISC 341-16 Chapter K3). ' + (rows.length ? '' : 'No BRB in these results (Truss section › BRB = yes).') }; }, { needsR: true, needsCase: true });
   T.add('Results', 'Element Output', 'Element forces: columns', elemForces('Column'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: beams', elemForces('Beam'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: braces', elemForces('Brace'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });

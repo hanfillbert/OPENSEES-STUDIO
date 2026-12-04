@@ -590,6 +590,14 @@
         const L = V.len(V.sub(coord[sg.j], coord[sg.i]));
         const ac = OS.Hinge ? OS.Hinge.criteria(s0, M, f.kind) : null;
         if (s0.behavior === 'Truss') {
+          if (s0.brb === 'ya') {
+            // buckling-restrained brace (B5): yielding core area Asc, stiffness modification factor KF (elastic connection / transition
+            // segments stiffer than the core: Keff = KF·E·Asc/L), core material = the section steel; core strain ≈ axial strain × L/Lysc
+            const Asc = (+s0.brbAsc || si.A * 1e6) * 1e-6, KF = +s0.brbKF || 1.4, mt = Object.assign({}, si.mat, { name: `${si.mat.name}~BRB${KF}`, E: (+si.mat.E || 200000) * KF });
+            A.elements.push({ tag, type: 'corotTruss', nodes: [ni, nj], A: +Asc.toFixed(8), mat: steelMat(mt) });
+            (A.brbs = A.brbs || []).push({ ele: tag, fid: f.id, sec: s0.name, Asc: +(Asc * 1e6).toFixed(0), KF, L: +L.toFixed(3), Lc: +(+(s0.brbLc ?? 0.7) * L).toFixed(3), fy: +si.mat.fy || 0, Es: +si.mat.E || 200000,
+              Ry: +(s0.brbRy || 1), omega: +s0.brbOmega || null, beta: +s0.brbBeta || null, ni, nj, ux: V.norm(V.sub(coord[nj], coord[ni])).map(v => +v.toFixed(8)) });
+          } else
           A.elements.push({ tag, type: 'corotTruss', nodes: [ni, nj], A: +si.A.toFixed(8), mat: steelMat(si.mat) });
         } else if (si.fiberTag) {
           const disp = s0.elem === 'disp';
