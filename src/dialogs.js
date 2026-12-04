@@ -571,6 +571,33 @@
     });
   };
 
+  // ---------- SNI 1726:2019 spectrum from the mapped SS, S1 and the site class (Fa, Fv, SDS, SD1, KDS) ----------
+  D.siteSpectrum = (fn, after) => {
+    const st = Object.assign({ loc: '', SS: 0.8, S1: 0.35, cls: 'SD', risk: 'II', TL: fn && fn.TL || 6, toSeismic: true }, (fn && fn.site) || {});
+    const out = h('div'), cv = h('canvas', { class: 'prev', style: { height: '220px' } });
+    const calc = () => {
+      const r = OS.siteSpectrum(st.cls, +st.SS, +st.S1, st.risk); out.innerHTML = '';
+      if (r.siteSpecific) { out.append(h('div', { class: 'note', style: { color: '#c92a2a' } }, r.note)); return r; }
+      const f = (v, d = 3) => (+v).toFixed(d), t = h('table', { class: 't' });
+      [['Fa (Tabel 6)', f(r.Fa)], ['Fv (Tabel 7)', f(r.Fv)], ['SMS = Fa·SS (g)', f(r.SMS)], ['SM1 = Fv·S1 (g)', f(r.SM1)], ['SDS = ⅔·SMS (g)', f(r.SDS)], ['SD1 = ⅔·SM1 (g)', f(r.SD1)], ['T0 = 0.2·SD1/SDS (s)', f(r.T0)], ['Ts = SD1/SDS (s)', f(r.Ts)],
+        ['Seismic design category (KDS)', `${r.KDS} (from SDS ${r.KDSs}, from SD1 ${r.KDS1}${+st.S1 >= 0.75 ? ', S1 ≥ 0.75 g' : ''}; risk category ${st.risk})`]].forEach(([k, v]) => t.append(h('tr', {}, h('td', { class: 'l' }, k), h('td', {}, v))));
+      out.append(t); r.flags.forEach(x => out.append(h('div', { class: 'note', style: { color: '#c92a2a' } }, x)));
+      const s = OS.sniSpectrum(r.SDS, r.SD1, +st.TL || 6); setTimeout(() => D.plot(cv, [{ x: s.T, y: s.Sa, name: 'SNI 1726:2019 design spectrum' }], { xl: 'Period T (s)', yl: 'Sa (g)' }), 20);
+      return r;
+    };
+    const frm = D.form(st, [['loc', 'Location (note)', 'textE'], ['SS', 'SS — mapped MCER, 0.2 s (g)', 'num'], ['S1', 'S1 — mapped MCER, 1 s (g)', 'num'], ['cls', 'Site class', 'select', ['SA', 'SB', 'SC', 'SD', 'SE', 'SF']],
+      ['risk', 'Risk category', 'select', ['I', 'II', 'III', 'IV']], ['TL', 'TL — long-period transition (s)', 'num'], ['toSeismic', 'Also set SDS, SD1 in Seismic Design Data', 'check']], () => calc());
+    const apply = () => { const r = calc(); if (r.siteSpecific) return OS.say(r.note);
+      if (fn) { Object.assign(fn, { SDS: +r.SDS.toFixed(4), SD1: +r.SD1.toFixed(4), TL: +st.TL || 6, site: Object.assign({}, st) }); const s = OS.sniSpectrum(fn.SDS, fn.SD1, fn.TL); fn.T = s.T; fn.Sa = s.Sa; }
+      if (st.toSeismic) { const m = M(); m.settings = m.settings || {}; m.settings.seismic = Object.assign(m.settings.seismic || {}, { SDS: +r.SDS.toFixed(4), SD1: +r.SD1.toFixed(4), S1: +st.S1, site: st.cls, KDS: r.KDS }); }
+      D.close(); A().toast(`SDS ${r.SDS.toFixed(3)} g · SD1 ${r.SD1.toFixed(3)} g · KDS ${r.KDS}`, 3500); if (after) setTimeout(() => (fn ? D.functions(fn.name) : null), 50); };
+    D._commitOnX = false;
+    D.open('SNI 1726:2019 spectrum from the site', h('div', {}, frm, out, cv,
+      h('div', { class: 'note' }, 'SS and S1 are read from the official Indonesian hazard maps (the SS and S1 maps of SNI 1726:2019, or the Ministry of Public Works "Spektra Indonesia" web application) for the site coordinates. The maps are not included in this program: enter the two values here. Site class from the soil profile (N-SPT, vs30 or su over the top 30 m, Tabel 5). ' +
+        'Fa and Fv by linear interpolation in SNI 1726:2019 Tabel 6 / Tabel 7 (the same values as ASCE 7-16 Tables 11.4-1/-2, Site Class E after Stewart & Seyhan 2013 — check them against your copy of the standard). SDS = ⅔·Fa·SS, SD1 = ⅔·Fv·S1. KDS from Tabel 8 / Tabel 9 (the more severe one), E / F when S1 ≥ 0.75 g. TL from the TL map of the standard.')),
+      [btn('Cancel', () => D.cancel()), btn('Apply', apply, 'pri')], '640px');
+    setTimeout(calc, 30);
+  };
   // ---------- Define: functions ----------
   D.functions = (sel) => {
     D.listEditor({
@@ -584,7 +611,7 @@
         const box = h('div');
         if (o.type === 'RS') {
           if (!o.T) { const s = OS.sniSpectrum(o.SDS || 0.8, o.SD1 || 0.5, o.TL || 6); o.T = s.T; o.Sa = s.Sa; }
-          box.append(h('div', { class: 'btns' }, btn('Generate SNI 1726:2019 spectrum', () => { const s = OS.sniSpectrum(o.SDS, o.SD1, o.TL); o.T = s.T; o.Sa = s.Sa; redraw(); }, 'pri'),
+          box.append(h('div', { class: 'btns' }, btn('Generate SNI 1726:2019 spectrum', () => { const s = OS.sniSpectrum(o.SDS, o.SD1, o.TL); o.T = s.T; o.Sa = s.Sa; redraw(); }, 'pri'), btn('From site: SS, S1, site class…', () => D.siteSpectrum(o, redraw)),
             btn('Paste T, Sa table…', () => OS.ask({ title: 'Paste spectrum', text: 'Two columns per row: T (s) and Sa (g)', multi: true }, (t) => { if (!t) return; const rows = t.trim().split(/\n+/).map(r => r.trim().split(/[\s,;]+/).map(Number)).filter(r => r.length >= 2 && !isNaN(r[0])); o.T = rows.map(r => r[0]); o.Sa = rows.map(r => r[1]); redraw(); }))));
           setTimeout(() => D.plot(cv, [{ x: o.T, y: o.Sa, name: o.name }], { xl: 'Period T (s)', yl: 'Sa (g)' }), 20);
         } else {

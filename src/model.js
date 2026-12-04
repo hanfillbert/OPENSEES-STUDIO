@@ -45,6 +45,24 @@
     { name: 'EQY', type: 'Quake', sw: 0 },
   ]);
 
+  // SNI 1726:2019 §6.2 site coefficients (Tabel 6 Fa, Tabel 7 Fv; the values follow ASCE 7-16 Tables 11.4-1/-2 with the Site Class E row of
+  // Stewart & Seyhan 2013), linear interpolation between columns. SF → site-specific analysis (null). Returns flags for the cases that
+  // need a site-specific study (SE with SS ≥ 1.0 or S1 ≥ 0.2 under the source tables' footnotes).
+  OS.SITE = {
+    Ss: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5], S1: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+    Fa: { SA: [0.8, 0.8, 0.8, 0.8, 0.8, 0.8], SB: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9], SC: [1.3, 1.3, 1.2, 1.2, 1.2, 1.2], SD: [1.6, 1.4, 1.2, 1.1, 1.0, 1.0], SE: [2.4, 1.7, 1.3, 1.1, 0.9, 0.8] },
+    Fv: { SA: [0.8, 0.8, 0.8, 0.8, 0.8, 0.8], SB: [0.8, 0.8, 0.8, 0.8, 0.8, 0.8], SC: [1.5, 1.5, 1.5, 1.5, 1.5, 1.4], SD: [2.4, 2.2, 2.0, 1.9, 1.8, 1.7], SE: [4.2, 3.3, 2.8, 2.4, 2.2, 2.0] },
+  };
+  OS.siteSpectrum = (cls, SS, S1, risk = 'II') => {
+    const T = OS.SITE, ip = (X, Y, x) => x <= X[0] ? Y[0] : x >= X[X.length - 1] ? Y[Y.length - 1] : (() => { for (let i = 1; i < X.length; i++) if (x <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); })();
+    if (!T.Fa[cls]) return { cls, siteSpecific: true, note: 'Site class SF: a site-specific response analysis is required (SNI 1726:2019).' };
+    const Fa = ip(T.Ss, T.Fa[cls], SS), Fv = ip(T.S1, T.Fv[cls], S1), SMS = Fa * SS, SM1 = Fv * S1, SDS = 2 / 3 * SMS, SD1 = 2 / 3 * SM1;
+    const iv = risk === 'IV', kS = SDS < 0.167 ? 'A' : SDS < 0.33 ? (iv ? 'C' : 'B') : SDS < 0.5 ? (iv ? 'D' : 'C') : 'D', k1 = SD1 < 0.067 ? 'A' : SD1 < 0.133 ? (iv ? 'C' : 'B') : SD1 < 0.2 ? (iv ? 'D' : 'C') : 'D';
+    let KDS = kS > k1 ? kS : k1; if (S1 >= 0.75) KDS = iv ? 'F' : 'E';
+    const flags = []; if (cls === 'SE' && (SS >= 1.0 || S1 >= 0.2)) flags.push('Site class SE with SS ≥ 1.0 g or S1 ≥ 0.2 g: the code tables ask for a site-specific analysis unless an exception applies.');
+    if (cls === 'SD' && S1 >= 0.2) flags.push('Site class SD with S1 ≥ 0.2 g: check whether a site-specific ground-motion analysis is required (or the exception for T ≤ Ts with the equivalent lateral force).');
+    return { cls, SS, S1, Fa, Fv, SMS, SM1, SDS, SD1, T0: 0.2 * SD1 / SDS, Ts: SD1 / SDS, KDS, KDSs: kS, KDS1: k1, flags };
+  };
   // SNI 1726:2019 §7.8 equivalent lateral force (identical to ASCE 7-16 §12.8). o: { SDS, SD1, S1, TL, R, Ie, sys, hn (m), T (s, 0 = use Ta), W (kN) }
   // Ta = Ct·hn^x (Table 18), T ≤ Cu·Ta (Table 17), Cs = SDS/(R/Ie) ≤ SD1/(T·R/Ie) (T ≤ TL) or SD1·TL/(T²·R/Ie), ≥ 0.044·SDS·Ie ≥ 0.01, and ≥ 0.5·S1/(R/Ie) when S1 ≥ 0.6 g;
   // k = 1 (T ≤ 0.5 s), 2 (T ≥ 2.5 s), linear between (§7.8.3)

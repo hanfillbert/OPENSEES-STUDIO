@@ -1,6 +1,14 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **SNI 1726 spectrum from the site (U1).** New dialog, available in two places: Define › Functions › "SNI 1726 Spectrum from Site…" and the "From site" button of a response-spectrum function.
+  - Input: the mapped SS and S1, the site class (SA–SF), the risk category and TL.
+  - Output: Fa and Fv (linear interpolation in Tabel 6 and Tabel 7), SMS, SM1, SDS, SD1, T0, Ts, the seismic design category (KDS from Tabel 8 and Tabel 9, and E or F when S1 ≥ 0.75 g), and the spectrum.
+  - Site class SF asks for a site-specific analysis. SE and SD in high-hazard ranges get a warning.
+  - Apply updates the spectrum function and, when ticked, the SDS, SD1, S1 and KDS of Seismic Design Data. The automatic equivalent lateral force also uses that S1.
+  - The official hazard maps are not included in the program, and the dialog says so: SS and S1 are entered by hand from the maps or the Ministry's web application.
+  - The site-coefficient values match ASCE 7-16, with Site Class E after Stewart & Seyhan (2013). Check them against your copy of SNI 1726:2019.
+  - Test: test/site_spectrum.js.
 - **Automatic equivalent lateral force, SNI 1726:2019 §7.8 (I4).** New dialog under Define › "Auto Seismic Loads (SNI 1726 §7.8)…". It fills the Quake patterns that are marked Auto.
   - Period: Ta = Ct·hn^x (Table 18). The input T (the "T from modal" button picks the dominant mode of the direction) is capped at Cu·Ta (Table 17). With no input, Ta is used.
   - Cs: SDS/(R/Ie), capped by SD1/(T·R/Ie) or, beyond TL, by SD1·TL/(T²·R/Ie). It is not less than 0.044·SDS·Ie ≥ 0.01, nor 0.5·S1/(R/Ie) when S1 ≥ 0.6 g.

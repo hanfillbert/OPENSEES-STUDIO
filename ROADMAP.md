@@ -121,7 +121,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Fitur | Untuk | Status |
 |---|---|---|---|
-| U1 | Spektrum SNI 1726 otomatis dari lokasi: kota / koordinat + kelas situs → SS, S1, Fa, Fv, SDS, SD1 dari data peta resmi (bila data tidak tersedia offline, aplikasi mengatakannya dan meminta input manual) | P | ○ |
+| U1 | Spektrum SNI 1726 otomatis dari lokasi: kota / koordinat + kelas situs → SS, S1, Fa, Fv, SDS, SD1 dari data peta resmi (bila data tidak tersedia offline, aplikasi mengatakannya dan meminta input manual) | P | ✓ (peta tidak dibundel: SS, S1 input manual; Fa, Fv, SDS, SD1, KDS, spektrum otomatis) |
 | U2 | Wizard alur kerja: geometri → material/penampang → beban → seismik → analisis → desain → laporan, dengan status centang per tahap | P | ○ |
 | U3 | Copy-paste dari Excel ke tabel input (penampang, beban, koordinat) dan edit massal lewat tabel interaktif | P | ○ |
 | U4 | Library penampang standar: profil baja WF/H Indonesia (SNI 07-7178) dan AISC, penampang beton tipikal | P | ○ |

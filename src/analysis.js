@@ -728,7 +728,7 @@
       Object.entries(A.masses).forEach(([t, m]) => { const c = coord[t]; if (!c || c[2] <= z0 + 1e-3) return; let k = 0, best = Infinity; ups.forEach((st, i) => { const d = Math.abs(st.elev - c[2]); if (d < best) { best = d; k = i; } }); wAt[k] += m * g; nodesAt[k].push(+t); });
       const W = wAt.reduce((a, b) => a + b, 0), hn = ups[ups.length - 1].elev - z0;
       autoPats.forEach(p => {
-        const dir = p.dir === 'Y' ? 1 : 0, o = OS.eqStatic({ SDS: +(p.SDS ?? sz.SDS ?? 0.8), SD1: +(p.SD1 ?? sz.SD1 ?? 0.5), S1: +(p.S1 || 0), TL: +(p.TL || 6), R: +(p.R ?? sz.R ?? 8), Ie: +(p.Ie ?? sz.Ie ?? 1), sys: sz.system, hn, T: +(p.T || 0), W });
+        const dir = p.dir === 'Y' ? 1 : 0, o = OS.eqStatic({ SDS: +(p.SDS ?? sz.SDS ?? 0.8), SD1: +(p.SD1 ?? sz.SD1 ?? 0.5), S1: +(p.S1 || sz.S1 || 0), TL: +(p.TL || 6), R: +(p.R ?? sz.R ?? 8), Ie: +(p.Ie ?? sz.Ie ?? 1), sys: sz.system, hn, T: +(p.T || 0), W });
         const ecc = +(p.ecc ?? 0.05), hk = ups.map((st, i) => wAt[i] * Math.pow(st.elev - z0, o.k)), shk = hk.reduce((a, b) => a + b, 0) || 1, rows = [];
         ups.forEach((st, i) => {
           const Fx = o.V * hk[i] / shk, rec = A.stories.find(r => r.name === st.name) || {}, fl = rec.nodes && rec.nodes.length ? rec.nodes : nodesAt[i];
