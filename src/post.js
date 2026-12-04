@@ -17,6 +17,7 @@
     ['YR', 'Damage levels', 'Shell: rebar tensile yield εs/εy (25/50/80% · yielded)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
     ['FCrR', 'Damage levels', 'Frame: concrete cracking ε/εcr', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
     ['FYR', 'Damage levels', 'Frame: rebar yield εs/εy', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
+    ['DCP', 'Damage levels', 'Frame: design D/C vs nonlinear status', '', 'frameDC', [1, 2, 3, 4], ['Consistent: D/C ≤ 1, ≤ IO', 'D/C > 1, ≤ IO', 'Consistent: D/C > 1, ≥ LS', 'Mismatch: D/C ≤ 1, LS', 'Mismatch: D/C ≤ 1, ≥ CP']],
     ['FcT', 'Frame — fibers', 'Max concrete tensile strain', '‰', 'frame'], ['FcC', 'Frame — fibers', 'Min concrete compressive strain', '‰', 'frame'],
     ['FsT', 'Frame — fibers', 'Max rebar/steel strain', '‰', 'frame'], ['FsR', 'Frame — fibers', 'Yield ratio εs/εy', '', 'frame'],
     ['SgT', 'Frame — stress (elastic estimate)', 'Max tension σ = N/A + |M3|/S3 + |M2|/S2', 'MPa', 'frameF'], ['SgC', 'Frame — stress (elastic estimate)', 'Max compression σ = N/A − |M3|/S3 − |M2|/S2', 'MPa', 'frameF'],
@@ -157,6 +158,9 @@
         const acc = new Map();
         this.sh.forEach(s => { const v = this.shellVal(q.id, d.shell.get(s.tag), s.tag); if (v == null) return; F.ele.set(s.tag, v); const ps = s.nodes.map(t => C[t]); if (!this.visible(s.kind, ps)) return; upd(v, ps.reduce((a, p) => a.map((x, k) => x + p[k] / ps.length), [0, 0, 0])); s.nodes.forEach(t => { const a = acc.get(t) || [0, 0]; a[0] += v; a[1]++; acc.set(t, a); }); });
         acc.forEach((a, t) => F.node.set(t, a[0] / a[1]));
+      } else if (q.on === 'frameDC') { // per object: agreement of the code D/C with the worst nonlinear state of this case (OS.DCPerf)
+        let m = new Map(); try { m = OS.DCPerf ? OS.DCPerf.byTag(this.R, st.key) : m; } catch (e) { m = new Map(); }
+        this.fr.forEach(f => { const v = m.get(f.tag); if (v == null) return; const ss = [{ x: 0 }, { x: 1 }]; F.frame.set(f.tag, { ss, vals: [v, v] }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return; upd(v, a); });
       } else if (q.on === 'frameF') { // from the element end/station forces (final state, envelope or linear cases)
         const n = this.nst, k = { fN: 0, fV2: 1, fV3: 2, fT: 3, fM2: 4, fM3: 5 }[q.id];
         this.fr.forEach(f => { const Fo = d.forces && d.forces[f.tag], sp = this.sp[f.sec] || {}; if (!Fo) return;
@@ -214,7 +218,7 @@
           ctx.beginPath(); p.s.forEach((q_, i) => i ? ctx.lineTo(q_[0], q_[1]) : ctx.moveTo(q_[0], q_[1])); ctx.closePath(); ctx.fillStyle = light ? 'rgba(200,220,210,0.35)' : 'rgba(120,200,160,0.12)'; ctx.fill(); ctx.strokeStyle = meshCol; ctx.setLineDash([4, 3]); ctx.lineWidth = 0.6; ctx.stroke(); ctx.setLineDash([]);
         } else if (p.t === 'frame') {
           const f = p.o, sel = this.picked && this.picked.tag === f.tag;
-          const fd = F && q.on === 'frame' ? F.frame.get(f.tag) : null;
+          const fd = F && /^frame/.test(q.on) ? F.frame.get(f.tag) : null;
           const lw = f.kind === 'Column' ? 4 : 3.2;
           if (contour && F && q.on === 'node') { const va = fv(f.i), vb = fv(f.j); const n = 6; for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, v = va != null && vb != null ? va + (vb - va) * (t0 + t1) / 2 : null; this.seg(ctx, p.s, t0, t1, v == null ? '#888' : pcol(this.palNow || st.pal, this.band(v, lo, hi)), lw); } }
           else if (contour && fd) { const ss = fd.ss; for (let k = 0; k < ss.length; k++) { const t0 = k ? (ss[k - 1].x + ss[k].x) / 2 : 0, t1 = k < ss.length - 1 ? (ss[k].x + ss[k + 1].x) / 2 : 1; this.seg(ctx, p.s, t0, t1, pcol(this.palNow || st.pal, this.band(fd.vals[k], lo, hi)), lw); } }
@@ -318,7 +322,7 @@
       ctx.fillText(`${q.lbl}${q.unit ? ' [' + q.unit + ']' : ''}`, x, 22); ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#333' : '#bcd';
       ctx.fillText(`${this.st.key} · ${d.label || ''}`, x, 38);
       if (this.lvq && F.q.lvl) { // discrete damage levels (like the ETABS damage display)
-        const lv = F.q.lvl, cnt = (this.mvCnt || []).slice(0, lv.length).concat(new Array(lv.length).fill(0)).slice(0, lv.length); F.ele.forEach(v => { cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; }); if (!F.ele.size && F.frame) F.frame.forEach(fd => { const v = Math.max(...fd.ss.map(z => z.v)); cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; });
+        const lv = F.q.lvl, cnt = (this.mvCnt || []).slice(0, lv.length).concat(new Array(lv.length).fill(0)).slice(0, lv.length); F.ele.forEach(v => { cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; }); if (!F.ele.size && F.frame) F.frame.forEach(fd => { const v = Math.max(...fd.vals.filter(x => x != null && isFinite(x))); if (!isFinite(v)) return; cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; });
         lv.slice().reverse().forEach((lab, k) => { const i = lv.length - 1 - k; ctx.fillStyle = pcol('damage', (i + 0.5) / lv.length); ctx.fillRect(x, y0 + k * 20, bw, 16); ctx.strokeStyle = light ? '#222' : '#aab'; ctx.strokeRect(x, y0 + k * 20, bw, 16); ctx.fillStyle = light ? '#111' : '#dde'; ctx.fillText(`${lab}  (${cnt[i]})`, x + bw + 6, y0 + k * 20 + 12); });
         let yy = y0 + lv.length * 20 + 14; ctx.fillStyle = light ? '#333' : '#bcd'; ctx.fillText(`max ${OS.fmt(F.max)} ×`, x, yy); yy += 15; this.drawHingeLegend(ctx, x, yy, light); return;
       }

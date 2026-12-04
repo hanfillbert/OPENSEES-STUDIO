@@ -257,6 +257,10 @@
             if ((cnt.C || 0) + (cnt.E || 0)) concl.push(`${k}: ${(cnt.C || 0) + (cnt.E || 0)} ${opt.lang === 'id' ? 'sendi melewati kapasitas puncak (C/E)' : 'hinges past the peak strength (C / E)'}.`); }); }
         th.forEach(([k]) => tbl(`${opt.lang === 'id' ? 'Respons puncak riwayat waktu' : 'Time history peak response'} — ${k}`, 'Time history: peak story response', { r: R.cases[k], key: k }));
         const hmx = k => Math.max(0, ...((R.cases[k].hingeMax || []).map(Math.abs))), hk = Object.keys(R.cases).filter(k => R.cases[k].mon && R.cases[k].mon.hingeHist).sort((a_, b_) => hmx(b_) - hmx(a_))[0]; if (hk && OS.PostX && OS.PostX.tables) { const t = safe(() => OS.PostX.tables('hinges', R.cases[hk])); if (t && t.rows && t.rows.length) table(`${opt.lang === 'id' ? 'Sendi plastis' : 'Plastic hinges'} — ${hk}`, t.head, t.rows.slice(0, opt.maxRows).map(r => r.map(pr)), t.note); } }
+        if (OS.DCPerf && OS.Design) { const DP = OS.DCPerf, t = safe(() => DP.table(R, DP.pickCase(R))); if (t && t.rows && t.rows.length) { const ttl = `${opt.lang === 'id' ? 'Desain D/C vs kinerja nonlinear' : 'Design D/C vs nonlinear performance'} — ${t.key}`;
+          const cnt = DP.CATS.map((c_, k_) => t.rows.filter(r_ => r_[11] === c_[1]).length), m = safe(() => DP.byTag(R, t.key)), fc = {}; if (m) m.forEach((v_, tag) => { fc[tag] = DP.COLORS[Math.floor(v_)]; });
+          if (S3 && m && m.size) v3d(ttl, [{ label: ttl, title: ttl, sub: DP.CATS.map((c_, k_) => `${c_[0]} ${cnt[k_]}`).join(' · '), fc, legend: DP.CATS.map((c_, k_) => [DP.COLORS[k_], c_[1]]).filter((_, k_) => cnt[k_]) }], { cols: 1 });
+          table(ttl, t.head, t.rows.slice(0, opt.maxRows).map(r => r.map(pr)), t.note); if (cnt[3] + cnt[4]) concl.push(`${t.key}: ${cnt[3] + cnt[4]} ${opt.lang === 'id' ? 'elemen dengan D/C ≤ 1 tetapi mencapai LS/CP pada analisis nonlinear' : 'members with D/C ≤ 1 that reach LS / CP in the nonlinear analysis'}.`); } }
     }
     // 8 conclusions
     h1(R ? 8 : 5, L.s8);

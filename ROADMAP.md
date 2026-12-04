@@ -70,7 +70,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | # | Butir | R/P | Status |
 |---|---|---|---|
 | H1 | Sambungan momen baja prakualifikasi AISC 358-16 (RBS, WUF-W, end-plate): cek desain + sendi nonlinear otomatis di lokasi sendi (RBS: IMK Lignos–Krawinkler pada penampang tereduksi) | R/P | ✓ 1.8 (RBS, WUF-W; end-plate belum; panel zone & las belum dicek) |
-| H2 | Pembanding desain–kinerja: rasio D/C desain ACI/AISC berdampingan dengan status sendi / fiber nonlinear per elemen (pushover, NLTHA), di tabel dan tampilan 3D | R/P | ○ (didahulukan) |
+| H2 | Pembanding desain–kinerja: rasio D/C desain ACI/AISC berdampingan dengan status sendi / fiber nonlinear per elemen (pushover, NLTHA), di tabel dan tampilan 3D | R/P | ✓ (tabel Results, mode warna 3D, bagian laporan) |
 | H3 | Desain kapasitas otomatis: kolom kuat–balok lemah dan panel zone (beton §18.8 joint shear, baja AISC 341 E3.6e doubler plate) dengan usulan perbaikan penampang | P | ◐ (SCWB sudah dipakai di desain otomatis G4/G5) |
 | H4 | Optimasi desain: penampang paling ringan / murah yang memenuhi ACI/AISC (dan opsional target drift nonlinear), iterasi desain–analisis otomatis | R/P | ○ |
 | H5 | Perkiraan kuantitas material: volume beton, berat tulangan (dari tulangan hasil desain), berat baja; tabel per lantai / per jenis elemen | P | ○ |
@@ -167,4 +167,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → **H2** → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → H2 ✓ → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.

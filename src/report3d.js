@@ -31,7 +31,7 @@
 
   // ---------- the renderer (self-contained) ----------
   // v = { az, el (rad), zoom, px, py, d: disp map | null, sc: m per unit of d, ph: phase (−1..1), diag: { vals: {tag: []}, z: bool, sgn, dsc, unit },
-  //       hg: [[eleTag, 'i'|'j', colour]], title, sub, legend: [[colour, label]], light: true }
+  //       hg: [[eleTag, 'i'|'j', colour]], fc: {eleTag: colour} (frame colour per element), title, sub, legend: [[colour, label]], light: true }
   // returns { pts: {tag: [sx, sy]}, k } for hover tests
   V.draw = function draw(ctx, W, H, S, v) {
     const az = v.az ?? -0.6, el = v.el ?? 0.45, ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
@@ -60,6 +60,7 @@
     ctx.setLineDash([]);
     if (!v.diag) S.F.forEach(e => { const a = S2(pos(e[0])), b = S2(pos(e[1]));
       if (d) { const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); g.addColorStop(0, pal(um(e[0]))); g.addColorStop(1, pal(um(e[1]))); ctx.strokeStyle = g; ctx.lineWidth = 2.4 * Math.sqrt(fz); }
+      else if (v.fc) { const c = v.fc[e[3]]; ctx.strokeStyle = c || faint; ctx.lineWidth = (c ? 3.2 : 1.2) * Math.sqrt(fz); }
       else { ctx.strokeStyle = KC[e[2]] || KC[3]; ctx.lineWidth = 1.8 * Math.sqrt(fz); }
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); });
     // force diagrams

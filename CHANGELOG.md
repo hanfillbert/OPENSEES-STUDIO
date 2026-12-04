@@ -1,6 +1,15 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Design D/C vs nonlinear performance (H2).** Each frame object now shows its code D/C ratio next to the state it reached in the nonlinear cases.
+  - Design side: the governing D/C of the existing design checks (ACI 318-19 beams and columns, AISC 360-16 steel frames), from the design combinations or the linear cases.
+  - Nonlinear side: the worst hinge level over the history (A, B, IO, LS, CP, C, E from max |θp| and each hinge's criteria). Fiber members without hinges use εs/εy (yield → B) and εc/εcu (crushing → C).
+  - Each object gets one of five agreement categories: consistent OK, D/C > 1 but ≤ IO, consistent (D/C > 1 and ≥ LS), mismatch at LS, mismatch at CP or beyond. Columns that yield get a strong column–weak beam remark.
+  - New table: Show Tables › Results › "Design D/C vs nonlinear performance", with one block per nonlinear case.
+  - New 3D colour mode: Post-processing › Scalar › "Frame: design D/C vs nonlinear status".
+  - New report section in the structural report and the post-processing HTML report, with a coloured 3D view and a conclusion line counting the mismatches.
+  - Fix: the post-processor drew frame force and stress contours (N, V, M, σ) in grey; they are now coloured. The frame damage legend counted every frame in the first band; the counts are now right.
+  - Test: test/dcperf.js.
 - **Laboratory specimen: manual springs (V3).** The joint and wall springs can now be set by hand, as in the published Lowes–Altoontash, Joint2D, MVLEM and zero-length spring models.
   - Joint J1, BeamColumnJoint: each of the 13 springs can take any library material instead of the automatic one. These are the 8 bar-slip springs, the 4 interface-shear springs and the shear panel.
   - Joint J1, Joint2D: the 4 rotational springs at the panel faces can take library materials (rigid when left empty), and so can the shear panel.

@@ -92,6 +92,7 @@
     if (sc.length) { parts.push('<h2>3. Story response</h2>'); sc.slice(0, 6).forEach(([k, c]) => parts.push(`<h3>${esc(k)}</h3>` + tbl(['Story', 'Z', 'Ux (m)', 'Uy (m)', 'Drift X', 'Drift Y', 'Shear X (kN)', 'Shear Y (kN)'], c.stories.slice().reverse().map(s => [s.name, s.z, s.ux, s.uy, s.driftX, s.driftY, s.vx, s.vy])))); }
     const hk = Object.keys(R.cases).find(k => R.cases[k].mon && R.cases[k].mon.hingeHist);
     if (hk) { const t = X.tables('hinges', R.cases[hk]); parts.push(`<h2>4. Plastic hinges — ${esc(hk)}</h2>` + tbl(t.head, t.rows.slice(0, 40)) + `<p class="m">${esc(t.note)}</p>`); }
+    if (OS.DCPerf && OS.Design) { let t = null; try { t = OS.DCPerf.table(R, OS.DCPerf.pickCase(R)); } catch (e) { t = null; } if (t && t.rows.length) parts.push(`<h2>Design D/C vs nonlinear performance — ${esc(t.key)}</h2>` + tbl(t.head, t.rows.slice(0, 60)) + `<p class="m">${esc(t.note)}</p>`); }
     try { const t = X.tables('scwb'); if (t.rows.length) parts.push(`<h2>5. Strong column – weak beam (case ${esc(P().st.key)})</h2>` + tbl(t.head, t.rows.slice(0, 60)) + `<p class="m">${esc(t.note)}</p>`); } catch (e) { /* no sections */ }
     // charts currently in the dock and the 3D view
     const imgs = [...document.querySelectorAll('#dock canvas')].map(cv => { try { return cv.toDataURL('image/png'); } catch (e) { return null; } }).filter(Boolean);

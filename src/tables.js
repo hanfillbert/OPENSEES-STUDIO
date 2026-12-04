@@ -148,6 +148,7 @@
     return { head: ['Frame (tag)', 'Object', 'Type', 'Section', 'L (m)', ...COMP.map(c => `|${c}| max ${/M|T/.test(c) ? '(kNm)' : '(kN)'}`)],
       rows: R.model.frames.map(fr => { const F = f[fr.tag]; if (!F) return null; return [fr.tag, fr.fid || '', fr.kind, fr.sec, fr.L, ...COMP.map((c, k) => +Math.max(...F.slice(k * n, k * n + n).map(Math.abs)).toFixed(3))]; }).filter(Boolean) }; }, { needsR: true, needsCase: true });
   add('Results', 'Plastic hinges', ({ r }) => { const t = OS.PostX && OS.PostX.tables ? OS.PostX.tables('hinges', r) : null; return t || { head: [], rows: [] }; }, { needsR: true, needsCase: true });
+  add('Results', 'Design D/C vs nonlinear performance', ({ R }) => OS.DCPerf ? OS.DCPerf.tableAll(R) : { head: [], rows: [] }, { needsR: true });
   add('Results', 'Strong column – weak beam', ({ key }) => { const rows = OS.PostX && OS.PostX.scwb ? OS.PostX.scwb(key) : [];
     return { head: ['Joint', 'X (m)', 'Y (m)', 'Z (m)', 'Direction', 'n beams', 'n columns', 'ΣMnb (kNm)', 'ΣMnc (kNm)', 'ΣMnc/ΣMnb', 'Check'], rows: rows.map(o => [o.node, o.x, o.y, o.z, o.dir, o.nb, o.nc, o.Mnb, o.Mnc, o.ratio ?? '-', o.ok ? 'OK (≥ 1.2)' : 'NOT OK']),
       note: 'Mn from the fiber interaction diagram (εcu = 0.003) — columns at the axial load of the case, beams at P = 0. ACI 318-19 (SNI 2847:2019) §18.7.3.2: ΣMnc ≥ (6/5)·ΣMnb. Slab contribution not included.' }; }, { needsR: true, needsCase: true });
