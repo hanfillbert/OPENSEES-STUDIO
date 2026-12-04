@@ -1,6 +1,7 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- D8: the text model import (.e2k / .s2k) now brings load patterns (type, self-weight multiplier), joint forces, uniform and trapezoidal frame loads (trapezoidal → uniform with the same total), uniform area loads in gravity / Z, linear static and modal cases, and Linear / Envelope combinations (also combos of combos). Unsupported items (local-direction loads, response-spectrum or nonlinear cases, SRSS / absolute combos) are counted in the import report. The mass source is set to the program default on the imported pattern types (verify). Keywords follow the published key / table names (verify on your files).
 - D7: staged construction P-Δ check (LinearStatic case, Staged = ya, P-Δ check = ya). At every construction stage the partly built structure gets notional lateral loads Ni = α·Yi (α = 0.002 per AISC 360-16 C2.2b, verify) from the gravity of the built levels, one direction at a time; per story θ = P·Δ/(V·h) and the amplifier 1/(1−θ). New table 'Staged construction: P-Δ of the partly built structure'; the Word/PDF report gets this table plus 'Damage per story over time' (D6), and stages with θ > 0.10 go to the conclusions.
 - D6: damage heatmap per story over time (Display › Damage Heatmap per Story…): the largest hinge θp/θCP in each story at every recorded sample of a pushover or NLTHA, with a colour scale and the table 'Damage per story over time'. Hinges without ASCE 41 criteria use θCP = 0.03 rad (program default, verify). Concrete strain is not mapped yet.
 

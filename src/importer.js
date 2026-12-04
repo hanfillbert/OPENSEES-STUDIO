@@ -1,5 +1,6 @@
 /* OpenSees Studio — import of .e2k and .s2k / .$2k text model files: stories, points, frames, areas,
-   materials, sections, restraints. Loads, cases and RC detailing are not transferred (they are re-defined here). */
+   materials, sections, restraints, load patterns, joint / frame / area loads, linear static and modal cases and combinations.
+   RC detailing is not transferred. Keywords of the text formats follow the published table / key names; check the import report. */
 (function (G) {
   const OS = G.OS;
   const IM = OS.Import = {};
@@ -13,9 +14,11 @@
     // stories from the elevations that carry points; names kept when given
     M.stories.sort((a, b) => a.elev - b.elev);
     M.grids = { x: [...new Set(M.nodes.map(n => +n.x.toFixed(3)))].sort((a, b) => a - b), y: [...new Set(M.nodes.map(n => +n.y.toFixed(3)))].sort((a, b) => a - b) };
-    M.cases = M.cases.filter(c => ['DEAD', 'LIVE', 'MODAL'].includes(c.name)); M.combos = [];
+    const ld = M._ld; delete M._ld;
+    if (ld && ld.pats.length) IM.applyLoads(M, ld, rep);
+    else { M.cases = M.cases.filter(c => ['DEAD', 'LIVE', 'MODAL'].includes(c.name)); M.combos = []; rep.push('No load patterns in the file: loads, load cases and combinations are not imported — define them here.'); }
     rep.unshift(`Imported from ${src}: ${M.nodes.length} joints, ${M.frames.length} frames, ${M.areas.length} areas, ${M.stories.length} stories.`);
-    rep.push('Loads, load cases, combinations and rebar detailing are not imported: define them here (RC sections get a default 4×4 D19 layout — check it!).');
+    rep.push('Rebar detailing is not imported (RC sections get a default 4×4 D19 layout — check it!).');
     return { M, report: rep };
   };
   const newModel = (name) => { const M = OS.newEmptyModel(); M.name = name; M.materials = []; M.frameSections = []; M.shellSections = []; M.nodes = []; M.frames = []; M.areas = []; M.loads = { nodal: [], frame: [], area: [] }; return M; };
@@ -32,11 +35,44 @@
     M.frameSections.push(Object.assign(base, S));
   };
 
+  // ---------- loads, cases and combinations (D8), shared by both text formats ----------
+  // ld = { pats: [{ name, type, sw }], nodal: [{ node, pat, F[6] }], frame: [{ frame, pat, dir, w }], area: [{ area, pat, q }],
+  //        cases: [{ name, type, loads: [{ pat, sf }], nModes }], combos: [{ name, type, items: [{ c, sf }] }], skip: { reason: n } }  — kN, m
+  IM.patType = (t) => { t = String(t || '').toUpperCase().replace(/[\s_-]/g, '');
+    return t === 'DEAD' ? 'Dead' : /SUPERDEAD|SDEAD/.test(t) ? 'SuperDead' : /ROOFLIVE/.test(t) ? 'RoofLive' : /LIVE/.test(t) ? 'Live' : /QUAKE|SEISMIC|EARTHQUAKE/.test(t) ? 'Quake' : /WIND/.test(t) ? 'Wind' : 'Other'; };
+  IM.applyLoads = (M, ld, rep) => {
+    const sk = ld.skip || {}, bump = (k, n = 1) => { sk[k] = (sk[k] || 0) + n; };
+    M.patterns = ld.pats.map(p => ({ name: p.name, type: p.type, sw: +p.sw || 0 }));
+    const pn = new Set(M.patterns.map(p => p.name)), okPat = l => pn.has(l.pat) || (bump('load on an unknown pattern'), false);
+    M.loads = { nodal: ld.nodal.filter(okPat), frame: ld.frame.filter(okPat), area: ld.area.filter(okPat) };
+    let cases = (ld.cases || []).filter(c => { if (c.type === 'LinearStatic') { c.loads = c.loads.filter(l => pn.has(l.pat)); return true; } if (c.type === 'Modal') return true; bump(`case type "${c.raw}" (define it here)`); return false; });
+    if (!cases.some(c => c.type === 'LinearStatic')) cases = M.patterns.map(p => ({ name: p.name, type: 'LinearStatic', loads: [{ pat: p.name, sf: 1 }] })).concat(cases);
+    if (!cases.some(c => c.type === 'Modal')) cases.push({ name: 'MODAL', type: 'Modal', nModes: 12 });
+    M.cases = cases.map(c => c.type === 'Modal' ? { name: c.name, type: 'Modal', nModes: +c.nModes || 12 } : { name: c.name, type: 'LinearStatic', loads: c.loads });
+    // mass source: the program default (self weight + super dead × 1 + live × 0.3) mapped onto the imported pattern types — verify
+    if (M.massSource) M.massSource.patterns = M.patterns.filter(p => p.type === 'SuperDead' || p.type === 'Live').map(p => ({ pat: p.name, sf: p.type === 'Live' ? 0.3 : 1 }));
+    const known = new Set(M.cases.map(c => c.name)), combos = [];
+    // combos may reference each other: keep only those whose items resolve (cases first, then combos in file order, repeated)
+    let left = (ld.combos || []).filter(c => { if (c.type) return true; bump(`combination type "${c.raw}"`); return false; }), grew = true;
+    while (left.length && grew) { grew = false; left = left.filter(c => { if (c.items.length && c.items.every(it => known.has(it.c))) { combos.push(c); known.add(c.name); grew = true; return false; } return true; }); }
+    left.forEach(() => bump('combination with an unresolved case'));
+    M.combos = combos.map(c => ({ name: c.name, type: c.type, items: c.items }));
+    rep.push(`Loads: ${M.patterns.length} patterns, ${M.loads.nodal.length} joint, ${M.loads.frame.length} frame and ${M.loads.area.length} area loads; ${M.cases.length} cases, ${M.combos.length} combinations.`);
+    Object.entries(sk).forEach(([k, n]) => rep.push(`Skipped ${n} × ${k}.`));
+    if (ld.trap) rep.push(`${ld.trap} trapezoidal frame loads converted to a uniform load with the same total (check them).`);
+    rep.push('Mass source set to the program default on the imported patterns (self weight + super dead + 0.3 live — verify). Response-spectrum / time-history / nonlinear cases and auto lateral loads are not imported: set them here (Define › Mass Source, Load Cases).');
+  };
+  const newLd = () => ({ pats: [], nodal: [], frame: [], area: [], cases: [], combos: [], skip: {}, trap: 0 });
+  const comboType = t => /linear\s*add|^add$|linear/i.test(t) ? 'Linear' : /envelope|envel/i.test(t) ? 'Envelope' : null;
+  const caseType = t => /linear\s*static|linstatic/i.test(t) ? 'LinearStatic' : /modal|eigen/i.test(t) ? 'Modal' : null;
+  // uniform equivalent of a frame load; dir names: GRAV / Gravity → 'Gravity' (w > 0 down), X / Y / Z global; local dirs are skipped
+  const frameDir = d => { d = String(d || 'GRAV').toUpperCase(); return /^GRAV/.test(d) ? 'Gravity' : ['X', 'Y', 'Z'].includes(d) ? d : /^GLOBAL\s*([XYZ])$/.test(d) ? d.slice(-1) : null; };
+
   // ---------- .e2k text model ----------
   IM.e2k = (txt, fname = 'model.e2k') => {
     const M = newModel(fname.replace(/\.\w+$/, '')), rep = [];
     let L = 1, F = 1, sec = '';
-    const st = [], pts = {}, lines = {}, areas = {}, rest = [], lineAs = [], areaAs = [], shellProps = {};
+    const st = [], pts = {}, lines = {}, areas = {}, rest = [], lineAs = [], areaAs = [], shellProps = {}, ld = newLd(), ptL = [], lnL = [], arL = [], fOf = {}, aOf = {};
     txt.split(/\r?\n/).forEach(raw => {
       const line = raw.trim(); if (!line) return;
       if (line.startsWith('$')) { sec = line.slice(1).trim().toUpperCase(); return; }
@@ -60,6 +96,17 @@
       else if (k === 'POINTASSIGN') { const r = kv(t, 'RESTRAINT'); if (r) rest.push({ p: t[1], story: t[2], r }); }
       else if (k === 'LINEASSIGN') lineAs.push({ line: t[1], story: t[2], sec: kv(t, 'SECTION') });
       else if (k === 'AREAASSIGN') areaAs.push({ area: t[1], story: t[2], sec: kv(t, 'SECTION') });
+      else if (k === 'LOADPATTERN' || (k === 'LOADCASE' && sec.startsWith('STATIC LOADS'))) ld.pats.push({ name: t[1], type: IM.patType(kv(t, 'TYPE')), sw: +(kv(t, 'SELFWEIGHT') ?? kv(t, 'SELFWT') ?? 0) });
+      else if (k === 'POINTLOAD') ptL.push({ p: t[1], story: t[2], t });
+      else if (k === 'LINELOAD') lnL.push({ line: t[1], story: t[2], t });
+      else if (k === 'SHELLLOAD' || k === 'AREALOAD') arL.push({ area: t[1], story: t[2], t });
+      else if (k === 'LOADCASE' && sec.startsWith('LOAD CASES')) { let c = ld.cases.find(x => x.name === t[1]); if (!c) { c = { name: t[1], loads: [] }; ld.cases.push(c); }
+        if (kv(t, 'TYPE') !== undefined) { c.raw = kv(t, 'TYPE'); c.type = caseType(c.raw); }
+        t.forEach((x, i) => { if (x === 'LOADPAT') c.loads.push({ pat: t[i + 1], sf: +(t[i + 2] === 'SF' ? t[i + 3] : 1) }); });
+        if (kv(t, 'MAXMODES') !== undefined) c.nModes = +kv(t, 'MAXMODES'); }
+      else if (k === 'COMBO') { let c = ld.combos.find(x => x.name === t[1]); if (!c) { c = { name: t[1], items: [] }; ld.combos.push(c); }
+        if (kv(t, 'TYPE') !== undefined) { c.raw = kv(t, 'TYPE'); c.type = comboType(c.raw); }
+        t.forEach((x, i) => { if (x === 'LOADCASE' || x === 'LOADCOMBO' || x === 'LOAD') c.items.push({ c: t[i + 1], sf: +(t[i + 2] === 'SF' ? t[i + 3] : 1) }); }); }
     });
     // story elevations: listed from the top with HEIGHT; the lowest has ELEV
     const ordered = st.slice().reverse(); let z = 0; const elev = {};
@@ -74,10 +121,23 @@
     let miss = 0;
     lineAs.forEach(a => { const ln = lines[a.line]; if (!ln) return; const ni = node(ln.i, a.story), nj = node(ln.j, ln.dn ? below(a.story, ln.dn) : a.story);
       if (!ni || !nj) { miss++; return; } if (!M.frameSections.some(s => s.name === a.sec)) { miss++; return; }
-      OS.addFrame(M, ln.type === 'COLUMN' ? nj : ni, ln.type === 'COLUMN' ? ni : nj, a.sec, ln.type === 'COLUMN' ? 'Column' : ln.type === 'BRACE' ? 'Brace' : 'Beam'); });
+      const fr = OS.addFrame(M, ln.type === 'COLUMN' ? nj : ni, ln.type === 'COLUMN' ? ni : nj, a.sec, ln.type === 'COLUMN' ? 'Column' : ln.type === 'BRACE' ? 'Brace' : 'Beam'); if (fr) fOf[a.line + '|' + a.story] = fr.id; });
     areaAs.forEach(a => { const ar = areas[a.area]; if (!ar) return; const ns = ar.p.map((p, i) => node(p, ar.dn[i] ? below(a.story, ar.dn[i]) : a.story)); if (ns.some(n => !n)) { miss++; return; }
       const sp = M.shellSections.find(s => s.name === a.sec); if (!sp) { if (a.sec && !/none/i.test(a.sec)) miss++; return; }
-      const ids = new Set(ns.map(n => n.id)); if (ids.size < 3) return; OS.addArea(M, [...new Map(ns.map(n => [n.id, n])).values()], sp.name, ar.type === 'PANEL' || sp.kind === 'Wall' ? 'Wall' : 'Slab'); });
+      const ids = new Set(ns.map(n => n.id)); if (ids.size < 3) return; const aa = OS.addArea(M, [...new Map(ns.map(n => [n.id, n])).values()], sp.name, ar.type === 'PANEL' || sp.kind === 'Wall' ? 'Wall' : 'Slab'); if (aa) aOf[a.area + '|' + a.story] = aa.id; });
+    // loads: forces × F, lengths × L (line load F/L, area load F/L², moment F·L)
+    const F_ = F, sk = (k) => { ld.skip[k] = (ld.skip[k] || 0) + 1; };
+    ptL.forEach(o => { const t = o.t, n = node(o.p, o.story), pat = kv(t, 'LC'); if (!n) return sk('point load on a missing joint'); if (!/FORCE/i.test(kv(t, 'TYPE') || 'FORCE')) return sk('point load type ' + kv(t, 'TYPE'));
+      const F = ['FX', 'FY', 'FZ', 'MX', 'MY', 'MZ'].map((c, i) => +(kv(t, c) || 0) * F_ * (i > 2 ? L : 1)); ld.nodal.push({ node: n.id, pat, F }); });
+    lnL.forEach(o => { const t = o.t, id = fOf[o.line + '|' + o.story], ty = String(kv(t, 'TYPE') || 'UNIFF').toUpperCase(), dir = frameDir(kv(t, 'DIR')); if (!id) return sk('frame load on a missing frame');
+      if (!dir) return sk('frame load in a local direction'); let w;
+      if (ty === 'UNIFF') w = +kv(t, 'FVAL'); else if (ty === 'TRAPF') { const ds = +(kv(t, 'RDSTART') ?? 0), de = +(kv(t, 'RDEND') ?? 1); w = (+kv(t, 'FSTART') + +kv(t, 'FEND')) / 2 * Math.max(0, Math.min(1, de - ds) || 1); ld.trap++; }
+      else return sk('frame load type ' + ty);
+      ld.frame.push({ frame: id, pat: kv(t, 'LC'), dir, w: +(w * F_ / L).toFixed(6) }); });
+    arL.forEach(o => { const t = o.t, id = aOf[o.area + '|' + o.story], ty = String(kv(t, 'TYPE') || 'UNIFF').toUpperCase(), dir = frameDir(kv(t, 'DIR')); if (!id) return sk('area load on a missing area');
+      if (ty !== 'UNIFF') return sk('area load type ' + ty); let q = +kv(t, 'FVAL'); if (dir === 'Z') q = -q; else if (dir !== 'Gravity') return sk('area load not in the gravity / Z direction');
+      ld.area.push({ area: id, pat: kv(t, 'LC'), q: +(q * F_ / (L * L)).toFixed(6) }); });
+    M._ld = ld;
     rest.forEach(r => { const n = node(r.p, r.story); if (!n) return; const f = r.r.toUpperCase(); n.restraint = ['UX', 'UY', 'UZ', 'RX', 'RY', 'RZ'].map(d => f.includes(d) ? 1 : 0); });
     if (miss) rep.push(`${miss} assignments skipped (point/section not found).`);
     rep.push(`File units: force ×${F} kN, length ×${L} m.`);
@@ -109,11 +169,30 @@
     const node = (id) => { const c = J[id]; return c ? OS.getNode(M, c[0], c[1], c[2]) : null; };
     const fsec = {}; (T['FRAME SECTION ASSIGNMENTS'] || []).forEach(r => { fsec[r.Frame] = r.AnalSect || r.DesignSect; });
     let miss = 0;
-    (T['CONNECTIVITY - FRAME'] || []).forEach(r => { const a = node(r.JointI), b = node(r.JointJ), sn = fsec[r.Frame]; if (!a || !b || !M.frameSections.some(s => s.name === sn)) { miss++; return; } OS.addFrame(M, a.z <= b.z ? a : b, a.z <= b.z ? b : a, sn); });
+    const fOf = {}, aOf = {};
+    (T['CONNECTIVITY - FRAME'] || []).forEach(r => { const a = node(r.JointI), b = node(r.JointJ), sn = fsec[r.Frame]; if (!a || !b || !M.frameSections.some(s => s.name === sn)) { miss++; return; } const fr = OS.addFrame(M, a.z <= b.z ? a : b, a.z <= b.z ? b : a, sn); if (fr) fOf[r.Frame] = fr.id; });
     const asec = {}; (T['AREA SECTION ASSIGNMENTS'] || []).forEach(r => { asec[r.Area] = r.Section; });
     (T['CONNECTIVITY - AREA'] || []).forEach(r => { const n = +r.NumJoints || 4, ns = Array.from({ length: n }, (_, i) => node(r['Joint' + (i + 1)])); const sn = asec[r.Area]; if (ns.some(x => !x) || !M.shellSections.some(s => s.name === sn)) { miss++; return; }
-      const zs = ns.map(x => x.z), vert = Math.max(...zs) - Math.min(...zs) > 0.1; if (vert) { const sp = M.shellSections.find(s => s.name === sn); sp.kind = 'Wall'; sp.model = 'ShellElastic'; sp.mod = 0.7; } OS.addArea(M, ns, sn, vert ? 'Wall' : 'Slab'); });
+      const zs = ns.map(x => x.z), vert = Math.max(...zs) - Math.min(...zs) > 0.1; if (vert) { const sp = M.shellSections.find(s => s.name === sn); sp.kind = 'Wall'; sp.model = 'ShellElastic'; sp.mod = 0.7; } const aa = OS.addArea(M, ns, sn, vert ? 'Wall' : 'Slab'); if (aa) aOf[r.Area] = aa.id; });
     (T['JOINT RESTRAINT ASSIGNMENTS'] || []).forEach(r => { const n = node(r.Joint); if (n) n.restraint = ['U1', 'U2', 'U3', 'R1', 'R2', 'R3'].map(k => /yes/i.test(r[k] || '') ? 1 : 0); });
+    // loads (D8): tables LOAD PATTERN DEFINITIONS, JOINT LOADS - FORCE, FRAME LOADS - DISTRIBUTED, AREA LOADS - UNIFORM,
+    // LOAD CASE DEFINITIONS + CASE - STATIC 1 - LOAD ASSIGNMENTS, COMBINATION DEFINITIONS (one row per combination term)
+    const ld = newLd(), sk = (k) => { ld.skip[k] = (ld.skip[k] || 0) + 1; }, num = v => +(v ?? 0);
+    (T['LOAD PATTERN DEFINITIONS'] || []).forEach(r => ld.pats.push({ name: r.LoadPat, type: IM.patType(r.DesignType), sw: num(r.SelfWtMult) }));
+    (T['JOINT LOADS - FORCE'] || []).forEach(r => { const n = node(r.Joint); if (!n) return sk('joint load on a missing joint'); if (r.CoordSys && !/GLOBAL/i.test(r.CoordSys)) return sk('joint load in a local system');
+      ld.nodal.push({ node: n.id, pat: r.LoadPat, F: ['F1', 'F2', 'F3', 'M1', 'M2', 'M3'].map((c, i) => num(r[c]) * F * (i > 2 ? L : 1)) }); });
+    (T['FRAME LOADS - DISTRIBUTED'] || []).forEach(r => { const id = fOf[r.Frame], dir = frameDir(r.Dir); if (!id) return sk('frame load on a missing frame'); if (!/force/i.test(r.Type || 'Force')) return sk('frame moment load');
+      if (!dir) return sk('frame load in a local direction'); const a = num(r.FOverLA), b = r.FOverLB === undefined ? a : num(r.FOverLB), ra = r.RelDistA === undefined ? 0 : num(r.RelDistA), rb = r.RelDistB === undefined ? 1 : num(r.RelDistB);
+      if (Math.abs(a - b) > 1e-9 || ra > 1e-6 || rb < 1 - 1e-6) ld.trap++;
+      ld.frame.push({ frame: id, pat: r.LoadPat, dir, w: +((a + b) / 2 * Math.max(0, rb - ra) * F / L).toFixed(6) }); });
+    (T['AREA LOADS - UNIFORM'] || []).forEach(r => { const id = aOf[r.Area], dir = frameDir(r.Dir); if (!id) return sk('area load on a missing area'); let q = num(r.UnifLoad);
+      if (dir === 'Z') q = -q; else if (dir !== 'Gravity') return sk('area load not in the gravity / Z direction'); ld.area.push({ area: id, pat: r.LoadPat, q: +(q * F / (L * L)).toFixed(6) }); });
+    (T['LOAD CASE DEFINITIONS'] || []).forEach(r => { const raw = r.Type || r.CaseType || ''; ld.cases.push({ name: r.Case, raw, type: caseType(raw), loads: [] }); });
+    (T['CASE - STATIC 1 - LOAD ASSIGNMENTS'] || []).forEach(r => { const c = ld.cases.find(x => x.name === r.Case); if (c && /pattern/i.test(r.LoadType || 'Load pattern')) c.loads.push({ pat: r.LoadName, sf: num(r.LoadSF ?? 1) }); });
+    (T['MODAL CASES - GENERAL'] || []).forEach(r => { const c = ld.cases.find(x => x.name === r.Case); if (c && r.MaxNumModes) c.nModes = num(r.MaxNumModes); });
+    (T['COMBINATION DEFINITIONS'] || []).forEach(r => { let c = ld.combos.find(x => x.name === r.ComboName); if (!c) { c = { name: r.ComboName, items: [] }; ld.combos.push(c); }
+      if (r.ComboType) { c.raw = r.ComboType; c.type = comboType(r.ComboType); } if (r.CaseName) c.items.push({ c: r.CaseName, sf: num(r.ScaleFactor ?? 1) }); });
+    M._ld = ld;
     const zs = [...new Set(M.nodes.map(n => +n.z.toFixed(4)))].sort((a, b) => a - b); M.stories = zs.map((z, i) => ({ name: i === 0 ? 'Base' : 'Story' + i, elev: z }));
     if (miss) rep.push(`${miss} objects skipped (joint/section not found or unsupported shape).`);
     rep.push(`File units: ${u.join(', ')} → kN, m. Tables read: ${Object.keys(T).length}.`);
