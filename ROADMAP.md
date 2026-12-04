@@ -138,7 +138,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ✓ 1.8 (tabel tempel dari Excel: fcF, fyF, massF, zeta, mat:/sec:/shell:/case:/func: properti) |
 | C6 | Metrik kerusakan per elemen: indeks Park–Ang, energi histeresis, residual drift (◐ residual drift lantai sudah ada) | ✓ 1.8 (tabel per elemen + per lantai/gedung berbobot energi, kontur 3D Park–Ang) |
 | C7 | Model besar dengan OpenSees paralel (OpenSeesMP / OpenSeesPy MPI): kelayakan di exe Windows perlu diuji dulu | ○ |
-| C5 | Paket validasi benchmark (Noh 2017 sudah ada; tambah benchmark PEER/NEES yang datanya terbuka) dengan laporan selisih | ◐ |
+| C5 | Paket validasi benchmark (Noh 2017 sudah ada; tambah benchmark PEER/NEES yang datanya terbuka) dengan laporan selisih | ◐ 1.8: 4 benchmark verifikasi solusi tertutup (Help › Verification Benchmarks, tabel selisih, semua < 0,1 %); data uji PEER/NEES belum ditambahkan (data harus diunduh dan dicek dulu) |
 
 ## Fase D — fitur proyek praktis
 

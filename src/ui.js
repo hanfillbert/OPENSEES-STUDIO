@@ -140,7 +140,7 @@
           ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()]]],
         ['Options', [['Display Units…', () => OS.Tables.unitsDialog(), 'Ctrl+U'], ['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
           ['Computer: Processes & Threads…', () => D.analysisOptions()], '-', ['Show Start Page', () => OS.Splash.show()], ['Show Model Explorer', () => this.toggleLeft(), 'Ctrl+L'], ['Show Properties / Results Panel', () => this.toggleRight(), 'Ctrl+Shift+L']]],
-        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Workflow Guide (step by step)…', () => OS.Wizard.open(), 'Shift+Ctrl+G'], ['Keyboard Shortcuts…', () => OS.Ctx.shortcuts(), '?'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
+        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Workflow Guide (step by step)…', () => OS.Wizard.open(), 'Shift+Ctrl+G'], ['Verification Benchmarks (closed-form)…', () => OS.Bench.dialog()], ['Keyboard Shortcuts…', () => OS.Ctx.shortcuts(), '?'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
       ];
     },
     buildMenus() {
