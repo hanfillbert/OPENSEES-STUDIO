@@ -1,6 +1,17 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Progressive collapse by column removal (B6).** New load case type: *ColumnRemoval* (alternate path, nonlinear dynamic, GSA 2016 / UFC 4-023-03).
+  - **Procedure:**
+    - The case loads (default 1.2D + 0.5L) act statically on the intact structure.
+    - The chosen columns are then removed: their end forces on the remaining structure drop to zero in tr (default 0.02 s), with free vibration and Rayleigh damping after that.
+    - Member loads of the removed columns are applied as nodal loads, and inner joints left without elements are fixed.
+  - **Result:** vertical displacement history of the joint above, max / final displacement and final velocity, hinges beyond CP / b, and a verdict (stable / collapse likely).
+  - **Setup:** the case dialog has a button to take the selected columns.
+  - **New table:** Progressive collapse: column removal.
+  - **Test:** test/collapse.js, 2-bay frame, perimeter middle column.
+    - At half the GSA load the frame is stable (max 18.7 mm, settles at 17.8 mm).
+    - At the full load the light beams cannot bridge 12 m and the run stops (collapse flagged).
 - **Buckling-restrained braces (B5).** Truss sections get a *BRB* option.
   - **Inputs:** core area Asc, stiffness modification factor KF (Keff = KF·E·Asc/L; default 1.4, take it from the supplier), core length ratio, Ry, and ω / β from qualification tests.
   - **Run output:** the runner records the maximum elongation and shortening of each BRB.

@@ -236,6 +236,14 @@
     return { head: ['Brace', 'Section', 'Asc (mm²)', 'L (m)', 'Lysc (m)', 'KF', 'Pysc = Fy·Asc (kN)', 'Tmax = ωRyPysc (kN)', 'Cmax = βωRyPysc (kN)', 'Max elongation (mm)', 'Max shortening (mm)', 'Core strain tension (%)', 'Core strain compression (%)', 'Ductility Δ/Δby'], rows,
       note: 'Core strain ≈ brace deformation / yielding core length (elastic end segments neglected); Δby = Fy·L/(KF·Es). Adjusted brace strengths per AISC 341-16 §F4.2a with ω and β from qualification tests (not assumed by the program). ' +
         'Compare the strains / ductility with the qualified test values of the BRB product (AISC 341-16 Chapter K3). ' + (rows.length ? '' : 'No BRB in these results (Truss section › BRB = yes).') }; }, { needsR: true, needsCase: true });
+  T.add('Results', 'Structure Output', 'Progressive collapse: column removal', ({ R }) => {
+    const rows = []; Object.entries((R && R.cases) || {}).forEach(([k, r]) => { const q = r.removal; if (!q) return;
+      const hm = r.hingeMax || [], hs = (R.model.hinges || []), lv = { CP: 0, E: 0 }; hm.forEach((v, i) => { const ac = (hs[i] || {}).ac; if (!ac) return; const tp = Math.abs(v); if (tp > (ac.CP || 1e9)) lv.CP++; if (tp > (ac.b || 1e9)) lv.E++; });
+      const stable = r.ok !== false && Math.abs(q.vEnd) < 0.01 && lv.E === 0;
+      rows.push([k, q.cols.join(', '), q.tr, r4(q.uzMax * 1000), r4(q.uzEnd * 1000), r4(q.vEnd * 1000), lv.CP, lv.E, r.ok === false ? 'analysis stopped: ' + (r.msg || '') : stable ? 'stable — alternate path found' : 'not stable / hinges beyond b — collapse likely']); });
+    return { head: ['Case', 'Removed columns', 'tr (s)', 'Max vertical displacement (mm)', 'Final displacement (mm)', 'Final velocity (mm/s)', 'Hinges beyond CP', 'Hinges beyond b (strength loss)', 'Result'], rows,
+      note: 'GSA 2016 / UFC 4-023-03 alternate path, nonlinear dynamic: gravity 1.2D + 0.5L on the intact structure, sudden removal (forces to zero in tr), free vibration. Stable = the analysis converged, the joint above the removed column has come to rest (|v| < 10 mm/s) and no hinge passed b. ' +
+        'Check each hinge against the acceptance criteria of the code chosen (UFC 4-023-03 uses ASCE 41 modeling parameters and acceptance criteria) in the hinge tables of this case. ' + (rows.length ? '' : 'No ColumnRemoval case in these results (Define › Load Cases › Analysis type ColumnRemoval).') }; }, { needsR: true });
   T.add('Results', 'Element Output', 'Element forces: columns', elemForces('Column'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: beams', elemForces('Beam'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: braces', elemForces('Brace'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });

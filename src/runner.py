@@ -557,8 +557,13 @@ def new_tag():
     return _ts[0]
 
 
-def apply_patterns(items, zband=None):
-    """zband=(z0, z1): only loads on nodes / elements whose top is in (z0, z1] (staged construction)."""
+ELE_NODES = {e['tag']: e['nodes'] for e in m['elements']}
+
+
+def apply_patterns(items, zband=None, skip=None):
+    """zband=(z0, z1): only loads on nodes / elements whose top is in (z0, z1] (staged construction).
+    skip: element tags (to be removed later) whose member loads are applied as nodal loads at their ends instead —
+    an element load would keep a pointer to a removed element (axial part along the member; transverse parts are lumped too)."""
     ts, pt = new_tag(), new_tag()
     ops.timeSeries('Linear', ts)
     ops.pattern('Plain', pt, ts)
@@ -575,14 +580,27 @@ def apply_patterns(items, zband=None):
         for e, wy, wz, wx in p['ele']:
             if zband and not (zband[0] + 1e-6 < ELE_TOP.get(e, 0.0) <= zband[1] + 1e-6):
                 continue
+            if skip and e in skip:
+                a_, b_ = ELE_NODES[e][0], ELE_NODES[e][1]
+                pa, pb = NODE_XYZ[a_], NODE_XYZ[b_]
+                d_ = [pb[k] - pa[k] for k in range(3)]
+                L_ = math.sqrt(sum(v * v for v in d_)) or 1.0
+                ex = [v / L_ for v in d_]
+                fr = next((f_ for f_ in m['frames'] if f_['tag'] == e), None)
+                ax = (fr or {}).get('axes') or {}
+                ey, ez = ax.get('y', [0.0, 0.0, 0.0]), ax.get('z', [0.0, 0.0, 0.0])
+                F = [sf * L_ / 2 * (wx * ex[k] + wy * ey[k] + wz * ez[k]) for k in range(3)]
+                for nd in (a_, b_):
+                    ops.load(nd, F[0], F[1], F[2], 0.0, 0.0, 0.0)
+                continue
             ops.eleLoad('-ele', e, '-type', '-beamUniform', sf * wy, sf * wz, sf * wx)
             w = ELW.setdefault(e, [0.0, 0.0, 0.0])
             w[0] += sf * wy; w[1] += sf * wz; w[2] += sf * wx
     return pt
 
 
-def run_static_loads(items, nsteps, rec=None):
-    apply_patterns(items)
+def run_static_loads(items, nsteps, rec=None, skip=None):
+    apply_patterns(items, skip=skip)
     nsteps = max(1, int(nsteps))
     static_setup(1.0 / nsteps)
     for k in range(nsteps):
@@ -1931,8 +1949,106 @@ def fail_diag(k=5):
             'disp': [[t, big(v)] for v, t in dsp[:k] if v > 0]}
 
 
+def case_removal(c):
+    """Progressive collapse, alternate path (GSA 2016 / UFC 4-023-03 nonlinear dynamic procedure): gravity G = loads of the case
+    (default 1.2D + 0.5L) applied statically on the intact structure, then the chosen columns are removed and their end forces
+    on the remaining structure are ramped to zero over tr (sudden removal), followed by free vibration for the given duration.
+    Free joints left without any element (inner joints of a meshed column) are fixed so they do not make the matrix singular."""
+    build()
+    fids = [x.strip() for x in str(c.get('removeCols', '')).replace(';', ',').split(',') if x.strip()]
+    rem = [f['tag'] for f in m['frames'] if f.get('fid') in fids]
+    if not rem:
+        return {'ok': False, 'msg': 'no column to remove (give the column object ids)', 'caseType': 'ColumnRemoval'}
+    ok, msg = run_static_loads(c.get('loads', []), int(c.get('gsteps', 10) or 10), skip=set(rem))
+    if not ok:
+        return {'ok': False, 'msg': 'gravity before removal: ' + msg, 'caseType': 'ColumnRemoval'}
+    ops.loadConst('-time', 0.0)
+    set_damping(c)
+    # end forces of the removed elements on the joints that stay (element resisting forces, global axes)
+    rem_set = set(rem)
+    keep_nodes = set()
+    for e in m['elements']:
+        if e['tag'] not in rem_set:
+            keep_nodes.update(e['nodes'])
+    P = {}
+    for e in m['elements']:
+        if e['tag'] not in rem_set:
+            continue
+        try:
+            gf = list(ops.eleResponse(e['tag'], 'globalForce'))
+        except Exception:
+            gf = []
+        for k, nd in enumerate(e['nodes'][:2]):
+            if nd in keep_nodes and len(gf) >= 12:
+                acc = P.setdefault(nd, [0.0] * 6)
+                for q in range(6):   # P_ext = Σ element resisting forces → the removed element's share is replaced by −R_e
+                    acc[q] -= gf[6 * k + q]
+    top = None
+    for f in m['frames']:
+        if f['tag'] in rem_set:
+            for nd in (f['i'], f['j']):
+                if nd in keep_nodes and (top is None or NODE_XYZ[nd][2] > NODE_XYZ[top][2]):
+                    top = nd
+    ops.wipeAnalysis()   # the static analysis objects keep pointers to the element: clear them before removal
+    for t in rem:
+        ops.remove('element', t)
+    orphan = set()
+    for e in m['elements']:
+        if e['tag'] in rem_set:
+            orphan.update(n for n in e['nodes'] if n not in keep_nodes)
+    fixed = set(f[0] for f in m['fix'])
+    for nd in orphan:
+        if nd not in fixed:
+            try:
+                ops.fix(nd, 1, 1, 1, 1, 1, 1)
+            except Exception:
+                pass
+    tr = max(1e-4, float(c.get('tr', 0.02) or 0.02))
+    dur = float(c.get('duration', 2.0) or 2.0)
+    dt = float(c.get('dt', 0.005) or 0.005)
+    ts, pt = new_tag(), new_tag()
+    ops.timeSeries('Path', ts, '-time', 0.0, tr, 1e6, '-values', 1.0, 0.0, 0.0)
+    ops.pattern('Plain', pt, ts)
+    for nd, F in P.items():
+        ops.load(nd, *F)
+    log('  removed %d element(s) of %s; replacement forces at %d joint(s) ramped to 0 in %.3f s; %d free inner joint(s) fixed'
+        % (len(rem), ', '.join(fids), len(P), tr, len([n for n in orphan if n not in fixed])))
+    ops.wipeAnalysis()
+    solver_common()
+    set_th_integrator()
+    ops.analysis('Transient')
+    n = max(1, int(round(dur / dt)))
+    rec = Rec(n, 'time (s)')
+    hist = {'t': [0.0], 'uz': [0.0]}
+    uz0 = ops.nodeDisp(top, 3) if top else 0.0
+    ok_all, msg = True, 'ok'
+    for k in range(n):
+        t_goal = ops.getTime() + dt
+
+        def sub():
+            ns = max(1, int(SOLV.get('substeps', 4)))
+            return adaptive_substeps(lambda: t_goal - ops.getTime(), lambda hh: ops.analyze(1, hh), (ns, ns * 5, ns * 25))
+        if try_step(dt=dt, substep_fn=sub) != 0:
+            ok_all, msg = False, 'stopped at t=%.3f s (no convergence — collapse likely)' % ops.getTime()
+            break
+        t = ops.getTime()
+        rec.step(k, t)
+        if top:
+            hist['t'].append(rnd(t))
+            hist['uz'].append(rnd(ops.nodeDisp(top, 3) - uz0, 6))
+    r = collect()
+    out = as_env(r)
+    out.update(rec.out())
+    uz = hist['uz']
+    vel = (uz[-1] - uz[-2]) / (hist['t'][-1] - hist['t'][-2]) if len(uz) > 2 and hist['t'][-1] > hist['t'][-2] else 0.0
+    out.update({'ok': ok_all, 'msg': msg, 'caseType': 'ColumnRemoval',
+                'removal': {'cols': fids, 'node': top, 'tr': tr, 'hist': hist, 'uzMax': rnd(min(uz), 6), 'uzEnd': rnd(uz[-1], 6), 'vEnd': rnd(vel, 6),
+                            'loads': c.get('loads', [])}})
+    return out
+
+
 RUNNERS = {'IDA': case_ida, 'LinearStatic': case_static, 'NonlinearStatic': case_static, 'Modal': case_modal,
-           'ResponseSpectrum': case_rs, 'Pushover': case_pushover, 'TimeHistory': case_th}
+           'ResponseSpectrum': case_rs, 'Pushover': case_pushover, 'TimeHistory': case_th, 'ColumnRemoval': case_removal}
 
 
 # ------------------------------------------------------------------ combinations

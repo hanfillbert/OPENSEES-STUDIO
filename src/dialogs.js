@@ -782,7 +782,7 @@
     D.listEditor({
       title: 'Define Load Case', list: m.cases, kind: 'case', sel, sub: o => o.type + (o.run === false ? ' · off' : ''),
       make: () => ({ name: 'CASE', type: 'LinearStatic', loads: [{ pat: pats()[0], sf: 1 }], run: 'ya' }),
-      fields: [['name', 'Name', 'text'], ['type', 'Analysis type', 'select', ['LinearStatic', 'NonlinearStatic', 'Modal', 'ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA']],
+      fields: [['name', 'Name', 'text'], ['type', 'Analysis type', 'select', ['LinearStatic', 'NonlinearStatic', 'Modal', 'ResponseSpectrum', 'Pushover', 'TimeHistory', 'IDA', 'ColumnRemoval']],
         ['prev', 'Continue from state (gravity)', 'select', statics, T('NonlinearStatic', 'Pushover', 'TimeHistory', 'Modal', 'IDA')],
         ['steps', 'Number of steps', 'num', '', T('NonlinearStatic', 'Pushover', 'TimeHistory')], ['nModes', 'Number of modes', 'num', '', T('Modal', 'ResponseSpectrum')],
         ['func', 'Function', 'select', o => funcs(o.type === 'ResponseSpectrum' ? 'RS' : 'TH'), T('ResponseSpectrum', 'TimeHistory')],
@@ -807,22 +807,30 @@
         ['records', 'Records (names, comma-separated)', 'text', null, T('IDA')], ['im', 'Intensity measure', 'select', ['Sa', 'PGA'], T('IDA')], ['levels', 'IM levels (g)', 'text', null, T('IDA')],
         ['T1', 'T1 for Sa(T1) (0 = from eigen)', 'num', 's', T('IDA')], ['damping', 'Damping ratio ζ', 'num', '', T('IDA')], ['collapseDrift', 'Collapse limit: max drift', 'num', '', T('IDA')],
         ['parallel', 'Parallel processes (local app)', 'num', '', T('IDA')],
+        ['hdr', 'Progressive collapse — column removal (GSA 2016 / UFC 4-023-03 alternate path, nonlinear dynamic)', 'hdr', null, T('ColumnRemoval')],
+        ['removeCols', 'Columns to remove (object ids, comma-separated)', 'text', null, T('ColumnRemoval')],
+        ['tr', 'Removal time tr', 'num', 's (≤ 1/10 of the vertical period; default 0.02)', T('ColumnRemoval')], ['duration', 'Analysis duration after removal', 'num', 's (default 2)', T('ColumnRemoval')],
+        ['dt', 'Analysis Δt', 'num', 's (default 0.005)', T('ColumnRemoval')], ['damping', 'Damping ratio ζ', 'num', '', T('ColumnRemoval')],
         ['staged', 'Staged construction by story (linear)', 'select', ['tidak', 'ya'], T('LinearStatic')],
         ['run', 'Run this case', 'select', ['ya', 'tidak']]],
       extra: (o, redraw) => {
         if (o.run === undefined || o.run === true) o.run = 'ya'; if (o.run === false) o.run = 'tidak';
         const defaults = { NonlinearStatic: { steps: 10, loads: o.loads || [{ pat: 'Dead', sf: 1 }] }, Modal: { nModes: 12 }, ResponseSpectrum: { func: funcs('RS')[0], dir: 'X', scale: 1, nModes: 12, method: 'CQC', damping: 0.05 }, Pushover: { prev: statics()[1] || '', dir: 'X', pattern: 'Modal', target: 0.02, steps: 200, protocol: 'mono', amps: '0.25 0.5 0.75 1.0', cycles: 2 },
+          ColumnRemoval: { tr: 0.02, duration: 2, dt: 0.005, damping: 0.05, removeCols: '' },
           IDA: { prev: statics()[1] || '', dir: 'X', records: funcs('TH').join(', '), im: 'Sa', levels: '0.1 0.2 0.3 0.5 0.75 1.0 1.25 1.5', T1: 0, damping: 0.05, collapseDrift: 0.1, parallel: Math.max(1, Math.min(8, ((OS.Local && OS.Local.info && OS.Local.info.cpu) || 4) - 1)) }, TimeHistory: { prev: statics()[1] || '', func: funcs('TH')[0], dir: 'X', scale: 1, dt: 0.01, steps: 1000, damping: 0.05 }, LinearStatic: { loads: o.loads || [{ pat: 'Dead', sf: 1 }] } };
         let changed = false; Object.entries(defaults[o.type] || {}).forEach(([k, v]) => { if (o[k] === undefined) { o[k] = v; changed = true; } });
         if (o.type === 'TimeHistory' && o.func && changed) { const f = m.functions.find(x => x.name === o.func); if (f) { o.dt = f.dt; o.steps = f.values.length; } }
         if (changed) setTimeout(redraw, 0);
         const box = h('div');
-        if (o.type === 'LinearStatic' || o.type === 'NonlinearStatic') {
+        if (o.type === 'ColumnRemoval') { if (!o.loads) { const pt = {}; m.patterns.forEach(p => { pt[p.name] = p.type; }); o.loads = m.patterns.filter(p => ['Dead', 'SuperDead', 'Live', 'ReduceLive'].includes(p.type)).map(p => ({ pat: p.name, sf: /Live/.test(p.type) ? 0.5 : 1.2 })); setTimeout(redraw, 0); }
+          const sel = [...(OS.App.sel || [])].filter(id => m.frames.some(f => f.id === id && f.kind === 'Column'));
+          box.append(h('div', { class: 'btns' }, btn(`Use the selected column(s) (${sel.length})`, () => { if (!sel.length) return OS.say('Select one or more columns first.'); o.removeCols = sel.join(', '); redraw(); }))); }
+        if (o.type === 'LinearStatic' || o.type === 'NonlinearStatic' || o.type === 'ColumnRemoval') {
           const tb = h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Load pattern'), h('th', {}, 'Factor'), h('th', {}, '')));
           (o.loads || []).forEach((l, k) => { const s = h('select', { onchange: e => { l.pat = e.target.value; } }); pats().forEach(p => s.append(h('option', { value: p }, p))); s.value = l.pat; tb.append(h('tr', {}, h('td', { class: 'l' }, s), h('td', {}, h('input', { type: 'number', step: 'any', value: l.sf, onchange: e => { l.sf = parseFloat(e.target.value) || 0; } })), h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); o.loads.splice(k, 1); redraw(); } }, 'delete')))); });
           box.append(h('h4', {}, 'Applied loads'), tb, h('div', { class: 'btns' }, btn('+ Add load', () => { o.loads = o.loads || []; o.loads.push({ pat: pats()[0], sf: 1 }); redraw(); })));
         }
-        const info = { LinearStatic: 'Linear static analysis (1 step). Can be combined in Load Combinations.', NonlinearStatic: 'Incremental nonlinear static (Newton + fallback algorithms). Used as the initial gravity state for pushover/NLTHA.', Modal: 'Eigen: periods, mode shapes and mass participation ratios (from the mass source).', ResponseSpectrum: 'Response spectrum: equivalent forces per mode (m·φ·Γ·Sa), combined by CQC/SRSS. Results are a ± envelope.', Pushover: 'Pushover with DisplacementControl at the roof (top diaphragm master), after the gravity state.', TimeHistory: 'NLTHA: UniformExcitation, Newmark (γ = 0.5, β = 0.25), Rayleigh damping from modes 1–2, after the gravity state.' }[o.type];
+        const info = { ColumnRemoval: 'Alternate-path check: the gravity loads above (GSA 2016 / UFC 4-023-03 nonlinear dynamic: 1.2D + 0.5L, dynamic factor 1.0) act on the intact structure, then the columns are removed suddenly (their end forces drop to zero in tr) and the structure vibrates freely. Check the vertical displacement at the removed column and the hinge levels (Show Tables › Progressive collapse).', LinearStatic: 'Linear static analysis (1 step). Can be combined in Load Combinations.', NonlinearStatic: 'Incremental nonlinear static (Newton + fallback algorithms). Used as the initial gravity state for pushover/NLTHA.', Modal: 'Eigen: periods, mode shapes and mass participation ratios (from the mass source).', ResponseSpectrum: 'Response spectrum: equivalent forces per mode (m·φ·Γ·Sa), combined by CQC/SRSS. Results are a ± envelope.', Pushover: 'Pushover with DisplacementControl at the roof (top diaphragm master), after the gravity state.', TimeHistory: 'NLTHA: UniformExcitation, Newmark (γ = 0.5, β = 0.25), Rayleigh damping from modes 1–2, after the gravity state.' }[o.type];
         if (o.type === 'Pushover' && OS.Lab) box.append(OS.Lab.caseExtra(o, redraw));
         box.append(h('div', { class: 'okbox' }, info));
         return box;
