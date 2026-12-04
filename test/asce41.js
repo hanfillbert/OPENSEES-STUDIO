@@ -2,7 +2,7 @@
 global.window = globalThis;
 for (const f of ['model', 'geom', 'matlib', 'hinge', 'analysis']) require('../src/' + f + '.js');
 const OS = globalThis.OS; OS.h = () => null; OS.Dlg = {};
-for (const f of ['combogen', 'sectools', 'design', 'tables', 'tables2', 'dcperf', 'existing', 'asce41']) require('../src/' + f + '.js');
+for (const f of ['xlsx', 'combogen', 'sectools', 'design', 'tables', 'tables2', 'designtables', 'report3d', 'report', 'dcperf', 'existing', 'asce41']) require('../src/' + f + '.js');
 const assert = require('assert'), near = (a, b, tol, w) => assert(Math.abs(a - b) <= tol, `${w}: ${a} vs ${b}`), A = OS.A41;
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 // Eq. 10-3 / 10-4: ν 0.2, ρt 0.002, Vy/Vo 0.8, f′c 25, fyt 280
@@ -45,5 +45,14 @@ const t = A.table(M, R, 'PUSH-X', 'LS'); assert.strictEqual(t.rows.length, a.row
 // κ = 0.75 lowers the shear capacity
 M.settings.existing = { level: 'minimum', mats: {} }; const a2 = A.assess(M, R, 'PUSH-X', 'LS'); near(a2.rows[0].sh, a.rows[0].sh / 0.75, 1e-9, 'κ in V/κVn');
 assert(a.rows.every(x => x.tp != null), 'every member has hinges');
+// D11: categories, 3D map by element tag, retrofit sets and the report section
+const bt = A.byTag(M, R, 'PUSH-X', 'LS'); assert.strictEqual(bt.size, R.model.frames.filter(f => a.rows.some(x => x.fid === f.fid)).length);
+a.rows.forEach(x => { const c = A.cat(x); assert(x.ok ? c < 2 : c > 2, 'category ' + x.fid); });
+const rs = A.retrofitSets(a); assert.strictEqual(rs.columns.length + rs.beams.length, a.rows.filter(x => !x.ok && (x.kind === 'Column' || x.kind === 'Beam')).length);
+M.settings.a41 = { level: 'LS', case: 'PUSH-X' }; M.settings.existing = undefined;
+const doc = OS.Report.build(M, R, { lang: 'id', figures: false }), cap = doc.filter(b => b.t === 'table').map(b => b.caption);
+assert(cap.some(c => /ASCE 41-17 — penerimaan per elemen/.test(c)), 'report ASCE 41 summary');
+if (a.rows.some(x => !x.ok)) assert(cap.some(c => /usulan perkuatan/.test(c)), 'failing members table');
+assert(doc.find(b => b.t === 'table' && /Ringkasan pemeriksaan/.test(b.caption)).rows.some(r => /ASCE 41-17/.test(r[0])), 'check table row');
 const bad = a.rows.filter(x => !x.ok).length, lv = a.rows.reduce((o, x) => (o[x.lvl] = (o[x.lvl] || 0) + 1, o), {});
 console.log(`asce41: OK — ${a.rows.length} members, ${bad} not OK at LS, levels ${JSON.stringify(lv)}; first: ${a.rows.find(x => !x.ok) ? a.rows.find(x => !x.ok).fixes[0] : '-'}`);

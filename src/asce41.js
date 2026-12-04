@@ -127,6 +127,16 @@
     if ([...axFail.keys()].length) glob.push(`${axFail.size} column(s) reach the axial-failure drift: collapse risk — retrofit these first.`);
     return { rows, kap, level, key, glob, gravFound: grav.found };
   };
+  // D11: member category for the 3D view and counts: 0.5 OK (elastic / ≤ IO), 1.5 OK inelastic, 2.5 flexure NG, 3.5 shear / axial / joint NG
+  A41.cat = (x) => x.ok ? ((x.tp == null || (x.crit && x.tp <= x.crit.IO)) ? 0.5 : 1.5) : (x.sh > 1 || /failure/i.test(x.notes.join(' '))) ? 3.5 : 2.5;
+  A41.byTag = (m, R, key, level) => {
+    const o = A41.opts(m); level = level || o.level; key = key && R.cases[key] && (R.cases[key].hingeMax || (OS.DCPerf && OS.DCPerf.isNonlinear(R.cases[key]))) ? key : (o.case && R.cases[o.case] ? o.case : A41.pickCase(R));
+    const out = new Map(); if (!key) return out; const a = A41.assess(m, R, key, level), c = new Map(a.rows.map(x => [x.fid, A41.cat(x)]));
+    (R.model.frames || []).forEach(f => { const v = c.get(f.fid); if (v != null) out.set(f.tag, v); }); return out;
+  };
+  // failing members per suggested retrofit kind, for Design › Retrofit Proposal (D5)
+  A41.retrofitSets = (a) => { const bad = a.rows.filter(x => !x.ok), col = bad.filter(x => x.kind === 'Column'), beam = bad.filter(x => x.kind === 'Beam');
+    return { columns: col.map(x => x.fid), shearCols: col.filter(x => x.sh > 1).map(x => x.fid), beams: beam.map(x => x.fid), global: a.glob.length > 0 }; };
   A41.pickCase = (R) => OS.DCPerf ? OS.DCPerf.pickCase(R) : Object.keys(R.cases || {}).find(k => R.cases[k].hingeMax);
   const f3 = v => v == null || !isFinite(v) ? '' : +(+v).toFixed(3), f4 = v => v == null || !isFinite(v) ? '' : +(+v).toPrecision(3);
   A41.table = (m, R, key, level) => {
@@ -158,7 +168,10 @@
     const sl = h('select', { onchange: e => { o.level = e.target.value; draw(); } }, ...LV.map(k => h('option', { value: k }, { IO: 'Immediate Occupancy (IO)', LS: 'Life Safety (LS)', CP: 'Collapse Prevention (CP)' }[k]))); sl.value = o.level;
     body.append(h('div', { style: { display: 'flex', gap: '14px', marginBottom: '8px' } }, h('label', {}, 'Case ', sc), h('label', {}, 'Target performance ', sl)), list);
     draw();
-    D.open('ASCE 41-17 Assessment per Member (existing building)', body, [h('button', { class: 'btn', onclick: () => { D.close(); OS.Tables.view(['ASCE 41-17 acceptance per member and retrofit suggestions']); } }, 'Show table'), h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], 'min(1000px,98vw)');
+    D.open('ASCE 41-17 Assessment per Member (existing building)', body, [h('button', { class: 'btn', onclick: () => { D.close(); OS.Tables.view(['ASCE 41-17 acceptance per member and retrofit suggestions']); } }, 'Show table'), h('button', { class: 'btn', onclick: () => { D.close(); if (App.mode !== 'post') App.setMode('post'); const P = OS.Post; if (P && P.st) { P.setCase && P.setCase(o.case); P.st.mode = 'contour'; P.st.q = 'A41'; P.st.rangeMode = 'auto'; P.cache = {}; P.refresh && P.refresh(); } } }, 'Show pass / fail in 3D'),
+      h('button', { class: 'btn', onclick: () => { const s = A41.retrofitSets(A41.assess(m, R, o.case, o.level)), ids = s.columns.length ? s.columns : s.beams; if (!ids.length) return OS.say('All members satisfy the target level.');
+        D.close(); if (App.mode !== 'model') App.setMode('model'); App.sel.clear(); ids.forEach(i => App.sel.add(i)); App.refreshSel && App.refreshSel(); if (OS.Retrofit) OS.Retrofit.dialog(); } }, 'Retrofit failing members…'),
+      h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], 'min(1000px,98vw)');
   };
   if (OS.Tables && OS.Tables.add) OS.Tables.add('Design', 'Existing Building (ASCE 41)', 'ASCE 41-17 acceptance per member and retrofit suggestions', ({ R, m }) => A41.table(m, R), { needsR: true, idCol: 0, story: (r, st) => r[3] === st });
 })(typeof window !== 'undefined' ? window : globalThis);

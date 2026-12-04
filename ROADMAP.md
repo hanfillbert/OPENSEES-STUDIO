@@ -153,7 +153,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | D8 | Impor SAP2000/ETABS (.s2k/.e2k): ◐ geometri, material, penampang, tumpuan sudah ada → tambah beban, load case, kombinasi | ✓ 1.8 (pola beban, beban joint/frame/area, kasus linear static + modal, kombinasi Linear/Envelope; sisanya dilaporkan) |
 | D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ✓ 1.8 (File › New Building Wizard: bentang berbeda, kolom bawah/atas, beban hidup per fungsi SNI 1727, spektrum + kombinasi SNI 1726) |
 | D10 | Laporan proyek siap serah bergaya konsultan (Word/PDF: cover, tabel SNI, gambar); ◐ laporan HTML/PDF sudah ada | ✓ 1.8 (no. dokumen + revisi di cover/header, riwayat revisi, blok persetujuan, ringkasan eksekutif + tabel pemeriksaan SNI) |
-| D11 | Pemeriksaan kinerja ASCE 41 per elemen: status lolos/gagal + usulan retrofit (◐ status sendi IO/LS/CP sudah ada) | ◐ |
+| D11 | Pemeriksaan kinerja ASCE 41 per elemen: status lolos/gagal + usulan retrofit (◐ status sendi IO/LS/CP sudah ada) | ✓ 1.8 (warna lolos/gagal di 3D, tombol retrofit elemen gagal → D5, bab laporan + baris cek) |
 | D7 | Staged construction (◐ sudah ada: zmax per tahap) — P-Δ selama konstruksi dan laporan | ✓ 1.8 (cek P-Δ per tahap dengan beban notional, θ per lantai, tabel + bab laporan) |
 
 ## Fase E — kualitas software dan bahan ajar

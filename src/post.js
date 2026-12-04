@@ -17,6 +17,7 @@
     ['YR', 'Damage levels', 'Shell: rebar tensile yield εs/εy (25/50/80% · yielded)', '', 'shell', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
     ['FCrR', 'Damage levels', 'Frame: concrete cracking ε/εcr', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εcr', '25–50% εcr', '50–80% εcr', '80–100% εcr', 'Already cracked']],
     ['FYR', 'Damage levels', 'Frame: rebar yield εs/εy', '', 'frame', [0.25, 0.5, 0.8, 1], ['< 25% εy', '25–50% εy', '50–80% εy', '80–100% εy', 'Already yielded']],
+    ['A41', 'Damage levels', 'Frame: ASCE 41 acceptance per member (target level of Design › ASCE 41)', '', 'frameA41', [1, 2, 3], ['OK — elastic or ≤ IO', 'OK — inelastic', 'NG — flexure (θp > target)', 'NG — shear / axial / joint']],
     ['DCP', 'Damage levels', 'Frame: design D/C vs nonlinear status', '', 'frameDC', [1, 2, 3, 4], ['Consistent: D/C ≤ 1, ≤ IO', 'D/C > 1, ≤ IO', 'Consistent: D/C > 1, ≥ LS', 'Mismatch: D/C ≤ 1, LS', 'Mismatch: D/C ≤ 1, ≥ CP']],
     ['FcT', 'Frame — fibers', 'Max concrete tensile strain', '‰', 'frame'], ['FcC', 'Frame — fibers', 'Min concrete compressive strain', '‰', 'frame'],
     ['FsT', 'Frame — fibers', 'Max rebar/steel strain', '‰', 'frame'], ['FsR', 'Frame — fibers', 'Yield ratio εs/εy', '', 'frame'],
@@ -158,6 +159,9 @@
         const acc = new Map();
         this.sh.forEach(s => { const v = this.shellVal(q.id, d.shell.get(s.tag), s.tag); if (v == null) return; F.ele.set(s.tag, v); const ps = s.nodes.map(t => C[t]); if (!this.visible(s.kind, ps)) return; upd(v, ps.reduce((a, p) => a.map((x, k) => x + p[k] / ps.length), [0, 0, 0])); s.nodes.forEach(t => { const a = acc.get(t) || [0, 0]; a[0] += v; a[1]++; acc.set(t, a); }); });
         acc.forEach((a, t) => F.node.set(t, a[0] / a[1]));
+      } else if (q.on === 'frameA41') { // per object: ASCE 41-17 member acceptance (OS.A41), category value 0.5 … 3.5
+        let m = new Map(); try { m = OS.A41 ? OS.A41.byTag(OS.App.M, this.R, st.key) : m; } catch (e) { m = new Map(); }
+        this.fr.forEach(f => { const v = m.get(f.tag); if (v == null) return; F.frame.set(f.tag, { ss: [{ x: 0 }, { x: 1 }], vals: [v, v] }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return; upd(v, a); });
       } else if (q.on === 'frameDC') { // per object: agreement of the code D/C with the worst nonlinear state of this case (OS.DCPerf)
         let m = new Map(); try { m = OS.DCPerf ? OS.DCPerf.byTag(this.R, st.key) : m; } catch (e) { m = new Map(); }
         this.fr.forEach(f => { const v = m.get(f.tag); if (v == null) return; const ss = [{ x: 0 }, { x: 1 }]; F.frame.set(f.tag, { ss, vals: [v, v] }); const a = C[f.i], b = C[f.j]; if (!this.visible(f.kind, [a, b])) return; upd(v, a); });
