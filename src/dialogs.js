@@ -1074,8 +1074,8 @@
     st.append(h('tr', {}, h('td', {}, 'Rigid diaphragms'), h('td', {}, String(a.diaphragms.length))));
     const chk = OS.modelChecks(M(), a), nErr = chk.filter(c => c.level === 'error').length, nW = chk.filter(c => c.level === 'warning').length;
     const ico = { error: '⛔', warning: '⚠', info: 'ℹ' };
-    const chkList = h('table', { class: 't' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'Check'), h('th', {}, '')), ...chk.map(c => h('tr', {}, h('td', {}, ico[c.level]), h('td', {}, c.msg),
-      h('td', {}, c.ids.length ? h('button', { class: 'btn', onclick: () => { D.close(); OS.Sel.apply(c.ids, 'replace'); } }, 'Select ' + c.ids.length) : ''))));
+    const chkList = h('table', { class: 't' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'Check'), h('th', {}, '')), ...chk.map(c => h('tr', {}, h('td', {}, ico[c.level]), h('td', { style: { whiteSpace: 'normal', textAlign: 'left', fontFamily: 'inherit' } }, h('div', {}, c.msg), c.ids.length && c.level !== 'info' ? OS.Diag.objList(M(), c.ids, 8) : null),
+      h('td', {}, c.ids.length ? h('button', { class: 'btn', onclick: () => OS.Diag.goTo(c.ids) }, c.ids.length > 1 ? 'Show all ' + c.ids.length : 'Go to') : ''))));
     const eig = h('div', { class: 'small muted' }, OS.Local && OS.Local.ok ? 'Mechanism check: runs an eigen analysis of the model in OpenSees (a few seconds); a period above 50 s or a failed eigen solution means a part of the structure can move without resistance.' : 'Mechanism check (eigen analysis in OpenSees) needs the desktop program.');
     const eigBtn = OS.Local && OS.Local.ok ? h('button', { class: 'btn', onclick: async () => { eig.textContent = 'Running eigen analysis …'; try {
       const r = await fetch('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: OS.makePython(M()).py, eigen: true }) }).then(x => x.json());
@@ -1085,7 +1085,7 @@
     } catch (e) { eig.textContent = 'Error: ' + e.message; } } }, 'Check for mechanisms (eigen)') : null;
     D.open('Check Model', h('div', {}, h('div', { class: nErr ? 'note' : 'okbox' }, nErr ? `${nErr} error(s), ${nW} warning(s) — fix the errors before running.` : nW ? `No errors, ${nW} warning(s).` : 'No errors or warnings.'), chkList,
       h('div', { class: 'btns', style: { alignItems: 'center' } }, eigBtn, eig),
-      h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Analysis model (after meshing)'), st, a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Model warnings:'), h('ul', {}, ...a.warnings.map(w => h('li', {}, w)))) : h('div', { class: 'okbox' }, 'No model warnings.')),
+      h('div', { class: 'cols2' }, h('div', {}, h('h4', {}, 'Analysis model (after meshing)'), st, a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Model warnings:'), h('ul', {}, ...a.warnings.map(w => h('li', {}, OS.Diag.linkify(M(), w))))) : h('div', { class: 'okbox' }, 'No model warnings.')),
       h('div', {}, h('h4', {}, 'Load resultant per pattern (incl. self-weight)'), tb))), null, '900px');
     return a;
   };
@@ -1107,7 +1107,7 @@
     const cases = res.a.cases.filter(c => !(c.run === false || c.run === 'tidak')).map(c => c.name).join(', ');
     D.open('Run the Analysis with OpenSeesPy', h('div', {},
       h('div', { class: 'okbox' }, `Model ready: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t. Cases: ${cases || '(none)'}`),
-      res.a.warnings.length ? h('div', { class: 'note' }, h('b', {}, 'Warnings: '), res.a.warnings.join(' · ')) : null,
+      D.preRunBlock(m, res.a),
       h('h4', {}, 'Steps'),
       h('ol', {}, h('li', {}, 'Click ', h('b', {}, 'Download ' + fn), '. This file contains the model and all load cases.'), h('li', {}, 'Once only: install OpenSeesPy on your PC.'), h('li', {}, 'Run the script from the same folder.'), h('li', {}, 'Then come back here: ', h('b', {}, 'Import Results'), ' then select ', h('code', {}, fn.replace('.py', '_results.json')), '.')),
       h('div', { class: 'code' }, `pip install openseespy\npython ${fn}\n# selected cases only:\npython ${fn} --cases=MODAL,RSX`),
@@ -1115,6 +1115,14 @@
       [btn('Check Model', () => D.checkModel()), btn('Copy script', () => D.copyText(res.py)), btn('Import Results…', () => { D.close(); A().importResults(); }), btn('Download ' + fn, () => { A().download(fn, res.py, 'text/x-python'); A().toast('Script downloaded'); }, 'pri')], '720px');
   };
 
+  // errors found before the run (with the objects and Go to buttons) and the model warnings with linked object ids
+  D.preRunBlock = (m, a) => {
+    const err = OS.modelChecks(m, a).filter(c => c.level === 'error'), box = h('div');
+    if (err.length) box.append(h('div', { class: 'note', style: { borderColor: '#c92a2a' } }, h('b', {}, `⛔ ${err.length} error(s) — the analysis will most likely stop. Fix them first:`),
+      ...err.map(c => h('div', { style: { marginTop: '4px' } }, h('div', {}, c.msg), c.ids.length ? OS.Diag.objList(m, c.ids, 5) : null))));
+    if (a.warnings.length) box.append(h('div', { class: 'note' }, h('b', {}, 'Warnings:'), ...a.warnings.map(w => h('div', {}, '⚠ ', OS.Diag.linkify(m, w)))));
+    return box;
+  };
   D.copyText = (t) => {
     const done = () => A().toast('Script copied. Paste it into a .py file on your PC');
     const fallback = () => { const ta = h('textarea', { style: { position: 'fixed', left: '-9999px' } }); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { OS.say('Automatic copy is not available.'); } ta.remove(); };

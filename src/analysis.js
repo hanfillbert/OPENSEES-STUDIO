@@ -844,6 +844,7 @@
       A.diaphragms.forEach(d => { if (!(A.masses[d.master] > 0) && !d.slaves.some(t => A.masses[t] > 0)) add('warning', `Floor ${d.story}: rigid diaphragm without mass (story is not excited in modal / time-history analyses).`); });
       // cases with time-history function but no record points
       M.cases.filter(c => c.type === 'TimeHistory' && c.func).forEach(c => { const f = M.functions.find(q => q.name === c.func); if (f && !((f.values || f.data || []).length)) add('warning', `Case ${c.name}: function ${c.func} has no values.`); });
+      if (OS.Diag) OS.Diag.connectivity(M, A).forEach(c => out.push(c));
       if (A.rigidZone > 0) add('info', `Rigid end offsets: factor ${A.rigidZone}, ${A.rigidOffsets || 0} frame elements with an offset.`);
       add('info', `Analysis model: ${A.stats.nodes} nodes, ${A.stats.elements} elements, total mass ${A.totalMass.toFixed(2)} t, ${A.diaphragms.length} rigid diaphragms.`);
     }

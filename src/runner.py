@@ -1850,6 +1850,31 @@ def section_tests():
     return out
 
 
+def fail_diag(k=5):
+    """where a failed case went wrong: the joints with the largest unbalanced force (did not reach equilibrium) and the
+    largest displacement (a mechanism or a softening zone), read from the state OpenSees stopped in. Tags only; the GUI
+    turns them into model objects (U5)."""
+    unb, dsp = [], []
+    for t in NODE_TAGS:
+        try:
+            u = ops.nodeUnbalance(t)
+            d = ops.nodeDisp(t)
+        except Exception:
+            continue
+        fu = math.sqrt(sum(v * v for v in u[:3])) if u else 0.0
+        mu = math.sqrt(sum(v * v for v in u[3:6])) if u and len(u) > 3 else 0.0
+        du = math.sqrt(sum(v * v for v in d[:3])) if d else 0.0
+        if fu != fu or du != du:  # NaN: the solution blew up at this joint
+            fu, du = float('inf'), float('inf')
+        unb.append((max(fu, mu), t))
+        dsp.append((du, t))
+    unb.sort(reverse=True)
+    dsp.sort(reverse=True)
+    big = lambda v: 1e30 if v == float('inf') else rnd(v)
+    return {'unbalance': [[t, big(v)] for v, t in unb[:k] if v > 1e-6],
+            'disp': [[t, big(v)] for v, t in dsp[:k] if v > 0]}
+
+
 RUNNERS = {'IDA': case_ida, 'LinearStatic': case_static, 'NonlinearStatic': case_static, 'Modal': case_modal,
            'ResponseSpectrum': case_rs, 'Pushover': case_pushover, 'TimeHistory': case_th}
 
@@ -2004,6 +2029,11 @@ def main():
             import traceback
             traceback.print_exc()
             r = {'ok': False, 'msg': 'error: %s' % e}
+        if not r.get('ok'):
+            try:
+                r['diag'] = fail_diag()
+            except Exception as e:
+                log('  ! failure diagnosis not available:', e)
         r['caseType'] = c['type']
         r['defHash'] = c.get('hash', '')
         r['time'] = round(time.time() - t1, 2)

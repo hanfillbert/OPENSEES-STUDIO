@@ -125,7 +125,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | U2 | Wizard alur kerja: geometri → material/penampang → beban → seismik → analisis → desain → laporan, dengan status centang per tahap | P | ✓ (Help › Workflow Guide, Ctrl+Shift+G) |
 | U3 | Copy-paste dari Excel ke tabel input (penampang, beban, koordinat) dan edit massal lewat tabel interaktif | P | ✓ (Ctrl+V blok di sel, header, joint/frame dari koordinat, bulk edit) |
 | U4 | Library penampang standar: profil baja WF/H Indonesia (SNI 07-7178) dan AISC, penampang beton tipikal | P | ✓ (43 WF/H, AISC v16.0 W/HSS 1.003 profil, RC tipikal) |
-| U5 | Pesan error analisis yang jelas dengan lokasi objek (mis. "kolom C12 lantai 3 tidak tersambung") dan tombol menuju objeknya | P | ○ |
+| U5 | Pesan error analisis yang jelas dengan lokasi objek (mis. "kolom C12 lantai 3 tidak tersambung") dan tombol menuju objeknya | P | ✓ (lokasi lantai/grid, Go to, cek bagian tak bertumpuan, diagnosis case gagal) |
 | U6 | Shortcut keyboard dan menu konteks klik kanan di tampilan 3D | P | ○ |
 
 ## Fase C — fitur riset

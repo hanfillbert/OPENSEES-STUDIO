@@ -167,7 +167,7 @@
         try { const r = await merge(); A().loadResults(r, true);
           const miss = run.filter(c => !r.cases[c.name]).map(c => c.name); if (miss.length) OS.say('These selected cases have no results: ' + miss.join(', ') + '. Open "Show details" in the run bar (log) or File › Open Run Results to see why.');
           if (jobs.length > 1 || resume) api('/api/save-result', { id: jobs[0].id, content: JSON.stringify(r) }).catch(() => {}); // merged file next to the main run (for Import Results)
-          foot.prepend(btn('▶ Show results', () => A().setMode('post'), 'pri')); A().toast('Results ready — click “Post-processing” or “Show results”', 4000); } catch (e) { OS.say('Could not read results: ' + e.message); }
+          foot.prepend(btn('▶ Show results', () => A().setMode('post'), 'pri')); if (Object.values(r.cases).some(c => !c.ok)) foot.prepend(btn('⚠ Where did it fail?', () => A().analysisMessages())); A().toast('Results ready — click “Post-processing” or “Show results”', 4000); } catch (e) { OS.say('Could not read results: ' + e.message); }
       }
       foot.append(btn('Close ✕', close));
     };
@@ -223,7 +223,7 @@
     OS.Dlg._commitOnX = true; // case choices are kept even when the window is closed with ×
     OS.Dlg.open('Run Analysis (local OpenSees)', h('div', {},
       h('div', { class: 'okbox' }, `Model: ${res.a.stats.nodes} nodes, ${res.a.stats.elements} elements, mass ${res.a.totalMass.toFixed(1)} t.`),
-      res.a.warnings.length ? h('div', { class: 'note' }, res.a.warnings.map(w => h('div', {}, '⚠ ' + w))) : '',
+      OS.Dlg.preRunBlock(m, res.a),
       resBox, h('h4', {}, 'Load cases to run'), list,
       h('div', { class: 'btns' }, btn('All', () => { m.cases.forEach(c => { if (c.type !== 'IDA') c.run = 'ya'; }); drawList(); }), btn('None', () => { m.cases.forEach(c => { c.run = 'tidak'; }); drawList(); }),
         btn('Only nonlinear', () => { m.cases.forEach(c => { c.run = ['TimeHistory', 'Pushover', 'IDA', 'NonlinearStatic', 'Modal'].includes(c.type) && c.type !== 'IDA' ? 'ya' : 'tidak'; }); drawList(); })), info,
