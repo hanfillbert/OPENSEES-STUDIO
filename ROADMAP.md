@@ -132,7 +132,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Butir | Status |
 |---|---|---|
-| C1 | Rekaman gempa: amplitude scaling ke spektrum SNI 1726 (◐ sudah ada untuk satu rekaman) → suite rekaman, **spectral matching** (wavelet adjustment ala RspMatch / frequency-domain), grafik spektrum dan rekaman sebelum/sesudah, ekspor — prioritas (permintaan 3 Des 2026) | ◐ |
+| C1 | Rekaman gempa: amplitude scaling ke spektrum SNI 1726 (◐ sudah ada untuk satu rekaman) → suite rekaman, **spectral matching** (wavelet adjustment ala RspMatch / frequency-domain), grafik spektrum dan rekaman sebelum/sesudah, ekspor — prioritas (permintaan 3 Des 2026) | ✓ (dialog Ground Motion Suite: wavelet + frequency-domain, scaling suite, simpan -SM/-SC, ekspor) |
 | C2 | IDA → fragilitas lognormal per IO/LS/CP (◐ sudah ada) + CMR, SSF, ACMR ala FEMA P695 | ◐ |
 | C3 | Sensitivitas dan Monte Carlo (f′c, fy, redaman, massa) dengan sampling LHS, banyak proses paralel | ○ |
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ○ |
@@ -167,4 +167,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → H2 ✓ → **C1 spectral matching** → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → H2 ✓ → C1 spectral matching ✓ → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.

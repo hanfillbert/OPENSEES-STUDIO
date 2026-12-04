@@ -1,6 +1,14 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Ground motion suite: scaling and spectral matching (C1).** New dialog under Define › Functions › "Ground Motion Suite: scaling & spectral matching…".
+  - Spectral matching in the time domain with the improved tapered-cosine wavelets of Al Atik & Abrahamson (2010). By default it is followed by a short frequency-domain refinement that keeps the phase. Wavelet-only and frequency-only are also available.
+  - Settings: matched period range (periods below 10Δt are skipped), number of wavelet periods, tolerance, match level (default 110 % of the target, the ASCE 7-16 §16.2.3.3 suite-mean limit), damping, and an optional cubic baseline correction.
+  - Amplitude scaling of a suite: each record is first brought to the target mean over the range, then one common factor makes the suite mean ≥ 100 % of the target at every period (ASCE 7-16 §16.2.3.2).
+  - Charts: the target, each record before and after, the suite mean with its limit line and the code period range; acceleration before and after; velocity and displacement after.
+  - Table per record: PGA before / after, PGV, PGD, end velocity and displacement, and the min / max / mean spectral ratio over the range. The suite check is shown as OK or NOT OK, and a button applies the common factor that reaches the limit.
+  - The results are saved as new functions (suffix -SM or -SC, originals kept) with a note on how they were made. They can also be exported to Excel (accelerations and spectra).
+  - Checked: El Centro 1940 NS and Chi-Chi CHY004 W matched to the SNI 1726 spectrum (SDS 0.8, SD1 0.5) within 0.88–1.09 of the target over 150 check periods. Test: test/gmtools.js.
 - **Design D/C vs nonlinear performance (H2).** Each frame object now shows its code D/C ratio next to the state it reached in the nonlinear cases.
   - Design side: the governing D/C of the existing design checks (ACI 318-19 beams and columns, AISC 360-16 steel frames), from the design combinations or the linear cases.
   - Nonlinear side: the worst hinge level over the history (A, B, IO, LS, CP, C, E from max |θp| and each hinge's criteria). Fiber members without hinges use εs/εy (yield → B) and εc/εcu (crushing → C).
