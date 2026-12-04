@@ -360,7 +360,7 @@ def build(zmax=None):
         elif tp in ('elastomericBearingPlasticity', 'singleFPBearing'):
             ops.element(tp, tag, nd[0], nd[1], *e['args'], '-P', e['P'], '-T', e['T'], '-My', e['My'], '-Mz', e['Mz'], '-orient', *e['orient'])
         elif tp in ('zeroLength', 'twoNodeLink'):
-            ops.element(tp, tag, nd[0], nd[1], '-mat', *e['mats'], '-dir', *e['dirs'])
+            ops.element(tp, tag, nd[0], nd[1], '-mat', *e['mats'], '-dir', *e['dirs'], *(['-orient', *e['orient']] if e.get('orient') else []))
             ZL_TAGS.append(tag)
         elif tp == 'zeroLengthSection':   # bond-slip at a column base (unit length: elongation / rotation = section strain / curvature)
             ops.element('zeroLengthSection', tag, nd[0], nd[1], e['sec'], '-orient', *e['orient'])

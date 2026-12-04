@@ -40,7 +40,7 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | F3 | Penampang komposit: CFT (tabung baja isi beton, beton terkekang) dan SRC (profil baja dalam beton) sebagai fiber section | ✓ 1.8 (EIeff AISC I2, fiber CFT/SRC) |
 | F4 | Balok komposit baja–pelat beton (lebar efektif, kekakuan dan kuat momen positif/negatif) | ✓ 1.8 (AISC I3, Itr/Ilb, fiber pelat) |
 | F5 | Tekuk lokal baja pada fiber (sayap/badan) dan fatigue (◐ fatigue Uriz–Mahin sudah ada) | ✓ 1.8 (σcr pelat + envelope Hysteretic, fatigue) |
-| F6 | Bresing konsentris tekuk global (◐ sudah ada: sub-elemen + camber + Corotational) → plat buhul, fraktur fatigue, BRB | ◐ |
+| F6 | Bresing konsentris tekuk global (◐ sudah ada: sub-elemen + camber + Corotational) → plat buhul, fraktur fatigue, BRB | ✓ 1.8 (pegas gusset Hsiao, fatigue, BRB) |
 | F7 | Rangka bresing eksentris (link geser EBF) | ○ |
 | F8 | Panel zone baja (◐ sudah ada: Krawinkler) → panel zone / joint beton (Joint2D-style pegas geser joint) | ◐ |
 | F9 | Dinding beton: balok kopel (tulangan diagonal), dinding berpasangan, dinding-rangka; desain dinding SNI 2847 | ○ |

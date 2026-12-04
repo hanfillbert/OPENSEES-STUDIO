@@ -129,6 +129,16 @@
         args: [Fy, ey, f2, e2, f2, 0.2, -peak, -ep, -peak, -elb, -res * peak, -drop * elb, 1, 1, 0, 0, 0] };
     },
   };
+  // gusset plate at the end of a buckling brace (F6, after Hsiao, Lehman & Roeder 2012): out-of-plane rotational spring about the brace
+  // local y (the brace buckles out of the frame plane), all other DOFs rigid. Whitmore width Ww = W + 2·Lw·tan30°; plate bending:
+  // Kθ = E·(Ww·tp³/12)/Lavg, Mp = Ww·tp²·Fy/4 (rectangular plate), Steel01 with 1 % hardening (program default).
+  OS.gusset = (sec, st) => {
+    const tp = +sec.gusTp, Lw = +sec.gusLw || 0, W = +sec.gusW || +(sec.D || sec.b || sec.bf || 150), La = +sec.gusLavg || 0;
+    if (!(tp > 0 && La > 0)) return null;
+    const E = +st.E || 200000, Fy = +(sec.gusFy || st.fy || 250), Ww = W + 2 * Lw * Math.tan(Math.PI / 6);
+    const K = E * (Ww * tp ** 3 / 12) / La * 1e-6, Mp = Ww * tp * tp * Fy / 4 * 1e-6;   // kNm/rad, kNm
+    return { tp, Lw, W, Ww, La, Fy, K, Mp };
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -663,6 +673,15 @@
       (A.semiRigid = A.semiRigid || []).push({ ele: zl, node: tag, fid, sec: sec.name, model: sec.srModel || 'power', pts: pts.map(([t, mm]) => [+t.toPrecision(5), +mm.toFixed(2)]) });
       return dup;
     };
+    const gussetNode = (tag, axes, sec, si, fid, end) => {
+      const g = OS.gusset(sec, si.mat); if (!g) { warnOnce('gus' + sec.name, `Section ${sec.name}: gusset spring needs the plate thickness and Lavg — brace ends stay rigid.`); return tag; }
+      const mt = umat('Steel01', [+g.Mp.toPrecision(8), +g.K.toPrecision(8), 0.01]);
+      const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === 5 ? mt : relMat.rigid); dirs.push(d); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, orient: [...axes.x, ...axes.y].map(v => +v.toFixed(8)), role: 'gusset' });
+      (A.gussets = A.gussets || []).push({ ele: zl, node: tag, fid, end, sec: sec.name, tp: g.tp, Ww: +g.Ww.toFixed(1), La: g.La, K: +g.K.toFixed(1), Mp: +g.Mp.toFixed(2) });
+      return dup;
+    };
     // RC beam-column joint without (or with few) hoops (X2): rotational spring at the beam end (scissors-type, in series with the beam),
     // strength from the joint shear strength of ASCE 41-17 §10.4.2.3: Vjn = λ·γ·√f′c·Aj (psi) = 0.083·λ·γ·√f′c·Aj (MPa, mm²),
     // γ (Table 10-12): ρ″ < 0.003: interior with / without transverse beams 12 / 10, exterior 8 / 6, knee 4; ρ″ ≥ 0.003: 20 / 15, 15 / 12, 8.
@@ -713,7 +732,8 @@
         // buckling brace: n sub-elements, initial sinusoidal camber L/impRatio in local y, corotational transformation
         const nS = Math.max(2, Math.round(+si.s.nSub || 4)), pa = coord[segs[0].i], pb = coord[segs[0].j], Lb = V.len(V.sub(pb, pa)), d0 = Lb / (+si.s.impRatio || 500);
         const chain = [segs[0].i];
-        for (let q = 1; q < nS; q++) { const x = q / nS, pt = [0, 1, 2].map(i => pa[i] + x * (pb[i] - pa[i]) + axes.y[i] * d0 * Math.sin(Math.PI * x)); chain.push(node(pt[0], pt[1], pt[2])); }
+        const cam = si.s.gusset === 'ya' ? axes.z : axes.y;   // with gusset springs the brace buckles out of the frame plane
+        for (let q = 1; q < nS; q++) { const x = q / nS, pt = [0, 1, 2].map(i => pa[i] + x * (pb[i] - pa[i]) + cam[i] * d0 * Math.sin(Math.PI * x)); chain.push(node(pt[0], pt[1], pt[2])); }
         chain.push(segs[0].j); segList = chain.slice(0, -1).map((t, q) => ({ i: t, j: chain[q + 1] }));
         transf = Object.assign({}, transf, { type: 'Corotational' });
       }
@@ -726,6 +746,7 @@
         let hzI = null, hzJ = null;
         if (si.bsTag && isCol) { if (endI && isSupport(f.i)) ni = bondNode(ni, axes, si, f.id); if (endJ && isSupport(f.j)) nj = bondNode(nj, axes, si, f.id); }
         else if (s0.bondSlip === 'ya' && endI && !si.bsTag) warnOnce('bs', 'Bond-slip springs need RC sections with Fiber behavior on vertical columns; other members are ignored.');
+        if (s0.gusset === 'ya' && s0.buckle === 'ya' && si.fiberTag) { if (endI) ni = gussetNode(ni, axes, s0, si, f.id, 'i'); if (endJ) nj = gussetNode(nj, axes, s0, si, f.id, 'j'); }
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
         else if (s0.semiRigid === 'ya' && f.kind === 'Beam') { if (endI) ni = srNode(ni, axes, s0, f.id); if (endJ) nj = srNode(nj, axes, s0, f.id); }
         else if (s0.jointSpring === 'ya' && f.kind === 'Beam') { if (endI) ni = jtNode(ni, axes, s0, f); if (endJ) nj = jtNode(nj, axes, s0, f); }

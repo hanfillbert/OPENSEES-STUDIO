@@ -130,6 +130,14 @@
       note: 'Fiber steel plates in compression: σcr = k·π²E/(12(1−ν²))(t/b)², k = 0.43 for I flanges (b = bf/2), 4.0 for webs and box walls (clear width). Program model: stress peaks at min(Fy, σcr), local buckling starts at εlb = max(εy, σcr/E), then the stress drops linearly to the residual. ' +
         'This is a simple strain-based model; calibrate the residual and drop against tests or ASCE 41 / AISC 341 limits for the slenderness used. Tension keeps the material hardening. ' + (rows.length ? '' : 'None (ISteel / Box fiber section › local buckling = yes).') }; });
 
+  T.add('Model', 'Property Definitions', 'Brace gusset plates and fracture', ({ m }) => { const a = T.ana(), rows = [];
+    (a.gussets || []).forEach(g => { const s = (m.frameSections || []).find(x => x.name === g.sec) || {}, fr = (a.frames || []).filter(q => q.fid === g.fid), L = fr.reduce((x, q) => x + q.L, 0);
+      const r = (() => { const p = OS.secProps(s); return Math.sqrt(Math.min(p.I2, p.I3) / p.A); })(), w = s.shape === 'Box' ? (Math.max(+s.b, +s.d) - 3 * s.t) / s.t : s.shape === 'Pipe' ? s.D / s.t : '';
+      rows.push([g.fid, g.end, g.sec, g.tp, g.Ww, g.La, g.K, g.Mp, +(L / r).toFixed(1), w === '' ? '' : +w.toFixed(1), s.fatigue === 'ya' ? (s.fatE0 ?? 0.191) + ' / ' + (s.fatM ?? -0.458) : 'no fracture model']); });
+    return { head: ['Brace', 'End', 'Section', 'tp (mm)', 'Whitmore Ww (mm)', 'Lavg (mm)', 'Kθ (kNm/rad)', 'Mp (kNm)', 'KL/r', 'w/t', 'Fatigue ε0 / m'], rows,
+      note: 'Gusset plate as an out-of-plane rotational spring at each brace end (Hsiao, Lehman & Roeder 2012): Ww = W + 2Lw·tan30°, Kθ = E(Ww·tp³/12)/Lavg, Mp = Ww·tp²·Fy/4, Steel01 with 1 % hardening (program default). ' +
+        'The initial camber is then out of the frame plane. Fracture: the low-cycle fatigue wrapper (Uriz & Mahin) removes a fiber when its damage reaches 1; choose ε0 and m for the brace (KL/r and w/t are listed to look them up in published calibrations). ' + (rows.length ? '' : 'None (buckling brace › gusset plates = yes).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

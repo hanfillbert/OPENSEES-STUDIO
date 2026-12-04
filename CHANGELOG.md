@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **Brace gusset plates and fracture (F6).** Buckling braces get a "gusset plates" option: an out-of-plane rotational spring at each end (Hsiao, Lehman & Roeder 2012) with Whitmore width Ww = W + 2Lw·tan30°, Kθ = E(Ww·tp³/12)/Lavg and Mp = Ww·tp²·Fy/4; the initial camber then points out of the frame plane. zeroLength springs accept an orientation. Table "Brace gusset plates and fracture" lists the springs, KL/r, w/t and the fatigue (fracture) parameters. Test: test/gusset.js (peak compression 384 kN with gussets vs 707 kN with rigid ends).
+
 - **Local buckling of steel plates in fiber sections (F5).** ISteel / Box fiber sections get a "local buckling" option: flanges and web use a Hysteretic envelope that peaks at min(Fy, σcr) (elastic plate buckling, k = 0.43 / 4.0), starts buckling at εlb = max(εy, σcr/E) and drops to a residual (program defaults 0.2 at 4·εlb, editable). Combines with the existing low-cycle fatigue wrapper. Table "Local buckling of steel plates". Test: test/localbuckle.js.
 
 - **Composite steel beams with the slab (F4).** ISteel sections get a "composite beam" option: slab concrete, tc, deck rib height, beff (auto min(L/4, spacing) per AISC 360 §I3.1a), shear studs (Qn per §I8.2a, partial composite) and slab rebar. Table "Composite beams (steel + slab)" lists Mp, Mn+ (§I3.2a), Mn− (§I3.2b), Is, Itr and the Commentary lower bound Ilb. Elastic/Hinge members use the chosen I; Fiber members get a slab patch above the top flange (full interaction). Test: test/compbeam.js (Mn+ 600 vs Mp 321 kNm; frame Vmax 2035 vs 1530 kN).
