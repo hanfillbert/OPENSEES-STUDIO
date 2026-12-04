@@ -717,6 +717,31 @@
     A.massDirs = dirs.map(v => v ? 1 : 0);
     Object.keys(A.masses).forEach(t => { A.masses[t] = +A.masses[t].toFixed(6); });
     A.totalMass = Object.values(A.masses).reduce((a, b) => a + b, 0);
+    // ---------- automatic equivalent lateral force (SNI 1726:2019 §7.8) for Quake patterns with p.auto ----------
+    // weight per story from the mass source (wx = Σ m·g of the nodes nearest to that floor), Fx = Cvx·V with Cvx = wx·hx^k/Σ wi·hi^k,
+    // applied at the centre of mass (diaphragm master, else spread over the floor nodes by mass) + torsion Mz = Fx·e, e = ecc × plan size normal to the load
+    A.autoSeismic = [];
+    const autoPats = M.patterns.filter(p => p.type === 'Quake' && p.auto);
+    if (autoPats.length && stories.length > 1) {
+      const sz = (M.settings || {}).seismic || {}, z0 = stories[0].elev, ups = stories.slice(1);
+      const wAt = ups.map(() => 0), nodesAt = ups.map(() => []);
+      Object.entries(A.masses).forEach(([t, m]) => { const c = coord[t]; if (!c || c[2] <= z0 + 1e-3) return; let k = 0, best = Infinity; ups.forEach((st, i) => { const d = Math.abs(st.elev - c[2]); if (d < best) { best = d; k = i; } }); wAt[k] += m * g; nodesAt[k].push(+t); });
+      const W = wAt.reduce((a, b) => a + b, 0), hn = ups[ups.length - 1].elev - z0;
+      autoPats.forEach(p => {
+        const dir = p.dir === 'Y' ? 1 : 0, o = OS.eqStatic({ SDS: +(p.SDS ?? sz.SDS ?? 0.8), SD1: +(p.SD1 ?? sz.SD1 ?? 0.5), S1: +(p.S1 || 0), TL: +(p.TL || 6), R: +(p.R ?? sz.R ?? 8), Ie: +(p.Ie ?? sz.Ie ?? 1), sys: sz.system, hn, T: +(p.T || 0), W });
+        const ecc = +(p.ecc ?? 0.05), hk = ups.map((st, i) => wAt[i] * Math.pow(st.elev - z0, o.k)), shk = hk.reduce((a, b) => a + b, 0) || 1, rows = [];
+        ups.forEach((st, i) => {
+          const Fx = o.V * hk[i] / shk, rec = A.stories.find(r => r.name === st.name) || {}, fl = rec.nodes && rec.nodes.length ? rec.nodes : nodesAt[i];
+          const xs = fl.map(t => coord[t]).filter(Boolean), ext = xs.length ? Math.max(...xs.map(c => c[1 - dir])) - Math.min(...xs.map(c => c[1 - dir])) : 0, Mz = Fx * ecc * ext * (dir ? 1 : -1);
+          const F = [0, 0, 0, 0, 0, 0]; F[dir] = Fx;
+          if (rec.master) { F[5] = Mz; addNodal(p.name, rec.master, F); }
+          else if (fl.length) { const ms = fl.map(t => A.masses[t] || 0), mt = ms.reduce((a, b) => a + b, 0) || fl.length; fl.forEach((t, j) => { const sh = (mt ? (ms[j] || (mt === fl.length ? 1 : 0)) / mt : 1 / fl.length), Fj = [0, 0, 0, 0, 0, 0]; Fj[dir] = Fx * sh; addNodal(p.name, t, Fj); });
+            if (Mz) warnings.push(`${p.name}: story ${st.name} has no rigid diaphragm — the accidental torsion (${Mz.toFixed(1)} kNm) is not applied.`); }
+          rows.push({ story: st.name, z: st.elev, h: +(st.elev - z0).toFixed(4), w: +wAt[i].toFixed(3), Cvx: +(hk[i] / shk).toFixed(5), Fx: +Fx.toFixed(3), e: +(ecc * ext).toFixed(4), Mz: +Mz.toFixed(3), master: !!rec.master });
+        });
+        A.autoSeismic.push(Object.assign({ pat: p.name, dir: dir ? 'Y' : 'X', ecc, W: +W.toFixed(3), hn: +hn.toFixed(4), rows, sys: sz.system || '', SDS: +(p.SDS ?? sz.SDS ?? 0.8), SD1: +(p.SD1 ?? sz.SD1 ?? 0.5), R: +(p.R ?? sz.R ?? 8), Ie: +(p.Ie ?? sz.Ie ?? 1), Tin: +(p.T || 0) }, o));
+      });
+    }
     // patterns with no loads still exist
     M.patterns.forEach(p => pat(p.name));
     // ---------- rigid end offsets (Analysis Options › Rigid-zone factor; 0 = off) ----------

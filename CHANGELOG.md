@@ -1,6 +1,14 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Automatic equivalent lateral force, SNI 1726:2019 §7.8 (I4).** New dialog under Define › "Auto Seismic Loads (SNI 1726 §7.8)…". It fills the Quake patterns that are marked Auto.
+  - Period: Ta = Ct·hn^x (Table 18). The input T (the "T from modal" button picks the dominant mode of the direction) is capped at Cu·Ta (Table 17). With no input, Ta is used.
+  - Cs: SDS/(R/Ie), capped by SD1/(T·R/Ie) or, beyond TL, by SD1·TL/(T²·R/Ie). It is not less than 0.044·SDS·Ie ≥ 0.01, nor 0.5·S1/(R/Ie) when S1 ≥ 0.6 g.
+  - Distribution: k = 1 to 2 (§7.8.3), Fx = Cvx·V, with wx per floor from the Mass Source.
+  - Each floor force acts at the centre of mass of the rigid diaphragm, with the accidental torsion Mz = Fx·e (signed eccentricity, default 5 % of the plan size normal to the load). Without a diaphragm the force is spread over the floor nodes by mass and a warning is given.
+  - The loads are generated at analysis time, so they follow the model. The dialog previews V, Cs, k and the story forces. OK adds a linear static case for any auto pattern that has none.
+  - New table: Show Tables › Model › "Auto seismic loads (SNI 1726 §7.8)".
+  - Checked: hand values match the report's §7.8 check, and an OpenSees linear static run gives base shear = V (252.5 kN). Test: test/eqstatic.js. Wind is not covered.
 - **Masonry infill per ASCE 41-17 (X1).** The equivalent diagonal strut of an Infill wall section now follows ASCE 41-17 Chapter 11.
   - Strut width a = 0.175(λ1·hcol)^−0.4·rinf, with λ1 from the clear panel height and θ = atan(hinf/Linf). Beam and column depths are removed from the panel dimensions.
   - Openings: Opening areas drawn inside the panel (or a ratio set on the section) reduce the width by 1 − 2αw^0.54 + αw^1.14 (Asteris et al. 2012). A panel with an opening ratio of 50 % or more gives a warning.

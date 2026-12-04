@@ -670,6 +670,42 @@
   };
 
   // ---------- Define: patterns ----------
+  // ---------- Define › Auto Seismic Loads: SNI 1726:2019 §7.8 equivalent lateral force on the Quake patterns ----------
+  D.autoSeismic = () => {
+    const m = M(); A().snapshot(); const quake = m.patterns.filter(p => p.type === 'Quake');
+    if (!quake.length) return OS.say('Define a load pattern of type Quake first (Define › Load Patterns), e.g. EQX and EQY.');
+    const sz = (m.settings || {}).seismic || {}, R = A().R, mc = R && Object.values(R.cases || {}).find(c => c.modes);
+    const modalT = (dir) => { if (!mc) return 0; const k = dir === 'Y' ? 'Uy' : 'Ux'; const md = mc.modes.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0))[0]; return md ? +md.T.toFixed(4) : 0; };
+    quake.forEach(p => { if (p.dir == null) p.dir = /Y/i.test(p.name) ? 'Y' : 'X'; if (p.ecc == null) p.ecc = 0.05; });
+    const tb = h('div'), prev = h('div', { style: { overflow: 'auto', maxHeight: '320px' } }), info = h('div', { class: 'small', style: { margin: '6px 0' } });
+    const f = (v, d = 3) => v == null || !isFinite(v) ? '-' : (+v).toFixed(d);
+    const preview = () => {
+      prev.innerHTML = ''; info.textContent = ''; let a; try { a = OS.buildAnalysis(OS.clone(m)); } catch (e) { info.textContent = 'Model error: ' + e.message; return; }
+      (a.autoSeismic || []).forEach(o => {
+        prev.append(h('h4', {}, `${o.pat} — direction ${o.dir}, e = ${o.ecc >= 0 ? '+' : ''}${(o.ecc * 100).toFixed(0)} %`),
+          h('div', { class: 'small' }, `W = ${f(o.W, 1)} kN · hn = ${f(o.hn, 2)} m · Ta = ${f(o.Ct, 4)}·hn^${o.x} = ${f(o.Ta)} s · Cu·Ta = ${f(o.CuTa)} s · T used = ${f(o.T)} s${o.Tin ? ` (input ${o.Tin} s)` : ' (Ta)'} · Cs = max(min(${f(o.Cs0, 4)}, ${f(o.CsMax, 4)}), ${f(o.CsMin, 4)}) = ${f(o.Cs, 4)} · V = ${f(o.V, 1)} kN · k = ${f(o.k, 3)}`));
+        const t = h('table', { class: 't' }, h('tr', {}, ...['Story', 'h (m)', 'wx (kN)', 'Cvx', 'Fx (kN)', 'e (m)', 'Mz (kNm)', 'applied at'].map(x => h('th', {}, x))));
+        o.rows.slice().reverse().forEach(r => t.append(h('tr', {}, ...[r.story, f(r.h, 2), f(r.w, 1), f(r.Cvx, 4), f(r.Fx, 2), f(r.e, 3), f(r.Mz, 2), r.master ? 'diaphragm centre of mass' : 'floor nodes (by mass)'].map(v => h('td', {}, String(v))))));
+        prev.append(t);
+      });
+      if (!(a.autoSeismic || []).length) info.textContent = 'Tick "Auto" for at least one pattern.';
+      const wn = a.warnings.filter(w => /diaphragm — the accidental torsion/.test(w)); if (wn.length) info.textContent = wn.join(' ');
+    };
+    const draw = () => {
+      tb.innerHTML = ''; const t = h('table', { class: 't' }, h('tr', {}, ...['Pattern', 'Auto (§7.8)', 'Direction', 'Eccentricity (+/−, ratio)', 'T input (s, 0 = Ta)', '', 'S1 (g)', 'TL (s)'].map(x => h('th', {}, x))));
+      quake.forEach(p => {
+        const num = (k, step) => h('input', { type: 'number', step: step || 'any', value: p[k] ?? '', style: { width: '80px' }, onchange: e => { p[k] = e.target.value === '' ? undefined : parseFloat(e.target.value); preview(); } });
+        const dsel = h('select', { onchange: e => { p.dir = e.target.value; preview(); } }, h('option', { value: 'X' }, 'X'), h('option', { value: 'Y' }, 'Y')); dsel.value = p.dir;
+        t.append(h('tr', {}, h('td', { class: 'l' }, p.name), h('td', {}, h('input', { type: 'checkbox', checked: !!p.auto, onchange: e => { p.auto = e.target.checked ? 'SNI 1726 §7.8' : undefined; preview(); } })), h('td', {}, dsel), h('td', {}, num('ecc', 0.01)), h('td', {}, num('T')),
+          h('td', {}, mc ? h('button', { class: 'btn', onclick: () => { p.T = modalT(p.dir); draw(); preview(); } }, 'T from modal') : ''), h('td', {}, num('S1')), h('td', {}, num('TL'))));
+      });
+      tb.append(t);
+    };
+    draw(); setTimeout(preview, 30);
+    D.open('Auto Seismic Loads — SNI 1726:2019 §7.8 equivalent lateral force', h('div', {}, h('div', { class: 'small' }, `From Seismic Design Data: system ${sz.system || '(not set: Ct = 0.0488, x = 0.75)'}, SDS ${sz.SDS ?? 0.8}, SD1 ${sz.SD1 ?? 0.5}, R ${sz.R ?? 8}, Ie ${sz.Ie ?? 1}. Seismic weight W from the Mass Source.`), tb, info, prev,
+      h('div', { class: 'note' }, 'SNI 1726:2019 §7.8 (identical to ASCE 7-16 §12.8): Ta = Ct·hn^x (Table 18); the period used is the input T (e.g. the modal period of the direction) but not more than Cu·Ta (Table 17), or Ta when none is given. Cs = SDS/(R/Ie), not more than SD1/(T·R/Ie) (T·T and TL beyond TL), not less than 0.044·SDS·Ie ≥ 0.01, and 0.5·S1/(R/Ie) when S1 ≥ 0.6 g. Fx = Cvx·V, Cvx = wx·hx^k/Σwi·hi^k, k = 1 for T ≤ 0.5 s, 2 for T ≥ 2.5 s, linear between (§7.8.3). Each floor force acts at the centre of mass of the rigid diaphragm with the accidental torsion Mz = Fx·e, e = eccentricity × plan size normal to the load (§7.8.4.2, 5 %); e > 0 moves the load to +Y (direction X) or +X (direction Y). Use two patterns per direction (+e and −e) for the envelope. The loads are generated at analysis time, so they follow the model. Wind is not covered.')),
+      [btn('Cancel', () => D.cancel()), btn('OK', () => { const made = []; quake.filter(p => p.auto && !m.cases.some(c => (c.loads || []).some(l => l.pat === p.name))).forEach(p => { let n = p.name; while (m.cases.some(c => c.name === n)) n += '_'; m.cases.push({ name: n, type: 'LinearStatic', loads: [{ pat: p.name, sf: 1 }] }); made.push(n); }); D.close(); if (made.length) A().toast('Linear static load case(s) added: ' + made.join(', '), 3500); }, 'pri')], 'min(1000px,96vw)');
+  };
   D.patterns = () => {
     const m = M(); A().snapshot();
     const tb = h('table', { class: 't' });

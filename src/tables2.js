@@ -64,6 +64,10 @@
       return [s.name, s.shape, s.shape === 'RectRC' ? s.nbB : '', s.shape === 'RectRC' ? s.nbH : '', nb, s.dia, Math.round(Ast), +(Ast / Ag).toFixed(4), s.tie, num(s.legsX), num(s.legsY), num(s.sTie), s.cover]; }) }));
   T.add('Model', 'Property Definitions', 'Reinforcing bar sizes', () => ({ head: ['Bar', 'Diameter (mm)', 'Area (mm²)', 'Mass (kg/m)'],
     rows: [6, 8, 10, 13, 16, 19, 22, 25, 29, 32, 36, 40, 50].map(d => ['D' + d, d, +barA(d).toFixed(1), +(barA(d) * 1e-6 * 7850).toFixed(3)]), note: 'Nominal bar diameters; area πd²/4, mass with 7850 kg/m³.' }));
+  T.add('Model', 'Load Definitions', 'Auto seismic loads (SNI 1726 §7.8)', () => { const a = T.ana(), rows = [];
+    (a.autoSeismic || []).forEach(o => o.rows.slice().reverse().forEach(r => rows.push([o.pat, o.dir, r.story, r.h, r.w, +o.T.toFixed(4), +o.Cs.toFixed(5), +o.V.toFixed(2), +o.k.toFixed(3), r.Cvx, r.Fx, r.e, r.Mz])));
+    return { head: ['Pattern', 'Direction', 'Story', 'h (m)', 'wx (kN)', 'T used (s)', 'Cs', 'V (kN)', 'k', 'Cvx', 'Fx (kN)', 'e (m)', 'Mz (kNm)'], rows,
+      note: 'Equivalent lateral force of SNI 1726:2019 §7.8 (= ASCE 7-16 §12.8) on the Quake patterns marked Auto (Define › Auto Seismic Loads). wx from the Mass Source; Fx at the diaphragm centre of mass with Mz = Fx·e. ' + (rows.length ? '' : 'No automatic seismic pattern in this model.') }; });
   T.add('Model', 'Property Definitions', 'Infill equivalent struts (ASCE 41-17)', ({ m }) => { const a = T.ana(), seen = new Set();
     const rows = (a.infills || []).filter(s => !seen.has(s.aid) && seen.add(s.aid)).map(s => { const ar = m.areas.find(x => x.id === s.aid) || {}, z = (a.nodes.find(q => q[0] === s.i) || [])[3];
       return [s.aid, ar.sec || '', storyOf(m, z ?? 0), +(s.t * 1000).toFixed(0), s.Linf, s.hinf, s.hcol, s.th, s.lam, s.a0, s.aw, s.rf, s.w, s.Fc, s.Fs ?? '-', s.F, s.F < s.Fc ? 'bed-joint sliding' : 'crushing', s.hp < 1 ? `partial ${Math.round(s.hp * 100)} %: short column, free ${(s.hcol * (1 - s.hp)).toFixed(2)} m` : 'full height']; });

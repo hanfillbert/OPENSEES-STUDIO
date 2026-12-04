@@ -45,6 +45,17 @@
     { name: 'EQY', type: 'Quake', sw: 0 },
   ]);
 
+  // SNI 1726:2019 §7.8 equivalent lateral force (identical to ASCE 7-16 §12.8). o: { SDS, SD1, S1, TL, R, Ie, sys, hn (m), T (s, 0 = use Ta), W (kN) }
+  // Ta = Ct·hn^x (Table 18), T ≤ Cu·Ta (Table 17), Cs = SDS/(R/Ie) ≤ SD1/(T·R/Ie) (T ≤ TL) or SD1·TL/(T²·R/Ie), ≥ 0.044·SDS·Ie ≥ 0.01, and ≥ 0.5·S1/(R/Ie) when S1 ≥ 0.6 g;
+  // k = 1 (T ≤ 0.5 s), 2 (T ≥ 2.5 s), linear between (§7.8.3)
+  OS.eqStatic = (o) => {
+    const sys = o.sys || '', [Ct, x] = /^RC-(SMF|IMF|OMF)$/.test(sys) ? [0.0466, 0.9] : /^S-(SMF|IMF|OMF)$/.test(sys) ? [0.0724, 0.8] : /^S-(EBF|BRBF)$/.test(sys) ? [0.0731, 0.75] : [0.0488, 0.75];
+    const SD1 = +o.SD1, Cu = SD1 >= 0.4 ? 1.4 : SD1 <= 0.1 ? 1.7 : (() => { const t = [[0.1, 1.7], [0.15, 1.6], [0.2, 1.5], [0.3, 1.4], [0.4, 1.4]]; for (let i = 1; i < t.length; i++) if (SD1 <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (SD1 - t[i - 1][0]) / (t[i][0] - t[i - 1][0]); return 1.4; })();
+    const Ta = Ct * Math.pow(o.hn, x), CuTa = Cu * Ta, T = o.T > 0 ? Math.min(o.T, CuTa) : Ta, RI = o.R / (o.Ie || 1), TL = o.TL || 6;
+    const Cs0 = o.SDS / RI, CsMax = T <= TL ? SD1 / (T * RI) : SD1 * TL / (T * T * RI), CsMin = Math.max(0.044 * o.SDS * (o.Ie || 1), 0.01, (o.S1 || 0) >= 0.6 ? 0.5 * o.S1 / RI : 0);
+    const Cs = Math.max(Math.min(Cs0, CsMax), CsMin), k = T <= 0.5 ? 1 : T >= 2.5 ? 2 : 1 + (T - 0.5) / 2;
+    return { Ct, x, Ta, Cu, CuTa, T, Cs0, CsMax, CsMin, Cs, k, V: Cs * (o.W || 0) };
+  };
   // SNI 1726:2019 design spectrum (in g)
   OS.sniSpectrum = (SDS, SD1, TL) => {
     const T0 = 0.2 * SD1 / SDS, Ts = SD1 / SDS;
