@@ -9,14 +9,27 @@
   DB.rebar = ['P6', 'P8', 'P10', 'P12', 'D10', 'D13', 'D16', 'D19', 'D22', 'D25', 'D29', 'D32', 'D36', 'D40'].map(n => {
     const d = +n.slice(1); return { name: n, d, A: +(Math.PI * d * d / 4).toFixed(1), kgm: +(7850e-6 * Math.PI * d * d / 4).toFixed(3) };
   });
-  // hot-rolled WF / H profiles, JIS G3192 sizes common in Indonesia (d × bf × tw × tf, mm); root radius r is not modelled
+  // hot-rolled WF / H profiles of the Indonesian mill tables (JIS G3192 sizes, the series of SNI 07-7178), d × bf × tw × tf in mm;
+  // the root radius r is not modelled (A and I slightly below the catalogue)
   DB.profiles = [
-    ['WF150x75', 150, 75, 5, 7], ['WF200x100', 200, 100, 5.5, 8], ['WF250x125', 250, 125, 6, 9], ['WF300x150', 300, 150, 6.5, 9], ['WF350x175', 350, 175, 7, 11],
-    ['WF400x200', 400, 200, 8, 13], ['WF450x200', 450, 200, 9, 14], ['WF500x200', 500, 200, 10, 16], ['WF600x200', 600, 200, 11, 17], ['WF700x300', 700, 300, 13, 24],
-    ['WF800x300', 800, 300, 14, 26], ['WF900x300', 900, 300, 16, 28],
-    ['H100x100', 100, 100, 6, 8], ['H125x125', 125, 125, 6.5, 9], ['H150x150', 150, 150, 7, 10], ['H175x175', 175, 175, 7.5, 11], ['H200x200', 200, 200, 8, 12],
-    ['H250x250', 250, 250, 9, 14], ['H300x300', 300, 300, 10, 15], ['H350x350', 350, 350, 12, 19], ['H400x400', 400, 400, 13, 21],
-  ].map(([name, d, bf, tw, tf]) => { const A_ = 2 * bf * tf + (d - 2 * tf) * tw; return { name, d, bf, tw, tf, A: +A_.toFixed(0), kgm: +(A_ * 7850e-6).toFixed(1) }; });
+    [100, 50, 5, 7], [100, 100, 6, 8], [125, 60, 6, 8], [125, 125, 6.5, 9], [150, 75, 5, 7], [148, 100, 6, 9], [150, 150, 7, 10], [175, 90, 5, 8], [175, 175, 7.5, 11],
+    [198, 99, 4.5, 7], [200, 100, 5.5, 8], [194, 150, 6, 9], [200, 200, 8, 12], [248, 124, 5, 8], [250, 125, 6, 9], [244, 175, 7, 11], [250, 250, 9, 14],
+    [298, 149, 5.5, 8], [300, 150, 6.5, 9], [294, 200, 8, 12], [300, 300, 10, 15], [300, 305, 15, 15], [346, 174, 6, 9], [350, 175, 7, 11], [340, 250, 9, 14], [350, 350, 12, 19],
+    [396, 199, 7, 11], [400, 200, 8, 13], [390, 300, 10, 16], [400, 400, 13, 21], [450, 200, 9, 14], [440, 300, 11, 18], [496, 199, 9, 14], [500, 200, 10, 16], [482, 300, 11, 15],
+    [488, 300, 11, 18], [596, 199, 10, 15], [600, 200, 11, 17], [582, 300, 12, 17], [588, 300, 12, 20], [700, 300, 13, 24], [800, 300, 14, 26], [900, 300, 16, 28],
+  ].map(([d, bf, tw, tf]) => { const A_ = 2 * bf * tf + (d - 2 * tf) * tw; return { name: (bf >= 0.9 * d ? 'H' : 'WF') + d + 'x' + bf, d, bf, tw, tf, A: +A_.toFixed(0), kgm: +(A_ * 7850e-6).toFixed(1) }; });
+  // typical RC starting sizes: square columns (ρ ≈ 1.2 %, bars on four faces) and beams (≈ 0.5–0.8 % per face); stiffness modifiers of ACI 318-19 Table 6.6.3.1.1
+  DB.rcTypical = () => {
+    const out = [], ab = d => Math.PI * d * d / 4;
+    [300, 350, 400, 450, 500, 550, 600, 700, 800, 900, 1000].forEach(b => { const dia = b <= 400 ? 16 : b <= 600 ? 19 : b <= 800 ? 22 : 25, nTot = Math.max(4, Math.ceil(0.012 * b * b / ab(dia) / 4) * 4), nf = nTot / 4 + 1;
+      out.push({ name: `K${b}x${b}`, shape: 'RectRC', b, h: b, cover: 40, nbH: nf, nbB: nf, dia, tie: b <= 500 ? 10 : 13, behavior: 'Fiber', confK: 1.3, mod: { A: 1, I2: 0.7, I3: 0.7, J: 1 }, kind: 'Column', rho: +(100 * (4 * nf - 4) * ab(dia) / (b * b)).toFixed(2) }); });
+    [[250, 400], [250, 500], [300, 500], [300, 600], [350, 600], [350, 700], [400, 700], [400, 800], [450, 900], [500, 1000]].forEach(([b, hh]) => { const dia = hh <= 500 ? 16 : hh <= 700 ? 19 : 22, d = hh - 60, nb = Math.max(2, Math.ceil(0.006 * b * d / ab(dia)));
+      out.push({ name: `B${b}x${hh}`, shape: 'RectRC', b, h: hh, cover: 40, nbH: 2, nbB: nb, dia, tie: 10, behavior: 'Elastic', confK: 1.2, mod: { A: 1, I2: 0.35, I3: 0.35, J: 1 }, kind: 'Beam', rho: +(100 * nb * ab(dia) / (b * d)).toFixed(2) }); });
+    return out;
+  };
+  DB.makeAisc = (kind, r, mat) => kind === 'W' ? { name: r[0], shape: 'ISteel', mat, d: r[1], bf: r[2], tw: r[3], tf: r[4], behavior: 'Elastic', mod: { A: 1, I2: 1, I3: 1, J: 1 } }
+    : kind === 'HSSR' ? { name: r[0], shape: 'Box', mat, d: r[1], b: r[2], t: r[3], behavior: 'Elastic', mod: { A: 1, I2: 1, I3: 1, J: 1 } }
+      : { name: r[0], shape: 'Pipe', mat, D: r[1], t: r[2], behavior: 'Elastic', mod: { A: 1, I2: 1, I3: 1, J: 1 } };
   // material grades: rebar SNI 2052:2017 (fy / fu MPa), structural steel SNI 1729 (BJ), concrete f'c with E = 4700√f'c
   DB.grades = [
     ...[['BJTS280', 280, 350], ['BJTS420B', 420, 525], ['BJTS520', 520, 650]].map(([n, fy, fu]) => ({ name: n, type: 'Rebar', fy, fu })),
@@ -46,13 +59,31 @@
       } else if (t === 'profiles') {
         const steels = M().materials.filter(m => m.type === 'Steel').map(m => m.name); const st = { mat: steels[0] || 'BJ41' };
         const T = table(['Name', 'd', 'bf', 'tw', 'tf', 'A (mm²)', 'Mass (kg/m)'], DB.profiles.map(p => [p.name, p.d, p.bf, p.tw, p.tf, p.A, p.kgm]));
-        body.append(h('div', { class: 'small muted' }, 'WF/H profiles, JIS G3192 sizes (common in Indonesia). The root radius r is not modelled, so A and I are slightly below the mill tables.'),
+        body.append(h('div', { class: 'small muted' }, 'WF / H profiles of the Indonesian mill tables (JIS G3192 sizes, the series covered by SNI 07-7178). The root radius r is not modelled, so A and I are slightly below the catalogue.'),
           Dl.form(st, [['mat', 'Material', 'select', () => M().materials.filter(m => m.type !== 'Concrete').map(m => m.name)]]), T.tb,
           h('div', { class: 'btns' }, btn('Create sections from selected profiles', () => {
             const ps = T.picked(); if (!ps.length) return OS.say('Tick some profiles first.');
             ps.forEach(i => { const p = DB.profiles[i]; if (!M().frameSections.some(s => s.name === p.name)) M().frameSections.push(DB.makeProfile(p, st.mat)); });
             A().changed(); A().toast(`${ps.length} sections added`);
           }, 'pri')));
+      } else if (t === 'aisc') {
+        const steels = M().materials.filter(m => m.type !== 'Concrete').map(m => m.name), st = { mat: steels[0] || 'BJ41', kind: 'W', q: '' };
+        const lists = { W: ['W shapes', ['Label', 'd', 'bf', 'tw', 'tf', 'A (mm²)', 'kg/m'], r => [r[0], r[1], r[2], r[3], r[4], r[5], r[6]]], HSSR: ['HSS rectangular / square', ['Label', 'Ht', 'B', 't design', 'A (mm²)', 'kg/m'], r => [r[0], r[1], r[2], r[3], r[4], r[5]]], HSSC: ['HSS round (pipe)', ['Label', 'OD', 't design', 'A (mm²)', 'kg/m'], r => [r[0], r[1], r[2], r[3], r[4]]] };
+        const box = h('div', { style: { maxHeight: '46vh', overflow: 'auto' } }); let T = null, rowsNow = [];
+        const draw = () => { const L = lists[st.kind], q = st.q.toUpperCase().replace(/\s/g, ''); rowsNow = ((OS.AISC || {})[st.kind] || []).filter(r => !q || r[0].includes(q)); T = table(L[1], rowsNow.map(L[2])); box.innerHTML = ''; box.append(T.tb); };
+        body.append(h('div', { class: 'small muted' }, 'AISC Shapes Database v16.0, SI labels and dimensions in mm (HSS with the design wall thickness 0.93·tnom). Filter by label, e.g. W310 or HSS203.'),
+          Dl.form(st, [['mat', 'Material', 'select', () => M().materials.filter(m => m.type !== 'Concrete').map(m => m.name)], ['kind', 'Family', 'select', ['W', 'HSSR', 'HSSC']]], () => draw()),
+          h('input', { type: 'search', placeholder: 'Filter label…', oninput: e => { st.q = e.target.value; draw(); } }), box,
+          h('div', { class: 'btns' }, btn('Create sections from selected shapes', () => { const ps = T.picked(); if (!ps.length) return OS.say('Tick some shapes first.'); let k = 0;
+            ps.forEach(i => { const r = rowsNow[i]; if (!M().frameSections.some(s => s.name === r[0])) { M().frameSections.push(DB.makeAisc(st.kind, r, st.mat)); k++; } }); A().changed(); A().toast(`${k} sections added`); }, 'pri')));
+        draw();
+      } else if (t === 'rc') {
+        const conc = M().materials.filter(m => m.type === 'Concrete').map(m => m.name), reb = M().materials.filter(m => m.type === 'Rebar').map(m => m.name), st = { mat: conc[0] || 'fc30', rebarMat: reb[0] || 'BJTS420' }, L = DB.rcTypical();
+        const T = table(['Name', 'Use', 'b × h (mm)', 'Bars', 'ρ (%)', 'Ties', 'Behavior', 'Stiffness modifier I'], L.map(x => [x.name, x.kind, `${x.b} × ${x.h}`, x.kind === 'Column' ? `${4 * x.nbH - 4}D${x.dia}` : `${x.nbB}D${x.dia} top + bottom`, x.rho + (x.kind === 'Beam' ? ' per face' : ''), `D${x.tie}`, x.behavior, x.mod.I3]));
+        body.append(h('div', { class: 'small muted' }, 'Typical starting sizes for RC frames: square columns with ρ ≈ 1.2 % on four faces (ACI 318-19 limits 1–8 %, special frames ≤ 6 %), beams with ≈ 0.6 % per face; cover 40 mm; cracked-section stiffness modifiers 0.70 (columns) and 0.35 (beams), ACI 318-19 Table 6.6.3.1.1. Check them with the design tables.'),
+          Dl.form(st, [['mat', 'Concrete', 'select', () => M().materials.filter(m => m.type === 'Concrete').map(m => m.name)], ['rebarMat', 'Rebar', 'select', () => M().materials.filter(m => m.type === 'Rebar').map(m => m.name)]]), T.tb,
+          h('div', { class: 'btns' }, btn('Create sections from selected sizes', () => { const ps = T.picked(); if (!ps.length) return OS.say('Tick some sizes first.'); let k = 0;
+            ps.forEach(i => { const x = Object.assign({}, L[i], { mat: st.mat, rebarMat: st.rebarMat }); delete x.kind; delete x.rho; if (!M().frameSections.some(s => s.name === x.name)) { M().frameSections.push(x); k++; } }); A().changed(); A().toast(`${k} sections added`); }, 'pri')));
       } else {
         const T = table(['Name', 'Type', "f'c / fy (MPa)", 'fu (MPa)', 'E (MPa)'], DB.grades.map(g => [g.name, g.type, g.fc || g.fy, g.fu || '-', g.type === 'Concrete' ? Math.round(4700 * Math.sqrt(g.fc)) : 200000]));
         body.append(h('div', { class: 'small muted' }, "Rebar per SNI 2052:2017, structural steel per SNI 1729, concrete with E = 4700√f'c (SNI 2847). Default models Concrete02 / Steel02, editable in Define › Materials."), T.tb,
@@ -64,9 +95,9 @@
       }
       tabs.querySelectorAll('button').forEach(b => b.classList.toggle('pri', b.dataset.t === tab));
     };
-    [['profiles', 'Steel WF/H profiles'], ['tulangan', 'Rebar'], ['mutu', 'Material grades']].forEach(([k, l]) => { const b = btn(l, () => show(k)); b.dataset.t = k; tabs.append(b); });
+    [['profiles', 'WF/H Indonesia'], ['aisc', 'AISC W / HSS'], ['rc', 'RC typical'], ['tulangan', 'Rebar'], ['mutu', 'Material grades']].forEach(([k, l]) => { const b = btn(l, () => show(k)); b.dataset.t = k; tabs.append(b); });
     show(tab);
-    Dl.open('Section & Material Database', h('div', {}, tabs, body), null, '760px');
+    Dl.open('Section & Material Database', h('div', {}, tabs, body), null, '860px');
   };
 
   // ---------- Edit › Database Interaktif (ETABS-like tables) ----------
