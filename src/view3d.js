@@ -443,7 +443,7 @@
           if (this.app.tool.startsWith('draw')) { const s = this.snapPoint(x, y); this.app.onDrawClick(s, x, y, e); }
           else this.app.onPick(this.pick(x, y), e.shiftKey || e.ctrlKey);
         }
-        if (!d.moved && d.btn === 2) this.app.onRightClick && this.app.onRightClick();
+        if (!d.moved && d.btn === 2) this.app.onRightClick && this.app.onRightClick(this.pick(x, y), e.clientX, e.clientY);
         if (e.pointerType === 'touch' && !d.moved && this.app.tool === 'select') this.app.onPick(this.pick(x, y), false);
         this.dirty = true;
       });

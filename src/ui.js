@@ -140,7 +140,7 @@
           ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()]]],
         ['Options', [['Display Units…', () => OS.Tables.unitsDialog(), 'Ctrl+U'], ['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
           ['Computer: Processes & Threads…', () => D.analysisOptions()], '-', ['Show Start Page', () => OS.Splash.show()], ['Show Model Explorer', () => this.toggleLeft(), 'Ctrl+L'], ['Show Properties / Results Panel', () => this.toggleRight(), 'Ctrl+Shift+L']]],
-        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Workflow Guide (step by step)…', () => OS.Wizard.open(), 'Shift+Ctrl+G'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
+        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Workflow Guide (step by step)…', () => OS.Wizard.open(), 'Shift+Ctrl+G'], ['Keyboard Shortcuts…', () => OS.Ctx.shortcuts(), '?'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
       ];
     },
     buildMenus() {
@@ -406,7 +406,7 @@
     },
     onBoxSelect(ids, add) { OS.Sel.remember(); if (!add) this.sel.clear(); (this.viewer.view.type === 'Plan' ? OS.Sel.expand(ids) : ids).forEach(i => this.sel.add(i)); this.refreshSel(); },
     onDblClick(hv) { if (!hv || this.mode === 'post') return; if (hv.t === 'frame') OS.Dlg.frameSections(hv.o.sec); else if (hv.t === 'area') OS.Dlg.shellSections(hv.o.sec); else if (hv.t === 'node') { this.sel.clear(); this.sel.add(hv.o.id); OS.Dlg.assignRestraint(); } },
-    onRightClick() { if (this.tool.startsWith('draw')) { if (this.viewer.poly && this.drawPts.length >= 3) return this.finishPoly(); this.drawPts = []; this.viewer.rubber = null; this.viewer.poly = null; this.viewer.dirty = true; } },
+    onRightClick(hit, cx, cy) { if (this.tool.startsWith('draw')) { if (this.viewer.poly && this.drawPts.length >= 3) return this.finishPoly(); this.drawPts = []; this.viewer.rubber = null; this.viewer.poly = null; this.viewer.dirty = true; return; } if (cx != null && OS.Ctx) OS.Ctx.open(hit, cx, cy); },
     selectAll() { this.M.nodes.forEach(n => this.sel.add(n.id)); this.M.frames.forEach(n => this.sel.add(n.id)); this.M.areas.forEach(n => this.sel.add(n.id)); this.M.linkEls.forEach(n => this.sel.add(n.id)); this.refreshSel(); },
     deleteSel() {
       if (!this.sel.size) return this.toast('Select objects first');
@@ -549,6 +549,9 @@
       else if (k === 'escape') { if (this.viewer.nav) { this.viewer.nav = null; this.updateToolbar(); } else if ($('#modal').classList.contains('show')) OS.Dlg.close(); else if (this.tool !== 'select') this.setTool('select'); else { this.sel.clear(); this.refreshSel(); } }
       else if (k === 'delete') this.deleteSel();
       else if (k === 'f5') { e.preventDefault(); OS.Dlg.runDialog(); }
+      else if (!e.ctrlKey && !e.altKey && !e.metaKey && k === 'z') { e.preventDefault(); OS.Ctx.zoomSel(); }
+      else if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && k === 'h') { e.preventDefault(); OS.Sel.hideSelected(); }
+      else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === '?') { e.preventDefault(); OS.Ctx.shortcuts(); }
       else if (k === 'pageup') this.stepStory(1); else if (k === 'pagedown') this.stepStory(-1);
     },
     // ---------- files ----------

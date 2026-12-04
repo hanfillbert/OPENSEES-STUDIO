@@ -43,11 +43,11 @@
     const ids = x.t === 'node' ? [x.o.id] : x.t === 'area' ? x.o.nodes : [x.o.i, x.o.j]; return ids.map(P).filter(Boolean).map(n => [n.x, n.y, n.z]); };
 
   // ---------- go to: select, show in a view that contains it, zoom ----------
-  Dg.goTo = (ids) => {
+  Dg.goTo = (ids, opt = {}) => {
     const App = OS.App; if (!App) return; ids = [].concat(ids).filter(Boolean); const M = App.M;
     const pts = [].concat(...ids.map(id => Dg.pts(M, id))); if (!pts.length) return OS.say('The object is no longer in the model.');
     OS.Dlg && OS.Dlg.close && document.querySelector('.dlg') && OS.Dlg.close();
-    if (App.mode === 'post') App.setMode('model');
+    if (App.mode === 'post' && !opt.stay) App.setMode('model');
     const V = App.viewer; if (V.view.type !== '3D' && V.inSlice && !V.inSlice(pts)) V.setView('3D');
     App.sel.clear(); ids.forEach(i => App.sel.add(i)); App.refreshSel();
     const lo = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k]))), c = V.cam;
