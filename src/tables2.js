@@ -101,6 +101,11 @@
         'Splice stress ASCE 41-17 §10.3.5: fs = 1.25fy(lb/ld)^(2/3) ≤ 1.25fy; when fs < fy the section strength is computed with fs (over the whole member). The strength drop after splice slip and bond-slip rotation are not modelled here. ' +
         'Plain bars also lower the effective stiffness (low bond): consider smaller stiffness modifiers. ' + (rows.length ? '' : 'No section with a lap splice length or plain bars.') }; });
 
+  T.add('Model', 'Property Definitions', 'Bond-slip springs at column bases', ({ m }) => { const a = T.ana(), bs = a.bondSlip || [];
+    const rows = bs.map(b => [b.fid, b.sec, b.node, b.Sy, b.Su, b.Le]);
+    return { head: ['Column', 'Section', 'Support joint (analysis tag)', 'Sy (mm)', 'Su (mm)', 'Equivalent length Le = Sy/εy (m)'], rows,
+      note: 'Bond_SP01 (Zhao & Sritharan 2007) in a zeroLengthSection at supported column ends: Sy = 2.54[db/8437 · fy/√f′c · (2α+1)]^(1/α) + 0.34 mm, α = 0.4; Su = 35Sy; b and R from the section. Concrete fibers: Concrete01 at f′c (core × confK), perfectly plastic at 0.8f′c, strains × Le (program assumption). ' + (rows.length ? '' : 'None (Section › bond-slip spring = yes, Fiber columns on supports).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

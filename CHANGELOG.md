@@ -1,6 +1,11 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Bond-slip at column bases (B3).** New option on RC Fiber column sections: *bond-slip spring at supported column ends*.
+  - **Element:** a zeroLengthSection (unit length, local x along the column) sits between the support and the column, with rigid transverse springs so the column does not slide.
+  - **Rebar fibers:** Bond_SP01 (Zhao & Sritharan 2007) with Sy = 2.54[db/8437 · fy/√f′c · (2α+1)]^(1/α) + 0.34 mm (α = 0.4), Su = 35Sy, b = 0.4 and R = 0.7 (editable within the published ranges).
+  - **Concrete fibers:** Concrete01, perfectly plastic at 0.8f′c, with strains scaled by Le = Sy/εy. The scaling is a program assumption.
+  - New table: Bond-slip springs at column bases. Test: test/bondslip.js (hand Sy; a pushover where the stiffness at 2 mm drops from 22 200 to 17 500 kN/m and the strength stays the same).
 - **ASCE 41-17 assessment per member with retrofit suggestions (X5).** New menu entry: Design › ASCE 41 Assessment per Member. Choose a nonlinear case and a target level (IO / LS / CP).
   - **Flexure (deformation-controlled):** the plastic rotation is checked against acceptance criteria recomputed per member:
     - RC columns: Eq. 10-3 / 10-4 and Table 10-8, with NUD from the case, NUG = QD + 0.25QL, ρt, and VyE/VColOE (Eq. 10-5).

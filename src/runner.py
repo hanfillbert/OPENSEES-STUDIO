@@ -361,6 +361,9 @@ def build(zmax=None):
         elif tp in ('zeroLength', 'twoNodeLink'):
             ops.element(tp, tag, nd[0], nd[1], '-mat', *e['mats'], '-dir', *e['dirs'])
             ZL_TAGS.append(tag)
+        elif tp == 'zeroLengthSection':   # bond-slip at a column base (unit length: elongation / rotation = section strain / curvature)
+            ops.element('zeroLengthSection', tag, nd[0], nd[1], e['sec'], '-orient', *e['orient'])
+            ZL_TAGS.append(tag)
     try:
         n_ok = len(ops.getEleTags())
         if n_ok != len(m['elements']) and not BUILD_CHECK and zmax is None:

@@ -208,6 +208,21 @@
         }
         A.sections.push({ tag, name, type: 'Fiber', GJ: Gm * p.J * (mod.J || 1), patches, fibers });
         info.fiberTag = tag;
+        if (isRC && s.bondSlip === 'ya') {
+          // bond-slip / strain penetration at the column base (B3, Zhao & Sritharan 2007): zeroLengthSection with the same fibers,
+          // rebar → Bond_SP01 (stress – slip), Sy = 2.54[db/8437 · fy/√f′c · (2α + 1)]^(1/α) + 0.34 mm (α = 0.4, MPa), Su = 35Sy (program default,
+          // from the limited tests quoted by the authors), b = 0.4, R = 0.7 (ranges 0.3–0.5 and 0.5–1.0);
+          // concrete → Concrete01, perfectly plastic at 0.8 of its strength as suggested by the authors; its strains are scaled by the
+          // equivalent length Le = Sy/εy so concrete and steel deform alike (program assumption — results are not sensitive to it per the authors).
+          const rbm = getMat(s.rebarMat), fy = +rbm.fy || 420, fu = +rbm.fu || 1.25 * fy, Es = +rbm.E || 200000, fc = +mat.fc || 30, db = +s.dia || 19;
+          const al = 0.4, Sy = (2.54 * Math.pow(db / 8437 * fy / Math.sqrt(fc) * (2 * al + 1), 1 / al) + 0.34) / 1000, Su = (+s.bsSu || 35) * Sy, Le = Sy / (fy / Es);
+          const bond = umat('Bond_SP01', [fy * MPA, +Sy.toPrecision(6), fu * MPA, +Su.toPrecision(6), +(s.bsB ?? 0.4), +(s.bsR ?? 0.7)]);
+          const conc = (k) => umat('Concrete01', [-k * fc * MPA, +(-0.002 * Le).toPrecision(6), -0.8 * k * fc * MPA, +(-0.02 * Le).toPrecision(6)]);
+          const { core: cTag } = secConc(s, mat), cK = Math.max(1, +s.confK || 1), cCore = conc(cK), cCov = conc(1);
+          const rbTag = steelMat(OS.OldRC.eff(M, s).rb2 || getMat(s.rebarMat)), bt = ++sTag;
+          A.sections.push({ tag: bt, name: name + '_bond', type: 'Fiber', GJ: Gm * p.J * (mod.J || 1), patches: patches.map(q => Object.assign({}, q, { mat: q.mat === cTag ? cCore : cCov })), fibers: fibers.map(f => [f[0], f[1], f[2], f[3] === rbTag ? bond : f[3] === cTag ? cCore : cCov]) });
+          info.bsTag = bt; info.bs = { Sy: +(Sy * 1000).toFixed(3), Su: +(Su * 1000).toFixed(2), Le: +Le.toFixed(3) };
+        }
         if (s.integ === 'HingeRadau') { // elastic interior between the two plastic-hinge regions (effective stiffness modifiers apply)
           const et = ++sTag; A.sections.push({ tag: et, name: name + '_int', type: 'Elastic', args: [E, info.el.A, info.el.Iz, info.el.Iy, Gm, info.el.J] });
           info.elTag = et; info.lp = ((s.lp || 0.5 * (s.h || s.d || s.D || 500))) * mm;
@@ -489,6 +504,17 @@
       A.panelZones = A.panelZones || []; A.panelZones.push({ node: tag, My: +M1.toFixed(2), gy: +gy.toExponential(4), Vp: +Vp.toFixed(1) });
       return dup;
     };
+    // bond-slip spring at a column base (B3): zeroLengthSection (local x along the column, section y / z as the column) from the support
+    // node to a new node, plus rigid springs in the two transverse translations (no sliding) — the column starts at the new node
+    const isSupport = (id) => { const n = M.nodes.find(q => q.id === id); return !!(n && ((n.restraint || []).some(v => v) || n.spring)); };
+    const bondNode = (tag, axes, si, fid) => {
+      const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLengthSection', nodes: [tag, dup], sec: si.bsTag, orient: [...axes.x.map(v => +v.toFixed(8)), ...axes.y.map(v => +v.toFixed(8))], role: 'bondslip' });
+      const pickT = (v) => { const a = v.map(Math.abs); return 1 + a.indexOf(Math.max(...a)); }, dy = pickT(axes.y), dz = pickT(axes.z);
+      A.elements.push({ tag: ++eTag, type: 'zeroLength', nodes: [tag, dup], mats: [relMat.rigid, relMat.rigid], dirs: [dy, dz], role: 'bondslip' });
+      (A.bondSlip = A.bondSlip || []).push(Object.assign({ ele: zl, node: tag, dup, fid, sec: si.s.name, rot: [3 + dy, 3 + dz] }, si.bs));
+      return dup;
+    };
     // RC beam-column joint without (or with few) hoops (X2): rotational spring at the beam end (scissors-type, in series with the beam),
     // strength from the joint shear strength of ASCE 41-17 §10.4.2.3: Vjn = λ·γ·√f′c·Aj (psi) = 0.083·λ·γ·√f′c·Aj (MPa, mm²),
     // γ (Table 10-12): ρ″ < 0.003: interior with / without transverse beams 12 / 10, exterior 8 / 6, knee 4; ρ″ ≥ 0.003: 20 / 15, 15 / 12, 8.
@@ -550,6 +576,8 @@
         const s0 = si.s, endI = k === 0, endJ = k === segList.length - 1;
         // concentrated (lumped) plastic hinges: zeroLength with the hinge material on the local M3/M2 rotations
         let hzI = null, hzJ = null;
+        if (si.bsTag && isCol) { if (endI && isSupport(f.i)) ni = bondNode(ni, axes, si, f.id); if (endJ && isSupport(f.j)) nj = bondNode(nj, axes, si, f.id); }
+        else if (s0.bondSlip === 'ya' && endI && !si.bsTag) warnOnce('bs', 'Bond-slip springs need RC sections with Fiber behavior on vertical columns; other members are ignored.');
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
         else if (s0.jointSpring === 'ya' && f.kind === 'Beam') { if (endI) ni = jtNode(ni, axes, s0, f); if (endJ) nj = jtNode(nj, axes, s0, f); }
         if (endJ && s0.shearSpring === 'ya' && s0.shape === 'RectRC' && isCol && s0.behavior !== 'Truss') { nj = shearNode(nj, axes, s0, si, V.len(V.sub(P(f.j), P(f.i))), segs[0].i); A.shearSprings[A.shearSprings.length - 1].fid = f.id; }
