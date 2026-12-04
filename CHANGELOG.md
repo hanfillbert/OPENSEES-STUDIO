@@ -1,6 +1,14 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Masonry infill per ASCE 41-17 (X1).** The equivalent diagonal strut of an Infill wall section now follows ASCE 41-17 Chapter 11.
+  - Strut width a = 0.175(λ1·hcol)^−0.4·rinf, with λ1 from the clear panel height and θ = atan(hinf/Linf). Beam and column depths are removed from the panel dimensions.
+  - Openings: Opening areas drawn inside the panel (or a ratio set on the section) reduce the width by 1 − 2αw^0.54 + αw^1.14 (Asteris et al. 2012). A panel with an opening ratio of 50 % or more gives a warning.
+  - New section field vme (expected bed-joint shear strength). When it is set, the strut force is capped at bed-joint sliding, vme·Linf·t/cosθ, and the Concrete01 peak follows.
+  - New section field "infill height ratio": below 1, the struts end part-way up the columns, which are split there. A short-column warning gives the free length to use for the column shear check.
+  - New table: Show Tables › Model › "Infill equivalent struts (ASCE 41-17)", with λ1, a, the reduction, crushing and sliding strengths, which one governs, and the height.
+  - The story stiffness and soft-story table (SNI 1726 Table 13) already covers the soft-story check with infill.
+  - Checked: pushover of a 2-bay frame with full and 60 % infill on the first story, both runs complete in OpenSees. Test: test/infill.js.
 - **Ground motion suite: scaling and spectral matching (C1).** New dialog under Define › Functions › "Ground Motion Suite: scaling & spectral matching…".
   - Spectral matching in the time domain with the improved tapered-cosine wavelets of Al Atik & Abrahamson (2010). By default it is followed by a short frequency-domain refinement that keeps the phase. Wavelet-only and frequency-only are also available.
   - Settings: matched period range (periods below 10Δt are skipped), number of wavelet periods, tolerance, match level (default 110 % of the target, the ASCE 7-16 §16.2.3.3 suite-mean limit), damping, and an optional cubic baseline correction.

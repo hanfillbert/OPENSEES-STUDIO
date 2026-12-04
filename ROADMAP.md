@@ -110,7 +110,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Fitur | Untuk | Status |
 |---|---|---|---|
-| X1 | Dinding bata pengisi (infill) sebagai strut diagonal ekuivalen (◐ strut dasar sudah ada) → lebar strut ASCE 41-17 §11.3 (λ1, a = 0,175(λ1·hcol)^-0,4·rinf), bukaan, efek kolom pendek, cek soft story | R/P | ◐ |
+| X1 | Dinding bata pengisi (infill) sebagai strut diagonal ekuivalen (◐ strut dasar sudah ada) → lebar strut ASCE 41-17 §11.3 (λ1, a = 0,175(λ1·hcol)^-0,4·rinf), bukaan, efek kolom pendek, cek soft story | R/P | ✓ (lebar ASCE 41-17, reduksi bukaan, batas geser bed-joint, infill sebagian → kolom pendek, tabel; soft story di tabel kekakuan tingkat) |
 | X2 | Kegagalan aksial kolom setelah gagal geser (Elwood 2004, limit state aksial) dan kegagalan geser joint tanpa sengkang (pegas geser joint) | R | ○ |
 | X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ○ |
 | X4 | Material eksisting: faktor pengetahuan κ ASCE 41 §6.2.4, input hasil uji hammer / core / tarik tulangan → nilai material harapan | P | ○ |
@@ -167,4 +167,4 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.
 
-Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → H2 ✓ → C1 spectral matching ✓ → **X1 infill** → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.
+Urutan kerja: A ✓ → B1–B2 ✓ → G ✓ → H1 ✓ → I1 ✓ → T1–T3 ✓ → I2–I3 ✓ (laporan interaktif) → V1–V3 validasi uji lab ✓ → H2 ✓ → C1 spectral matching ✓ → X1 infill ✓ → **I4 statik ekuivalen** → U1–U6 → H3, H5, H4, H6 → X2–X5 → B3–B6 → F → B7 → D → C → E. Angin dan perbandingan sebelum/sesudah retrofit tidak dikerjakan.

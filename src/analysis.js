@@ -293,16 +293,36 @@
       }
       if (si.infill) {
         if (p.length !== 4) { warnings.push(`Infill ${ar.id}: needs exactly 4 corners; ignored.`); info.skip = true; return; }
-        const zs = p.map(x => x[2]), hgt = Math.max(...zs) - Math.min(...zs);
-        if (hgt < 0.1) { warnings.push(`Infill ${ar.id}: must be vertical; ignored.`); info.skip = true; return; }
-        // column next to the panel (for Mainstone's λh); defaults if none is found
+        const zs = p.map(x => x[2]), z0 = Math.min(...zs), z1 = Math.max(...zs), hgt = z1 - z0;
+        const bot = p.map((x, k) => k).filter(k => p[k][2] < z0 + 0.01), top = p.map((x, k) => k).filter(k => p[k][2] > z1 - 0.01);
+        if (hgt < 0.1 || bot.length !== 2 || top.length !== 2) { warnings.push(`Infill ${ar.id}: must be a vertical panel with 2 bottom and 2 top corners; ignored.`); info.skip = true; return; }
+        const [bl, br] = bot, tr = top.reduce((a, k) => V.len(V.sub(p[k], p[br])) < V.len(V.sub(p[a], p[br])) ? k : a, top[0]), tl = top.find(k => k !== tr);
+        // ASCE 41-17 Chapter 11 equivalent strut (after Mainstone 1971): λ1 = [Eme·tinf·sin2θ / (4·Efe·Icol·hinf)]^¼, a = 0.175(λ1·hcol)^−0.4·rinf,
+        // hcol = column height between beam centrelines, hinf / Linf = clear panel height / length, rinf = clear diagonal, θ = atan(hinf/Linf)
+        const onEdge = (f, a_, b_) => { const fi = P(f.i), fj = P(f.j); return onSeg(fi, p[a_], p[b_]) && onSeg(fj, p[a_], p[b_]); };
+        const colL = M.frames.find(f => f.kind === 'Column' && onEdge(f, bl, tl)), colR = M.frames.find(f => f.kind === 'Column' && onEdge(f, br, tr)), col = colL || colR;
+        const beamT = M.frames.find(f => f.kind === 'Beam' && onEdge(f, tl, tr)), beamB = M.frames.find(f => f.kind === 'Beam' && onEdge(f, bl, br)), depth = (f) => { const x = f && M.frameSections.find(q => q.name === f.sec); return x ? (x.h || x.d || x.D || 0) / 1000 : 0; };
         let Ec = 25e6, Ic = 0.4 ** 4 / 12;
-        const col = M.frames.find(f => f.kind === 'Column' && p.some(x => V.len(V.sub(x, P(f.i))) < 1e-3) && p.some(x => V.len(V.sub(x, P(f.j))) < 1e-3));
         if (col) { const ci = frameSection(col.sec); if (ci) { Ec = ci.E; Ic = Math.min(ci.el.Iz, ci.el.Iy); } }
-        const lo = p.filter(x => x[2] < Math.min(...zs) + 0.01), Lh = lo.length >= 2 ? V.len(V.sub(lo[0], lo[1])) : 3, dg = Math.hypot(Lh, hgt), th = Math.atan2(hgt, Lh);
-        const lam = Math.pow(si.Em * si.t * Math.sin(2 * th) / (4 * Ec * Ic * hgt), 0.25), w = 0.175 * Math.pow(lam * hgt, -0.4) * dg;
-        info.strut = { w, A: w * si.t, lam };
-        info.dg = dg; return; // struts are created with the other elements below
+        const Lc = V.len(V.sub(p[br], p[bl])), hc = (depth(colL) + depth(colR)) / 2 || (col ? depth(col) : 0);
+        const Linf = Math.max(0.1, Lc - hc), hinf = Math.max(0.1, hgt - depth(beamT) / 2 - depth(beamB) / 2), hp = Math.min(1, Math.max(0.2, +(si.s.hRatio || 1)));
+        const hinfE = hinf * hp, rinf = Math.hypot(Linf, hinfE), th = Math.atan2(hinfE, Linf);
+        const lam = Math.pow(si.Em * si.t * Math.sin(2 * th) / (4 * Ec * Ic * hinfE), 0.25), a0 = 0.175 * Math.pow(lam * hgt * hp, -0.4) * rinf;
+        // openings: area ratio from the Opening areas inside the panel (or the section's ratio); Asteris, Giannopoulos & Chrysostomou (2012): λ = 1 − 2αw^0.54 + αw^1.14
+        const Apan = Lc * hgt, Aop = (holes || []).reduce((acc, hq) => acc + Math.abs(OS.Geo.area2(hq)), 0), aw = Math.min(0.6, Aop > 0 ? Aop / Apan : +(si.s.openRatio || 0));
+        const rf = aw > 0 ? Math.max(0, 1 - 2 * Math.pow(aw, 0.54) + Math.pow(aw, 1.14)) : 1, w = a0 * rf;
+        if (aw >= 0.5) warnings.push(`Infill ${ar.id}: opening ratio ${(aw * 100).toFixed(0)} % ≥ 50 % — the strut reduction is outside its usual range; consider omitting the panel.`);
+        // strut strength: crushing f′m·a·t, or bed-joint sliding vme·Linf·t/cosθ when vme is given (expected masonry shear strength)
+        const Fc = si.fm * w * si.t, Fs = si.s.vme > 0 ? si.s.vme * 1000 * Linf * si.t / Math.cos(th) : Infinity, F = Math.min(Fc, Fs);
+        info.strut = { w, A: w * si.t, lam, a0, rf, aw, Linf, hinf: hinfE, hcol: hgt, rinf, th, Fc, Fs, F, hp, col: col && col.id };
+        info.dg = rinf; info.sorder = [bl, br, tr, tl].map(k => info.corners[k]);
+        if (rf > 0 && F < Fc) info.matTag = umat('Concrete01', [-F / (w * si.t), -si.em, -0.2 * F / (w * si.t), -si.eu]);
+        if (hp < 1) { // partial-height infill: the struts end on the columns at hp·h → short columns above
+          const zt = z0 + hp * hgt, at = (a_, b_) => { const A_ = p[a_], B_ = p[b_], t = hp; return node(A_[0] + (B_[0] - A_[0]) * t, A_[1] + (B_[1] - A_[1]) * t, A_[2] + (B_[2] - A_[2]) * t); };
+          info.topL = at(bl, tl); info.topR = at(br, tr);
+          warnings.push(`Infill ${ar.id}: partial height (${(hp * 100).toFixed(0)} %) — the columns are free over ${((1 - hp) * hgt).toFixed(2)} m above the panel (short column): check their shear (Ve = 2Mpr/lu with lu = ${((1 - hp) * hgt).toFixed(2)} m).`);
+        }
+        return; // struts are created with the other elements below
       }
       if (si.s.model === 'Membrane') {
         info.membrane = true;
@@ -549,10 +569,12 @@
         return;
       }
       if (info.si.infill) {
-        const si = info.si, w = info.strut.w;
-        [[0, 2], [1, 3]].forEach(([a_, b_]) => { const tag = ++eTag, ni = info.corners[a_], nj = info.corners[b_];
-          A.elements.push({ tag, type: 'Truss', nodes: [ni, nj], A: +(w * si.t).toFixed(6), mat: si.matTag });
-          A.infills.push({ tag, aid: ar.id, i: ni, j: nj, L: +info.dg.toFixed(4), em: si.em, eu: si.eu, w: +w.toFixed(4) }); });
+        const si = info.si, S_ = info.strut, w = S_.w, o = info.sorder; if (!(w > 0)) { warnings.push(`Infill ${ar.id}: strut width 0 (openings) — panel omitted.`); return; }
+        const pairs = S_.hp < 1 ? [[o[0], info.topR], [o[1], info.topL]] : [[o[0], o[2]], [o[1], o[3]]];
+        const r4 = v => +(+v).toFixed(4);
+        pairs.forEach(([ni, nj]) => { const tag = ++eTag;
+          A.elements.push({ tag, type: 'Truss', nodes: [ni, nj], A: +(w * si.t).toFixed(6), mat: info.matTag || si.matTag });
+          A.infills.push({ tag, aid: ar.id, i: ni, j: nj, L: r4(S_.rinf), em: si.em, eu: si.eu, w: r4(w), a0: r4(S_.a0), lam: r4(S_.lam), rf: r4(S_.rf), aw: r4(S_.aw), Linf: r4(S_.Linf), hinf: r4(S_.hinf), hcol: r4(S_.hcol), th: r4(S_.th * 180 / Math.PI), t: si.t, Fc: r4(S_.Fc), Fs: isFinite(S_.Fs) ? r4(S_.Fs) : null, F: r4(S_.F), hp: S_.hp, col: S_.col }); });
         return;
       }
       const si = info.si, qsw = si.gamma * si.t;
