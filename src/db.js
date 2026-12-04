@@ -1,4 +1,4 @@
-/* OpenSees Studio — section/material databases and an ETABS-like interactive database (table) editor */
+/* OpenSees Studio — section/material databases and an interactive database (table) editor */
 (function (G) {
   const OS = G.OS, h = OS.h;
   const A = () => OS.App, M = () => OS.App.M, D = () => OS.Dlg;
@@ -100,7 +100,7 @@
     Dl.open('Section & Material Database', h('div', {}, tabs, body), null, '860px');
   };
 
-  // ---------- Edit › Database Interaktif (ETABS-like tables) ----------
+  // ---------- Edit › Database Interaktif (model tables) ----------
   const s3 = v => Array.isArray(v) ? v.join('') : v;
   const TABLES = () => {
     const m = M();

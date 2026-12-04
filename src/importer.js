@@ -1,4 +1,4 @@
-/* OpenSees Studio — import of ETABS (.e2k) and SAP2000 (.s2k / $2k) text models: stories, points, frames, areas,
+/* OpenSees Studio — import of .e2k and .s2k / .$2k text model files: stories, points, frames, areas,
    materials, sections, restraints. Loads, cases and RC detailing are not transferred (they are re-defined here). */
 (function (G) {
   const OS = G.OS;
@@ -32,7 +32,7 @@
     M.frameSections.push(Object.assign(base, S));
   };
 
-  // ---------- ETABS .e2k ----------
+  // ---------- .e2k text model ----------
   IM.e2k = (txt, fname = 'model.e2k') => {
     const M = newModel(fname.replace(/\.\w+$/, '')), rep = [];
     let L = 1, F = 1, sec = '';
@@ -81,10 +81,10 @@
     rest.forEach(r => { const n = node(r.p, r.story); if (!n) return; const f = r.r.toUpperCase(); n.restraint = ['UX', 'UY', 'UZ', 'RX', 'RY', 'RZ'].map(d => f.includes(d) ? 1 : 0); });
     if (miss) rep.push(`${miss} assignments skipped (point/section not found).`);
     rep.push(`File units: force ×${F} kN, length ×${L} m.`);
-    return finish(M, rep, 'ETABS .e2k');
+    return finish(M, rep, '.e2k text model');
   };
 
-  // ---------- SAP2000 .s2k / .$2k ----------
+  // ---------- .s2k text model / .$2k ----------
   IM.s2k = (txt, fname = 'model.s2k') => {
     const M = newModel(fname.replace(/\.\w+$/, '')), rep = [], T = {};
     let cur = null, buf = '';
@@ -117,10 +117,10 @@
     const zs = [...new Set(M.nodes.map(n => +n.z.toFixed(4)))].sort((a, b) => a - b); M.stories = zs.map((z, i) => ({ name: i === 0 ? 'Base' : 'Story' + i, elev: z }));
     if (miss) rep.push(`${miss} objects skipped (joint/section not found or unsupported shape).`);
     rep.push(`File units: ${u.join(', ')} → kN, m. Tables read: ${Object.keys(T).length}.`);
-    return finish(M, rep, 'SAP2000 .s2k');
+    return finish(M, rep, '.s2k text model');
   };
 
-  // ---------- AutoCAD DXF (ASCII): LINE / LWPOLYLINE / POLYLINE → frames, 3DFACE → walls / slabs ----------
+  // ---------- DXF (ASCII): LINE / LWPOLYLINE / POLYLINE → frames, 3DFACE → walls / slabs ----------
   // Layer names decide the member type (COL / KOLOM → column, BEAM / BALOK → beam, BRACE / BRESING → brace, WALL / DINDING → wall,
   // SLAB / PELAT → slab); otherwise vertical lines are columns, horizontal beams, inclined braces; vertical faces walls, horizontal slabs.
   // Units from $INSUNITS (1 in, 2 ft, 4 mm, 5 cm, 6 m) or the unit chosen. Joints on the lowest level are fixed.

@@ -321,7 +321,7 @@
       ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = light ? '#111' : '#eef';
       ctx.fillText(`${q.lbl}${q.unit ? ' [' + q.unit + ']' : ''}`, x, 22); ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = light ? '#333' : '#bcd';
       ctx.fillText(`${this.st.key} · ${d.label || ''}`, x, 38);
-      if (this.lvq && F.q.lvl) { // discrete damage levels (like the ETABS damage display)
+      if (this.lvq && F.q.lvl) { // discrete damage levels 
         const lv = F.q.lvl, cnt = (this.mvCnt || []).slice(0, lv.length).concat(new Array(lv.length).fill(0)).slice(0, lv.length); F.ele.forEach(v => { cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; }); if (!F.ele.size && F.frame) F.frame.forEach(fd => { const v = Math.max(...fd.vals.filter(x => x != null && isFinite(x))); if (!isFinite(v)) return; cnt[Math.round(this.band(v, 0, 1) * lv.length - 0.5)]++; });
         lv.slice().reverse().forEach((lab, k) => { const i = lv.length - 1 - k; ctx.fillStyle = pcol('damage', (i + 0.5) / lv.length); ctx.fillRect(x, y0 + k * 20, bw, 16); ctx.strokeStyle = light ? '#222' : '#aab'; ctx.strokeRect(x, y0 + k * 20, bw, 16); ctx.fillStyle = light ? '#111' : '#dde'; ctx.fillText(`${lab}  (${cnt[i]})`, x + bw + 6, y0 + k * 20 + 12); });
         let yy = y0 + lv.length * 20 + 14; ctx.fillStyle = light ? '#333' : '#bcd'; ctx.fillText(`max ${OS.fmt(F.max)} ×`, x, yy); yy += 15; this.drawHingeLegend(ctx, x, yy, light); return;

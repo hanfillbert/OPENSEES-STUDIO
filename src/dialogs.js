@@ -87,7 +87,7 @@
     render(); wrap.rerender = render; return wrap;
   };
 
-  // ---------- list editor (ETABS "Define …" style) ----------
+  // ---------- list editor ("Define …" style) ----------
   D.listEditor = ({ title, list, fields, make, copy, kind, extra, sel, sub, filter }) => {
     const vis = () => filter ? list.filter(filter) : list;
     let cur = (sel && vis().find(x => x.name === sel)) || vis()[0];
@@ -746,7 +746,7 @@
       });
     };
     draw();
-    D.open('Define Load Pattern', h('div', {}, tb, h('div', { class: 'btns' }, btn('Add Pattern', () => { // unique name; like ETABS, a linear static load case with the same name is created too
+    D.open('Define Load Pattern', h('div', {}, tb, h('div', { class: 'btns' }, btn('Add Pattern', () => { // unique name; a linear static load case with the same name is created too
         let k = m.patterns.length + 1, n = 'LP' + k; while (m.patterns.some(p => p.name === n) || m.cases.some(c => c.name === n)) n = 'LP' + (++k);
         m.patterns.push({ name: n, type: 'Other', sw: 0 }); m.cases.push({ name: n, type: 'LinearStatic', loads: [{ pat: n, sf: 1 }] }); draw(); A().toast(`Pattern ${n} added (+ load case ${n})`); })),
       h('div', { class: 'note' }, 'Self-weight is computed from the material (γ × volume) for patterns with a multiplier > 0. Usually only "Dead" = 1.')), null, '760px');
@@ -1125,7 +1125,7 @@
 <div class="box"><b>Workflow in one line:</b> Grids &amp; stories → <b>Materials</b> → <b>Sections</b> (→ <b>hinges</b>) → Draw / Assign → Loads → Load cases → <b>Run</b> → Post-processing / Dashboard / Excel.</div>
 
 <h4>1 · Model geometry</h4>
-<ol><li><b>File › New</b> (template) or <b>File › Open</b> an example (<code>Gedung10_…</code>, <code>Latihan_…</code>). Import ETABS .e2k / SAP2000 .s2k is in the File menu.</li>
+<ol><li><b>File › New</b> (template) or <b>File › Open</b> an example (<code>Gedung10_…</code>, <code>Latihan_…</code>). Import of .e2k / .s2k text model files is in File › Import.</li>
 <li><b>Grids &amp; stories</b>: grid coordinates and story heights. Work story by story with <b>Plan @ story</b> / <b>Elevation @ grid</b>.</li></ol>
 
 <h4>2 · Materials (Define › Materials)</h4>

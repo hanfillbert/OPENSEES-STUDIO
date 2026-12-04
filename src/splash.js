@@ -33,7 +33,7 @@
     ['1.2.1', 'Windows build fixes; OpenSeesPy 3.8 (Python 3.12) bundled and tested inside the exe.'],
     ['1.2', 'Orbit / pan / zoom tools, snapping, copy / paste / move / replicate, quick assign, Windows installer.'],
     ['1.1', 'English UI, drafting-sheet theme, plan per story and elevation per grid line.'],
-    ['1.0', 'Fiber sections, plastic hinges with ASCE 41 criteria, MVLEM walls, infill struts, isolators, pushover, NLTHA, IDA, interactive database, ETABS / SAP2000 import.']
+    ['1.0', 'Fiber sections, plastic hinges with ASCE 41 criteria, MVLEM walls, infill struts, isolators, pushover, NLTHA, IDA, interactive database, .e2k / .s2k text model import.']
   ];
   S.show = () => {
     if (document.getElementById('splash')) return;

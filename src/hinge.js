@@ -1,10 +1,10 @@
-/* OpenSees Studio — plastic-hinge acceptance criteria (IO / LS / CP) and ETABS-style hinge states.
+/* OpenSees Studio — plastic-hinge acceptance criteria (IO / LS / CP) and hinge state colours.
    Default values follow ASCE/SEI 41 (RC beams & columns: ASCE 41-17 Tables 10-7/10-8; steel beams: ASCE 41-13 Table 9-6,
    compact sections, primary components). They are starting values: check them against the standard for each member. */
 (function (G) {
   const OS = G.OS;
   const H = OS.Hinge = {};
-  // ETABS colour convention for hinge states
+  // common colour convention for hinge states
   H.levels = [['A', '#9aa4b2', 'elastic'], ['B', '#e040fb', 'yield (θp > 0)'], ['IO', '#1f4fff', '≥ IO'], ['LS', '#00b8d9', '≥ LS'], ['CP', '#16a34a', '≥ CP'], ['C', '#eab308', '≥ a (past the peak, strength drop → D)'], ['E', '#dc2626', '≥ b (collapse)']];
   H.color = Object.fromEntries(H.levels.map(([k, c]) => [k, c]));
   H.YIELD_TOL = 2e-4; // rad: plastic rotation above this counts as yielded (B)

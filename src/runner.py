@@ -1217,7 +1217,7 @@ def add_results(acc, r):
 
 
 def case_staged(c):
-    """Linear sequential construction (like ETABS 'sequential construction'): for each story level the structure up
+    """Linear sequential construction (sequential construction): for each story level the structure up
     to that level is analysed under the loads applied at that level only, and the stage results are added. New stories
     therefore start from zero displacement, so the columns of upper stories do not inherit the shortening below."""
     levels = sorted(set(round(s['z'], 6) for s in STORIES))

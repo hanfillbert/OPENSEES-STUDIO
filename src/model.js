@@ -270,7 +270,7 @@
     return bars;
   };
 
-  // ---------- templates (ETABS-like "New Model Initialization") ----------
+  // ---------- templates ("New Model Initialization") ----------
   OS.templateModel = (o) => {
     const M = OS.newEmptyModel();
     o = Object.assign({ nx: 3, ny: 3, dx: 6, dy: 6, ns: 4, h1: 4, h: 3.5, slab: 'Slab120', walls: 'core', colSec: 'K400x400', beamSec: 'B300x500', wallSec: 'Wall250', base: 'Fixed' }, o || {});
