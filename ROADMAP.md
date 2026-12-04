@@ -136,7 +136,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | C2 | IDA → fragilitas lognormal per IO/LS/CP (◐ sudah ada) + CMR, SSF, ACMR ala FEMA P695 | ✓ 1.8 (Display › FEMA P695 Collapse Margin: ŜCT, SMT, CMR, μT dari pushover, βTOT, ACMR 10/20 %; SSF diisi pengguna dari tabel P695) |
 | C3 | Sensitivitas dan Monte Carlo (f′c, fy, redaman, massa) dengan sampling LHS, banyak proses paralel | ✓ 1.8 (Analyze › Monte Carlo / Parametric Runs: LHS, statistik, korelasi Spearman; jalan paralel di app desktop atau ekspor run_all.py) |
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ✓ 1.8 (tabel tempel dari Excel: fcF, fyF, massF, zeta, mat:/sec:/shell:/case:/func: properti) |
-| C6 | Metrik kerusakan per elemen: indeks Park–Ang, energi histeresis, residual drift (◐ residual drift lantai sudah ada) | ◐ |
+| C6 | Metrik kerusakan per elemen: indeks Park–Ang, energi histeresis, residual drift (◐ residual drift lantai sudah ada) | ✓ 1.8 (tabel per elemen + per lantai/gedung berbobot energi, kontur 3D Park–Ang) |
 | C7 | Model besar dengan OpenSees paralel (OpenSeesMP / OpenSeesPy MPI): kelayakan di exe Windows perlu diuji dulu | ○ |
 | C5 | Paket validasi benchmark (Noh 2017 sudah ada; tambah benchmark PEER/NEES yang datanya terbuka) dengan laporan selisih | ◐ |
 

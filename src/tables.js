@@ -152,6 +152,17 @@
   add('Results', 'Frame forces (max |value| per element)', ({ R, r, sd }) => { const f = r && (side(r.forces, sd) || r.forcesEnv); if (!f) return { head: [], rows: [] }; const n = R.nst || 3;
     return { head: ['Frame (tag)', 'Object', 'Type', 'Section', 'L (m)', ...COMP.map(c => `|${c}| max ${/M|T/.test(c) ? '(kNm)' : '(kN)'}`)],
       rows: R.model.frames.map(fr => { const F = f[fr.tag]; if (!F) return null; return [fr.tag, fr.fid || '', fr.kind, fr.sec, fr.L, ...COMP.map((c, k) => +Math.max(...F.slice(k * n, k * n + n).map(Math.abs)).toFixed(3))]; }).filter(Boolean) }; }, { needsR: true, needsCase: true });
+  add('Results', 'Damage per member (Park–Ang, energy, residual rotation)', ({ R, r }) => { const d = OS.PostX && OS.PostX.memberDamage ? OS.PostX.memberDamage(R, r) : null;
+    if (!d) return { head: [], rows: [], note: 'Needs a nonlinear case (pushover / NLTHA) with plastic hinges.' };
+    return { head: ['Object', 'Type', 'Section', 'Story', 'Hinges', 'θp max (rad)', 'Residual θp (rad)', 'Eh (kNm·rad)', 'DI max', 'Damage', 'Hinge level'], idCol: 0,
+      rows: d.members.sort((a, b) => b.DI - a.DI).map(o => [o.fid, o.kind, o.sec, o.story, o.n, +o.tmax.toFixed(5), +o.tres.toFixed(5), +o.E.toFixed(3), +o.DI.toFixed(3), OS.PostX.diLevel(o.DI), o.lv]),
+      note: 'DI = θp,max/θpu + β·Eh/(My·θpu) per hinge (β = 0.05, θpu = b of the hinge criteria — program values, verify); the member takes its worst hinge. Residual θp = plastic rotation at the last recorded sample.' }; }, { needsR: true, needsCase: true });
+  add('Results', 'Damage per story and building (Park–Ang)', ({ R, r }) => { const d = OS.PostX && OS.PostX.memberDamage ? OS.PostX.memberDamage(R, r) : null;
+    if (!d) return { head: [], rows: [], note: 'Needs a nonlinear case (pushover / NLTHA) with plastic hinges.' };
+    const rows = d.stories.slice().reverse().map(q => [q.story, q.n, +q.E.toFixed(3), +q.DImax.toFixed(3), +q.DIw.toFixed(3), OS.PostX.diLevel(q.DIw), q.resid == null ? '' : +q.resid.toFixed(5)]);
+    rows.push(['Building', d.stories.reduce((a, q) => a + q.n, 0), +d.E.toFixed(3), +Math.max(0, ...d.stories.map(q => q.DImax)).toFixed(3), +d.DIg.toFixed(3), OS.PostX.diLevel(d.DIg), r && r.residualDrift ? +Math.max(0, ...Object.values(r.residualDrift).map(Math.abs)).toFixed(5) : '']);
+    return { head: ['Story', 'Hinges', 'Eh (kNm·rad)', 'DI max', 'DI energy-weighted', 'Damage', 'Residual drift'], rows,
+      note: 'Story / building DI = Σ Ei·DIi / Σ Ei over the hinges (Park, Ang & Wen 1987). Residual drift from the end of a time history (FEMA P-58 uses 0.2 / 0.5 / 1 / 2 % as damage-state medians — verify).' }; }, { needsR: true, needsCase: true });
   add('Results', 'Damage per story over time', ({ R, r }) => { const dm = OS.PostX && OS.PostX.damageMap ? OS.PostX.damageMap(R, r) : null;
     if (!dm) return { head: [], rows: [], note: 'Needs a nonlinear case (pushover / NLTHA) with plastic hinges.' };
     const n = dm.t.length, pick = [...new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(q => Math.round(q / 10 * (n - 1))))];

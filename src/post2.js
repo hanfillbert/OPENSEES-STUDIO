@@ -58,6 +58,22 @@
       [h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], '900px');
     setTimeout(draw, 0);
   };
+  // C6: damage per frame object (all hinges of its segments) and per story / building: max Park–Ang DI, total hysteretic energy,
+  // residual plastic rotation (last recorded sample); story and global DI as the energy-weighted average of the hinge DIs
+  // (DI = Σ Ei·DIi / Σ Ei, Park, Ang & Wen 1987). Story of a member = story of the top of its frame segment (as in the damage map).
+  X.memberDamage = (R, r) => {
+    const hg = R && R.model && R.model.hinges, hh = r && r.mon && r.mon.hingeHist; if (!hg || !hg.length || !hh) return null;
+    const sm = X.hingeSummary(r, hg), fr = {}, xyz = {}, last = hh.tp[hh.tp.length - 1] || [];
+    (R.model.frames || []).forEach(f => { fr[f.tag] = f; }); (R.model.nodes || []).forEach(n => { if (Array.isArray(n)) xyz[n[0]] = n[3]; else xyz[n.tag] = n.z; });
+    const st = (R.model.stories || []).slice().sort((a, b) => a.z - b.z), tol = 1e-3, stOf = (f) => { const z = Math.max(xyz[f.i] ?? -1e9, xyz[f.j] ?? -1e9); for (let k = 1; k < st.length; k++) if (st[k].z >= z - tol) return st[k].name; return ''; };
+    const mem = new Map(), sto = new Map(); let gE = 0, gED = 0;
+    sm.forEach((s, i) => { const f = fr[s.ele]; if (!f) return; const id = f.fid || String(s.ele), o = mem.get(id) || { fid: id, kind: f.kind, sec: f.sec, story: stOf(f), n: 0, DI: 0, E: 0, tmax: 0, tres: 0, lv: 'A', ED: 0 };
+      o.n++; o.DI = Math.max(o.DI, s.DI); o.E += s.E; o.ED += s.E * s.DI; o.tmax = Math.max(o.tmax, s.tmax); o.tres = Math.max(o.tres, Math.abs(last[i] || 0));
+      if (OS.Hinge && OS.Hinge.levels.findIndex(l => l[0] === s.lv) > OS.Hinge.levels.findIndex(l => l[0] === o.lv)) o.lv = s.lv; mem.set(id, o);
+      const q = sto.get(o.story) || { story: o.story, E: 0, ED: 0, DImax: 0, n: 0 }; q.E += s.E; q.ED += s.E * s.DI; q.DImax = Math.max(q.DImax, s.DI); q.n++; sto.set(o.story, q); gE += s.E; gED += s.E * s.DI; });
+    const stories = st.slice(1).map(x => sto.get(x.name) || { story: x.name, E: 0, ED: 0, DImax: 0, n: 0 }).map(q => Object.assign(q, { DIw: q.E > 0 ? q.ED / q.E : q.DImax, resid: r.residualDrift ? r.residualDrift[q.story] : null }));
+    return { members: [...mem.values()], stories, DIg: gE > 0 ? gED / gE : Math.max(0, ...sm.map(s => s.DI)), E: gE };
+  };
   X.diLevel = (di) => di < 0.1 ? 'No damage' : di < 0.25 ? 'Slight' : di < 0.4 ? 'Moderate' : di < 1.0 ? 'Severe' : 'Collapse';
 
   // global hysteretic/strain energy ∫V·du of the base shear against the control (roof) displacement
