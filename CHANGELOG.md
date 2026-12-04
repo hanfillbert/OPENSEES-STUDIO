@@ -1,6 +1,10 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Workflow guide (U2).** New window at Help › "Workflow Guide (step by step)…" (Ctrl+Shift+G) with eight steps: geometry, materials and sections, supports and diaphragms, gravity loads and mass, seismic, analysis, design checks, report.
+  - Each step shows done ✓, attention ! or to do ○, read from the model and the results, with a one-line reason. Examples: sections used but not defined, no live load assigned, failed load cases, the number of members that are NOT OK in the ACI / AISC design checks.
+  - Each step has buttons that open the matching dialogs. The first unfinished step is marked "next step".
+  - Test: test/wizard.js.
 - **SNI 1726 spectrum from the site (U1).** New dialog, available in two places: Define › Functions › "SNI 1726 Spectrum from Site…" and the "From site" button of a response-spectrum function.
   - Input: the mapped SS and S1, the site class (SA–SF), the risk category and TL.
   - Output: Fa and Fv (linear interpolation in Tabel 6 and Tabel 7), SMS, SM1, SDS, SD1, T0, Ts, the seismic design category (KDS from Tabel 8 and Tabel 9, and E or F when S1 ≥ 0.75 g), and the spectrum.

@@ -140,7 +140,7 @@
           ['ASCE 41 Performance Point (pushover)…', () => D.performancePoint()]]],
         ['Options', [['Display Units…', () => OS.Tables.unitsDialog(), 'Ctrl+U'], ['Dark / Light Mode', () => { OS.setTheme(OS.theme === 'dark' ? 'light' : 'dark'); }], ['Graphics', [['Colour by Section / Type', () => { this.viewer.opts.colorBy = this.viewer.opts.colorBy === 'kind' ? 'section' : 'kind'; this.viewer.dirty = true; }], ['Extruded Sections', () => { this.viewer.opts.extrude = !this.viewer.opts.extrude; this.viewer.dirty = true; }], ['Section Labels', () => { this.viewer.opts.labels = !this.viewer.opts.labels; this.viewer.dirty = true; }]]], '-',
           ['Computer: Processes & Threads…', () => D.analysisOptions()], '-', ['Show Start Page', () => OS.Splash.show()], ['Show Model Explorer', () => this.toggleLeft(), 'Ctrl+L'], ['Show Properties / Results Panel', () => this.toggleRight(), 'Ctrl+Shift+L']]],
-        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
+        ['Help', [['Quick Guide', () => D.help(), 'F1'], ['Workflow Guide (step by step)…', () => OS.Wizard.open(), 'Shift+Ctrl+G'], ['Start Screen…', () => OS.Splash.show()], '-', ['About OpenSees Studio…', () => D.about()]]],
       ];
     },
     buildMenus() {
@@ -516,6 +516,7 @@
       else if (e.ctrlKey && !e.shiftKey && k === 's') { e.preventDefault(); this.saveFile(); }
       else if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); this.saveAs(); }
       else if (e.ctrlKey && e.shiftKey && k === 'a') { e.preventDefault(); OS.Sel.showAll(); }
+      else if (e.ctrlKey && e.shiftKey && k === 'g') { e.preventDefault(); OS.Wizard.open(); }
       else if (e.ctrlKey && k === 't') { e.preventDefault(); OS.Tables.open(); }
       else if (e.ctrlKey && k === 'a') { e.preventDefault(); OS.Sel.remember(); this.selectAll(); }
       else if (e.ctrlKey && k === 'c') { e.preventDefault(); OS.Edit.copy(); }
