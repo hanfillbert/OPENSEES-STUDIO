@@ -8,6 +8,7 @@ Built into a single .exe with build_exe.bat (PyInstaller). The same executable r
 """
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -283,6 +284,26 @@ class H(BaseHTTPRequestHandler):
             os.makedirs(MODELS, exist_ok=True)
             fs = sorted((f for f in os.listdir(MODELS) if f.endswith('.json')), key=lambda f: -os.path.getmtime(os.path.join(MODELS, f)))
             return self.send(200, {'dir': MODELS, 'files': [{'name': f, 'mtime': os.path.getmtime(os.path.join(MODELS, f))} for f in fs]})
+        if u.path == '/api/versions':  # model version history (E1): newest first
+            hist, out = os.path.join(MODELS, 'history'), []
+            if os.path.isdir(hist):
+                for d in os.listdir(hist):
+                    dd = os.path.join(hist, d)
+                    if not os.path.isdir(dd):
+                        continue
+                    for f in os.listdir(dd):
+                        if f.endswith('.json'):
+                            fp = os.path.join(dd, f)
+                            out.append({'model': d, 'path': d + '/' + f, 'mtime': os.path.getmtime(fp), 'size': os.path.getsize(fp), 'reason': f.rsplit('_', 1)[-1][:-5] if '_' in f else ''})
+            out.sort(key=lambda x: -x['mtime'])
+            return self.send(200, {'dir': hist, 'files': out[:200]})
+        if u.path == '/api/version':
+            hist = os.path.realpath(os.path.join(MODELS, 'history'))
+            f = os.path.realpath(os.path.join(hist, q.get('path', '')))
+            if not f.startswith(hist + os.sep) or not os.path.exists(f):
+                return self.send(404, {'error': 'not found'})
+            with open(f, 'rb') as fh:
+                return self.send(200, fh.read(), 'application/json')
         if u.path == '/api/model':
             f = os.path.join(MODELS, os.path.basename(q.get('name', '')))
             if not os.path.exists(f):
@@ -347,6 +368,21 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(MODELS, name), 'w', encoding='utf-8') as fh:
                 fh.write(b.get('content', ''))
             return self.send(200, {'ok': True, 'path': os.path.join(MODELS, name)})
+        if u.path == '/api/autosave':  # E1: one version file per capture, the oldest beyond `keep` removed
+            safe = re.sub(r'[^\w\-]+', '_', b.get('name') or 'model')[:60] or 'model'
+            d = os.path.join(MODELS, 'history', safe)
+            os.makedirs(d, exist_ok=True)
+            reason = re.sub(r'[^a-z]+', '', (b.get('reason') or 'auto').lower())[:12] or 'auto'
+            fn = os.path.join(d, time.strftime('%Y%m%d-%H%M%S') + '_' + reason + '.json')
+            with open(fn, 'w', encoding='utf-8') as fh:
+                fh.write(b.get('content', ''))
+            fs = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=os.path.getmtime)
+            for old in fs[:max(0, len(fs) - int(b.get('keep') or 40))]:
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            return self.send(200, {'ok': True, 'path': fn})
         if u.path == '/api/open-folder':
             p = b.get('path') or HOME
             try:

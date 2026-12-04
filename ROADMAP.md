@@ -160,7 +160,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Butir | Status |
 |---|---|---|
-| E1 | Undo/redo penuh (◐ ada untuk edit model) dan autosave (◐ ada di browser storage) → autosave ke file + riwayat versi model | ◐ |
+| E1 | Undo/redo penuh (◐ ada untuk edit model) dan autosave (◐ ada di browser storage) → autosave ke file + riwayat versi model | ✓ 1.8 (File › Version History: versi tiap 5 menit bila berubah + saat Save; app desktop: file models/history, 40 terakhir; browser: 12 terakhir) |
 | E2 | Manual pengguna dan tutorial langkah demi langkah di dalam aplikasi (◐ Quick Guide sudah ada) | ◐ |
 | E3 | Library contoh kasus terorganisir (kategori: belajar, validasi, gedung, dinding, isolasi, SSI, …) yang dibuka dari aplikasi, dengan deskripsi dan hasil acuan | ○ |
 

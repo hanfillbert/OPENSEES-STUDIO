@@ -55,6 +55,7 @@
       document.addEventListener('keydown', e => this.key(e));
       document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); });
       setInterval(() => this.autosave(), 15000);
+      if (OS.Versions) OS.Versions.start(this);
       try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { this.dl = d; }, () => {}); } catch (e) { /* not in artifact frame */ }
     },
     // ---------- persistence ----------
@@ -89,7 +90,7 @@
       const D = OS.Dlg;
       return [
         ['File', [['New Model…', () => D.newModel(), 'Ctrl+N'], ['New Building Wizard (grid, sections, SNI loads and seismic)…', () => OS.BuildWiz.dialog()], ['Open…', () => this.openFile(), 'Ctrl+O'], ['Close (new empty model)…', () => D.newModel(), 'Shift+Ctrl+E'], '-',
-          ['Save', () => this.saveFile(), 'Ctrl+S'], ['Save As…', () => this.saveAs(), 'Shift+Ctrl+S'], '-',
+          ['Save', () => this.saveFile(), 'Ctrl+S'], ['Save As…', () => this.saveAs(), 'Shift+Ctrl+S'], ['Version History (autosaved versions)…', () => OS.Versions.dialog()], '-',
           ['Import', [['Text model file (.e2k / .s2k)…', () => OS.Import.dialog()], ['DXF drawing (lines, polylines, 3D faces)…', () => OS.Import.dxfDialog()], ['Analysis results (.json)…', () => this.importResults()]]],
           ['Export', [['OpenSeesPy script (.py)…', () => (D.exportPy || D.runDialog)()], ['Model tables to Excel…', () => OS.Tables.open()]]], '-',
           ['Create Video', [['Step animation (MP4 / WebM)…', () => OS.PostX.animate()], ['Response dashboard video…', () => { if (this.mode !== 'post') this.setMode('post'); if (this.R) OS.Dash.open(); }]]],
@@ -562,7 +563,7 @@
         return;
       }
       const b = data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }); const a = h('a', { href: URL.createObjectURL(b), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
-    saveFile() { this.download((this.M.name || 'model') + '.oss.json', JSON.stringify(this.M, null, 1), 'application/json'); this.toast('Model saved (download)'); },
+    saveFile() { this.download((this.M.name || 'model') + '.oss.json', JSON.stringify(this.M, null, 1), 'application/json'); this.toast('Model saved (download)'); if (OS.Versions) OS.Versions.capture(this.M, 'save').catch(() => {}); },
     pickFile(accept, cb) { const i = h('input', { type: 'file', accept, style: { display: 'none' }, onchange: () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(r.result, f.name); r.readAsText(f); i.remove(); } }); document.body.append(i); i.click(); },
     saveAs() {
       const D = OS.Dlg, o = { name: this.M.name || 'model' };
