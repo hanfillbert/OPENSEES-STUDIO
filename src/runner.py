@@ -222,6 +222,7 @@ SCUTS = m.get('cuts', [])   # user section cuts, piers, spandrels (the story-she
 INFILLS = m.get('infills', [])
 SHSPR = m.get('shearSprings', [])   # shear-critical columns: drift at shear / axial failure (Elwood & Moehle 2005)
 BRBS = m.get('brbs', [])   # buckling-restrained braces: max elongation / shortening (m) from the end-joint displacements
+EBFL = m.get('ebfLinks', [])   # EBF shear links: max link rotation = shear-spring deformation / e
 JTSPR = m.get('jointSprings', [])   # RC joints: rotational joint shear springs (ASCE 41-17 joint strength)
 HLEV = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
 YIELD_TOL = 2e-4
@@ -965,6 +966,8 @@ class Rec:
         self.cmx, self.cmn = {}, {}
         if BRBS:
             self.brb = [[0.0, 0.0] for _ in BRBS]
+        if EBFL:
+            self.lnk = [0.0] * len(EBFL)
         if SHSPR or JTSPR:
             self.shmax, self.jtmax = [[0.0] * 4 for _ in SHSPR], [0.0] * len(JTSPR)
             self.mon['springFirst'] = {}
@@ -1006,6 +1009,13 @@ class Rec:
                     ui, uj = ops.nodeDisp(b['ni']), ops.nodeDisp(b['nj'])
                     d = sum((uj[k] - ui[k]) * b['ux'][k] for k in range(3))
                     mm[0], mm[1] = max(mm[0], d), min(mm[1], d)
+                except Exception:
+                    pass
+        if EBFL:
+            for q, l in enumerate(EBFL):
+                try:
+                    ua, ub = ops.nodeDisp(l['node']), ops.nodeDisp(l['dup'])
+                    self.lnk[q] = max(self.lnk[q], abs(sum((ub[k] - ua[k]) * l['uy'][k] for k in range(3))) / l['e'])
                 except Exception:
                     pass
         if SHSPR or JTSPR:
@@ -1080,6 +1090,8 @@ class Rec:
             o['hingeMax'] = [rnd(v, 4) for v in self.hmax]
         if INFILLS:
             o['infMin'] = [rnd(v, 4) for v in self.imin]
+        if EBFL:
+            o['linkRot'] = [rnd(v, 6) for v in self.lnk]
         if BRBS:
             o['brbDef'] = [[rnd(a, 6), rnd(b, 6)] for a, b in self.brb]
         if SHSPR or JTSPR:
@@ -2119,7 +2131,7 @@ def write_results(results, combos, tests, t0, final):
                      'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
                      'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
-                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR, 'brbs': BRBS,
+                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR, 'brbs': BRBS, 'ebfLinks': EBFL,
                      'fiberNp': FIBER, 'monitors': MON,
                      'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,

@@ -268,6 +268,12 @@
     return { head: ['Brace', 'Section', 'Asc (mm²)', 'L (m)', 'Lysc (m)', 'KF', 'Pysc = Fy·Asc (kN)', 'Tmax = ωRyPysc (kN)', 'Cmax = βωRyPysc (kN)', 'Max elongation (mm)', 'Max shortening (mm)', 'Core strain tension (%)', 'Core strain compression (%)', 'Ductility Δ/Δby'], rows,
       note: 'Core strain ≈ brace deformation / yielding core length (elastic end segments neglected); Δby = Fy·L/(KF·Es). Adjusted brace strengths per AISC 341-16 §F4.2a with ω and β from qualification tests (not assumed by the program). ' +
         'Compare the strains / ductility with the qualified test values of the BRB product (AISC 341-16 Chapter K3). ' + (rows.length ? '' : 'No BRB in these results (Truss section › BRB = yes).') }; }, { needsR: true, needsCase: true });
+  T.add('Results', 'Element Output', 'EBF shear links: link rotation', ({ R, r }) => {
+    const ll = (R && R.model && R.model.ebfLinks) || [], g = (r && r.linkRot) || [];
+    const rows = ll.map((l, i) => { const v = g[i]; return [l.fid, l.sec, l.e, l.Vp, l.Mp, l.rho, l.type, l.Ry, r4(l.Ry * l.Vp), v == null ? '' : r4(v), l.gCap, v == null ? '' : r4(v / l.gCap), v == null ? '' : v <= l.gCap ? 'OK' : 'NG']; });
+    return { head: ['Link', 'Section', 'e (m)', 'Vp = 0.6FyAlw (kN)', 'Mp = FyZ (kNm)', 'ρ = e·Vp/Mp', 'Type', 'Ry', 'Spring yield RyVp (kN)', 'Max link rotation γ (rad)', 'Limit (rad)', 'γ / limit', 'Check'], rows,
+      note: 'AISC 341-16 §F3.5b Vp = 0.6FyAlw, Alw = (d − 2tf)tw (axial force in the link assumed ≤ 0.15Py); §F3.4a link rotation ≤ 0.08 rad for e ≤ 1.6Mp/Vp, ≤ 0.02 rad for e ≥ 2.6Mp/Vp, linear between. ' +
+        'Model: shear spring (Steel01, Ks = G·Alw/e, yield RyVp, hardening ratio program default 0.03) in series with the link member, whose own section carries the flexure. γ = spring shear deformation / e (envelope over the case); the elastic flexural part is not included. ' + (rows.length ? '' : 'No EBF links in these results (ISteel beam section › EBF shear link = yes).') }; }, { needsR: true, needsCase: true });
   T.add('Results', 'Structure Output', 'Progressive collapse: column removal', ({ R }) => {
     const rows = []; Object.entries((R && R.cases) || {}).forEach(([k, r]) => { const q = r.removal; if (!q) return;
       const hm = r.hingeMax || [], hs = (R.model.hinges || []), lv = { CP: 0, E: 0 }; hm.forEach((v, i) => { const ac = (hs[i] || {}).ac; if (!ac) return; const tp = Math.abs(v); if (tp > (ac.CP || 1e9)) lv.CP++; if (tp > (ac.b || 1e9)) lv.E++; });

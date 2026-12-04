@@ -139,6 +139,17 @@
     const K = E * (Ww * tp ** 3 / 12) / La * 1e-6, Mp = Ww * tp * tp * Fy / 4 * 1e-6;   // kNm/rad, kNm
     return { tp, Lw, W, Ww, La, Fy, K, Mp };
   };
+  // ---------- EBF shear link (F7) ----------
+  // AISC 341-16 §F3.5b: Vp = 0.6·Fy·Alw, Alw = (d − 2tf)·tw, Mp = Fy·Z (Pr/Pc ≤ 0.15 assumed); §F3.4a link rotation limit
+  // 0.08 rad for e ≤ 1.6Mp/Vp, 0.02 rad for e ≥ 2.6Mp/Vp, linear between. The link is the beam member flagged as a link; a shear spring
+  // (local 2) in series at its i end: Ks = G·Alw/e, yield Ry·Vp, hardening ratio b (program default 0.03).
+  OS.EbfLink = (sec, st, e) => {
+    if (sec.shape !== 'ISteel' || !(e > 0)) return null;
+    const Fy = +st.fy || 250, Ry = +(sec.linkRy || st.Ry || 1.0), E = +st.E || 200000, G = E / (2 * (1 + (+(st.nu ?? 0.3))));
+    const Alw = (sec.d - 2 * sec.tf) * sec.tw, Z = sec.bf * sec.tf * (sec.d - sec.tf) + sec.tw * (sec.d - 2 * sec.tf) ** 2 / 4;
+    const Vp = 0.6 * Fy * Alw / 1000, Mp = Fy * Z * 1e-6, rho = e * Vp / Mp, gCap = rho <= 1.6 ? 0.08 : rho >= 2.6 ? 0.02 : 0.08 - (rho - 1.6) * 0.06;
+    return { Fy, Ry, Alw, Vp, Mp, e, rho, gCap, type: rho <= 1.6 ? 'shear' : rho >= 2.6 ? 'flexure' : 'intermediate', Ks: G * 1000 * Alw * 1e-6 / e, b: +(sec.linkB ?? 0.03) };
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -682,6 +693,15 @@
       (A.gussets = A.gussets || []).push({ ele: zl, node: tag, fid, end, sec: sec.name, tp: g.tp, Ww: +g.Ww.toFixed(1), La: g.La, K: +g.K.toFixed(1), Mp: +g.Mp.toFixed(2) });
       return dup;
     };
+    const linkNode = (tag, axes, sec, si, f) => {
+      const L = V.len(V.sub(P(f.j), P(f.i))), k = OS.EbfLink(sec, si.mat, L); if (!k) { warnOnce('ebf', 'EBF shear links need an ISteel section; other members are ignored.'); return tag; }
+      const mt = umat('Steel01', [+(k.Ry * k.Vp).toPrecision(8), +k.Ks.toPrecision(8), k.b]);
+      const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === 2 ? mt : relMat.rigid); dirs.push(d); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, orient: [...axes.x, ...axes.y].map(v => +v.toFixed(8)), role: 'ebflink' });
+      (A.ebfLinks = A.ebfLinks || []).push({ ele: zl, node: tag, dup, fid: f.id, sec: sec.name, e: +L.toFixed(4), Vp: +k.Vp.toFixed(1), Mp: +k.Mp.toFixed(1), rho: +k.rho.toFixed(3), type: k.type, gCap: +k.gCap.toFixed(4), Ry: k.Ry, uy: axes.y.map(v => +v.toFixed(8)) });
+      return dup;
+    };
     // RC beam-column joint without (or with few) hoops (X2): rotational spring at the beam end (scissors-type, in series with the beam),
     // strength from the joint shear strength of ASCE 41-17 §10.4.2.3: Vjn = λ·γ·√f′c·Aj (psi) = 0.083·λ·γ·√f′c·Aj (MPa, mm²),
     // γ (Table 10-12): ρ″ < 0.003: interior with / without transverse beams 12 / 10, exterior 8 / 6, knee 4; ρ″ ≥ 0.003: 20 / 15, 15 / 12, 8.
@@ -746,6 +766,7 @@
         let hzI = null, hzJ = null;
         if (si.bsTag && isCol) { if (endI && isSupport(f.i)) ni = bondNode(ni, axes, si, f.id); if (endJ && isSupport(f.j)) nj = bondNode(nj, axes, si, f.id); }
         else if (s0.bondSlip === 'ya' && endI && !si.bsTag) warnOnce('bs', 'Bond-slip springs need RC sections with Fiber behavior on vertical columns; other members are ignored.');
+        if (s0.ebfLink === 'ya' && f.kind === 'Beam' && endI) ni = linkNode(ni, axes, s0, si, f);
         if (s0.gusset === 'ya' && s0.buckle === 'ya' && si.fiberTag) { if (endI) ni = gussetNode(ni, axes, s0, si, f.id, 'i'); if (endJ) nj = gussetNode(nj, axes, s0, si, f.id, 'j'); }
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
         else if (s0.semiRigid === 'ya' && f.kind === 'Beam') { if (endI) ni = srNode(ni, axes, s0, f.id); if (endJ) nj = srNode(nj, axes, s0, f.id); }

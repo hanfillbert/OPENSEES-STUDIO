@@ -353,6 +353,8 @@
         ['brbOmega', 'Strain-hardening adjustment ω (tests)', 'num', 'from qualification tests', o => o.brb === 'ya'], ['brbBeta', 'Compression adjustment β (tests)', 'num', 'from qualification tests', o => o.brb === 'ya'],
         ['buckle', 'Buckling brace (imperfection + corotational)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber'],
         ['nSub', 'Sub-elements', 'num', '', o => o.behavior === 'Fiber' && o.buckle === 'ya'], ['impRatio', 'Initial imperfection L / …', 'num', '', o => o.behavior === 'Fiber' && o.buckle === 'ya'],
+        ['ebfLink', 'EBF shear link (this beam member is the link)', 'select', ['tidak', 'ya'], o => o.shape === 'ISteel' && o.behavior !== 'Truss'],
+        ['linkRy', 'Ry of the link steel', 'num', 'default from the material or 1.0', o => o.ebfLink === 'ya'], ['linkB', 'Shear hardening ratio', 'num', 'default 0.03 (program default)', o => o.ebfLink === 'ya'],
         ['gusset', 'Gusset plates at the brace ends (out-of-plane spring)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber' && o.buckle === 'ya'],
         ['gusTp', 'Gusset thickness tp', 'num', 'mm', o => o.gusset === 'ya'], ['gusLw', 'Connection length Lw (Whitmore)', 'num', 'mm', o => o.gusset === 'ya'],
         ['gusW', 'Connection width W', 'num', 'mm (0 = brace width)', o => o.gusset === 'ya'], ['gusLavg', 'Average free length of the gusset Lavg', 'num', 'mm', o => o.gusset === 'ya'],

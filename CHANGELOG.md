@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **EBF shear links (F7).** ISteel beam members can be flagged as an eccentrically braced frame link: a shear spring (Steel01, Ks = G·Alw/e, yield Ry·Vp) in series at the i end, with Vp = 0.6FyAlw and Mp = FyZ (AISC 341-16 §F3.5b). The runner records the link rotation; table "EBF shear links: link rotation" checks it against the §F3.4a limit (0.08 / 0.02 rad, interpolated). Test: test/ebflink.js.
+
 - **Brace gusset plates and fracture (F6).** Buckling braces get a "gusset plates" option: an out-of-plane rotational spring at each end (Hsiao, Lehman & Roeder 2012) with Whitmore width Ww = W + 2Lw·tan30°, Kθ = E(Ww·tp³/12)/Lavg and Mp = Ww·tp²·Fy/4; the initial camber then points out of the frame plane. zeroLength springs accept an orientation. Table "Brace gusset plates and fracture" lists the springs, KL/r, w/t and the fatigue (fracture) parameters. Test: test/gusset.js (peak compression 384 kN with gussets vs 707 kN with rigid ends).
 
 - **Local buckling of steel plates in fiber sections (F5).** ISteel / Box fiber sections get a "local buckling" option: flanges and web use a Hysteretic envelope that peaks at min(Fy, σcr) (elastic plate buckling, k = 0.43 / 4.0), starts buckling at εlb = max(εy, σcr/E) and drops to a residual (program defaults 0.2 at 4·εlb, editable). Combines with the existing low-cycle fatigue wrapper. Table "Local buckling of steel plates". Test: test/localbuckle.js.
