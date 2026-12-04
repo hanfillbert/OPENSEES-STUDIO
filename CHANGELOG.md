@@ -1,6 +1,10 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Soil springs for soil–structure interaction (B4).** Link / support-spring DOFs now offer PySimple1 (lateral p–y), QzSimple1 (end bearing q–z) and TzSimple1 (side friction t–z) (Boulanger et al. 1999).
+  - Inputs: soil type (clay / sand), ultimate capacity per spring, y50 / z50, and drag ratio Cd or suction.
+  - A DOF with ult ≤ 0 or y50 ≤ 0 is dropped with a warning. A joint moving down loads the bearing side of QzSimple1.
+  - Capacities come from the geotechnical design. Test: test/soilsprings.js: under gravity the settlement is small and on the bearing side, and the pushover base shear is capped by Σpult (240 kN).
 - **Bond-slip at column bases (B3).** New option on RC Fiber column sections: *bond-slip spring at supported column ends*.
   - **Element:** a zeroLengthSection (unit length, local x along the column) sits between the support and the column, with rigid transverse springs so the column does not slide.
   - **Rebar fibers:** Bond_SP01 (Zhao & Sritharan 2007) with Sy = 2.54[db/8437 · fy/√f′c · (2α+1)]^(1/α) + 0.34 mm (α = 0.4), Su = 35Sy, b = 0.4 and R = 0.7 (editable within the published ranges).

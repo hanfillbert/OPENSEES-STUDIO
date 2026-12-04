@@ -742,6 +742,12 @@
         else if (d.type === 'ElasticPP') t = umat('ElasticPP', [+d.k, (+d.fy) / (+d.k)]);
         else if (d.type === 'Gap') t = umat('ElasticPPGap', [+d.k, -(+d.fy || 1e10), -(+d.gap || 0)]);
         else if (d.type === 'CompressionOnly') t = umat('ENT', [+d.k]);
+        // soil springs (B4): PySimple1 soilType pult Y50 Cd c · QzSimple1 qzType qult Z50 suction c · TzSimple1 tzType tult z50 c (c = 0, damping from the analysis)
+        else if (/^(Py|Qz|Tz)Simple1$/.test(d.type)) {
+          const ty = (+d.soil === 2) ? 2 : 1, ult = +d.ult, y50 = +d.y50;
+          if (!(ult > 0 && y50 > 0)) { warnings.push(`Link ${lp.name}: ${d.type} needs ult > 0 and y50 / z50 > 0 — DOF ignored.`); return; }
+          t = d.type === 'PySimple1' ? umat('PySimple1', [ty, ult, y50, +(d.cd ?? 0.3) || 0, 0]) : d.type === 'QzSimple1' ? umat('QzSimple1', [ty, ult, y50, Math.min(0.1, Math.max(0, +d.cd || 0)), 0]) : umat('TzSimple1', [ty, ult, y50, 0]);
+        }
         else t = umat('Elastic', [+d.k]);
         mats.push(t); dirs.push(k + 1);
       });
