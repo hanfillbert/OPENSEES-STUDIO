@@ -151,7 +151,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | D5 | Retrofit: jaket beton, bracing baja, FRP sebagai usulan pada model (perbandingan sebelum/sesudah tidak dikerjakan, permintaan pengguna) | ✓ 1.8 (Design › Retrofit Proposal: jaket, FRP, bracing pada elemen terpilih) |
 | D6 | Heatmap kerusakan per lantai (rotasi sendi / regangan beton terhadap waktu) | ✓ 1.8 (Display › Damage Heatmap per Story: θp/θCP sendi per lantai; regangan beton belum) |
 | D8 | Impor SAP2000/ETABS (.s2k/.e2k): ◐ geometri, material, penampang, tumpuan sudah ada → tambah beban, load case, kombinasi | ✓ 1.8 (pola beban, beban joint/frame/area, kasus linear static + modal, kombinasi Linear/Envelope; sisanya dilaporkan) |
-| D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ◐ |
+| D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ✓ 1.8 (File › New Building Wizard: bentang berbeda, kolom bawah/atas, beban hidup per fungsi SNI 1727, spektrum + kombinasi SNI 1726) |
 | D10 | Laporan proyek siap serah bergaya konsultan (Word/PDF: cover, tabel SNI, gambar); ◐ laporan HTML/PDF sudah ada | ◐ |
 | D11 | Pemeriksaan kinerja ASCE 41 per elemen: status lolos/gagal + usulan retrofit (◐ status sendi IO/LS/CP sudah ada) | ◐ |
 | D7 | Staged construction (◐ sudah ada: zmax per tahap) — P-Δ selama konstruksi dan laporan | ✓ 1.8 (cek P-Δ per tahap dengan beban notional, θ per lantai, tabel + bab laporan) |

@@ -88,7 +88,7 @@
     menuDef() {
       const D = OS.Dlg;
       return [
-        ['File', [['New Model…', () => D.newModel(), 'Ctrl+N'], ['Open…', () => this.openFile(), 'Ctrl+O'], ['Close (new empty model)…', () => D.newModel(), 'Shift+Ctrl+E'], '-',
+        ['File', [['New Model…', () => D.newModel(), 'Ctrl+N'], ['New Building Wizard (grid, sections, SNI loads and seismic)…', () => OS.BuildWiz.dialog()], ['Open…', () => this.openFile(), 'Ctrl+O'], ['Close (new empty model)…', () => D.newModel(), 'Shift+Ctrl+E'], '-',
           ['Save', () => this.saveFile(), 'Ctrl+S'], ['Save As…', () => this.saveAs(), 'Shift+Ctrl+S'], '-',
           ['Import', [['Text model file (.e2k / .s2k)…', () => OS.Import.dialog()], ['DXF drawing (lines, polylines, 3D faces)…', () => OS.Import.dxfDialog()], ['Analysis results (.json)…', () => this.importResults()]]],
           ['Export', [['OpenSeesPy script (.py)…', () => (D.exportPy || D.runDialog)()], ['Model tables to Excel…', () => OS.Tables.open()]]], '-',
