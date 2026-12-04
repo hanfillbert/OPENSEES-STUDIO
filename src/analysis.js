@@ -162,6 +162,13 @@
     const ar = lnmm / h, cls = ar >= 4 ? 'beam (§18.6)' : ar < 2 ? 'diagonal bars required if Vu > 0.33√f′c·Acw' : 'diagonal or beam';
     return { fc, fy, h, b, Acw, Avd, yd, alpha, Vd, Vmax, Vn, over, Vlim: 0.33 * Math.sqrt(fc) * Acw / 1000, ar, cls, Ks: Ec / 2.4 * 1000 * Acw * 1e-6 / ln, b1: 0.01 };
   };
+  // columns standing on the edge of a wall panel (both ends are wall-area joints): with Hinge / Elastic behaviour their axial stiffness stays
+  // elastic, so they carry the wall overturning as unlimited tension / compression and the pushover base shear keeps rising (B7)
+  OS.wallEdgeColumns = (M) => {
+    const wn = new Set((M.areas || []).filter(a => a.kind === 'Wall').flatMap(a => a.nodes));
+    if (!wn.size) return [];
+    return (M.frames || []).filter(f => f.kind === 'Column' && wn.has(f.i) && wn.has(f.j)).filter(f => { const s = (M.frameSections || []).find(x => x.name === f.sec); return s && (s.behavior === 'Hinge' || s.behavior === 'Elastic'); }).map(f => f.id);
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -762,6 +769,7 @@
       return dup;
     };
     const gravityVecLoad = (dir, w) => dir === 'X' ? [w, 0, 0] : dir === 'Y' ? [0, w, 0] : dir === 'Z' ? [0, 0, w] : [0, 0, -w];
+    { const we = OS.wallEdgeColumns(M); if (we.length) warnings.push(`${we.length} column(s) stand on wall edges with Hinge / Elastic behaviour: their axial force stays elastic, so they resist the wall overturning without limit (pushover base shear keeps rising). Use a Fiber section for these boundary columns, or leave them out where the wall boundary zone already models them (Analyze › Check Model selects them).`); }
     const frameEleOf = {};
     M.frames.forEach(f => {
       const segs = frameSegs[f.id]; if (!segs) return;
@@ -1168,6 +1176,7 @@
     if (fd.length) add('warning', `${new Set(fd).size} frames share both end joints with another frame (drawn twice?): stiffness and self-weight are counted twice.`, [...new Set(fd)]);
     // concrete strength entered with a sign: the dialogs expect f′c positive (the program sends compression negative to OpenSees)
     M.materials.filter(m => m.type === 'Concrete' && !(+m.fc > 0)).forEach(m => add('error', `Material ${m.name}: f′c = ${m.fc} — enter f′c as a positive number (MPa); compression is made negative for OpenSees automatically.`));
+    { const we = OS.wallEdgeColumns(M); if (we.length) add('warning', `${we.length} column(s) on wall edges have Hinge / Elastic behaviour: their axial force is elastic and takes the wall overturning without limit. Give them a Fiber section (boundary column) or remove them where the wall boundary zone models them.`, we); }
     if (A) {
       // DOFs with no stiffness: nodes reached only by trusses / translational springs, rotations not restrained
       const types = {}; A.elements.forEach(e => e.nodes.forEach(n => { (types[n] = types[n] || new Set()).add(e.type === 'zeroLength' && e.dirs && !e.dirs.some(d => d > 3) ? 'ztrans' : e.type); }));

@@ -61,7 +61,13 @@ const hingeOf = (secName, t, MM) => {
 hingeOf('K700', { nu: 0.20, sTie: 100, legsX: 4, L: 3.5, n: 10, thu: 0.2, axis: 'z' });
 hingeOf('K600', { nu: 0.12, sTie: 100, legsX: 4, L: 3.5, n: 10, thu: 0.2, axis: 'z' });
 hingeOf('B400x700', { nu: 0.0, sTie: 125, legsX: 2, L: 7.0, n: 10, thu: 0.2, axis: 'z' });
-A_.notes = 'Exercise: 10-storey RC frame + perimeter shear walls (MVLEM_3D). Beams/columns: elastic members with lumped IMK plastic hinges ' +
+// boundary columns on the wall edges as FIBER elements (B7): with lumped hinges their axial force would stay elastic and resist the wall
+// overturning without limit — the pushover base shear then kept rising to about 0.9W
+const fiberBE = (MM) => { const ids = new Set(OS.wallEdgeColumns(MM)); ['K700', 'K600'].forEach(n => { const s = MM.frameSections.find(x => x.name === n), c = OS.clone(s);
+  delete c.hingeMat; delete c.hingeType; MM.frameSections.push(Object.assign(c, { name: n + '-BE', behavior: 'Fiber', mod: { A: 1, I2: 1, I3: 1, J: 1 } })); });
+  MM.frames.forEach(f => { if (ids.has(f.id)) f.sec += '-BE'; }); return ids.size; };
+console.log('A: boundary columns as fiber', fiberBE(A_));
+A_.notes = 'Exercise: 10-storey RC frame + perimeter shear walls (MVLEM_3D). Columns on the wall edges are fiber elements (boundary columns, axial–flexure interaction). Other beams/columns: elastic members with lumped IMK plastic hinges ' +
   '(ModIMKPeakOriented, Haselton & Deierlein 2008; axial ratio assumed 0.20 for K700, 0.12 for K600). NLTHA El Centro 1940 N-S (unscaled), Rayleigh 5 %. Units kN-m-s.';
 
 // B — fiber beams and columns
@@ -81,8 +87,10 @@ E_.notes = 'Exercise: 10-storey RC moment frame WITHOUT shear walls (5x3 bays @ 
 
 // C / D — same buildings, walls as nonlinear layered shells (ASDShellQ4 + LayeredShell, ASDConcrete3D) instead of MVLEM_3D
 const shellWalls = (M0, title) => { const M = JSON.parse(JSON.stringify(M0)); M.name = title;
-  Object.assign(M.shellSections.find(s => s.kind === 'Wall'), { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D', rhoV: 0.0035, rhoH: 0.0035, rhoB: 0.025, bFrac: 0.15, confK: 1.2, nCore: 4 });
-  M.settings.meshSize = 1.0; M.notes = M0.notes.replace('MVLEM_3D', 'layered shells ASDShellQ4 + ASDConcrete3D, boundary zones 0.15 Lw with 2.5 %'); return M; };
+  Object.assign(M.shellSections.find(s => s.kind === 'Wall'), { model: 'ShellLayered', shellEle: 'ASDShellQ4', ndModel: 'ASDConcrete3D', ndImplex: true, rhoV: 0.0035, rhoH: 0.0035, rhoB: 0.025, bFrac: 0.15, confK: 1.2, nCore: 4 });
+  // IMPL-EX (B7): with the implicit ASDConcrete3D the El Centro NLTHA of model D stopped at t = 2.745 s (Newton could not follow the wall
+  // cracking even with sub-steps and relaxed tolerance); with -implex it runs through (the step size then controls the accuracy)
+  M.settings.meshSize = 1.0; M.notes = M0.notes.replace('MVLEM_3D', 'layered shells ASDShellQ4 + ASDConcrete3D (IMPL-EX), boundary zones 0.15 Lw with 2.5 %'); return M; };
 const C_ = shellWalls(A_, 'Gedung 10 lantai - shear wall SHELL - sendi plastis'), D_ = shellWalls(B_, 'Gedung 10 lantai - shear wall SHELL - fiber');
 const outName = { a: 'SendiPlastis', b: 'Fiber', c: 'SendiPlastis_DindingShell', d: 'Fiber_DindingShell', e: 'RangkaTanpaDinding_SendiPlastis' };
 for (const [k, M] of [['a', A_], ['b', B_], ['c', C_], ['d', D_], ['e', E_]]) {
