@@ -27,6 +27,8 @@
     return { x, y, z, vecxz: z };
   };
 
+  // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
+  OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   const MPA = 1000; // MPa -> kN/m²
 
   // RC sections with Behavior = Hinge and "Automatic IMK from this section": (re)generate IMK_<section> before building
@@ -405,7 +407,12 @@
     // (v, f′c in MPa), then a linear drop to the residual strength over an extra drift (program defaults 2 % and 0.2Vn — calibrate; a steeper drop can snap back and stop a pushover).
     // Simplified: the drift limit is turned into a spring deformation by subtracting the elastic flexural drift Vn·L³/(12EI);
     // it does not track the total drift during the analysis as the LimitState material does.
-    const shearNode = (tag, axes, sec, si, Lc) => {
+    // Axial failure after shear failure (X2): the drift at axial failure of Elwood & Moehle (2005, shear-friction model),
+    // Δa/L = (4/100)·(1 + tan²θ) / (tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65° (critical crack angle), P = axial load, Ast = tie legs parallel to
+    // the shear at spacing s, dc = core depth parallel to the shear. It is checked after the run against the column drift (the runner tracks it),
+    // and reported as a collapse flag — the column is not removed from the model (no element removal / LimitState material).
+    const axialDrift = OS.axialFailDrift;   // P in N, s / dc in mm, Ast in mm², fyt in MPa
+    const shearNode = (tag, axes, sec, si, Lc, bot) => {
       const mat = si.mat, fc = +mat.fc || 30, rbt = OS.matByName(M, sec.tieMat || sec.rebarMat) || { fy: 420 }, fyt = +rbt.fy || 420;
       const b = +sec.b, hh = +sec.h, cov = +sec.cover || 40, dt = +sec.tie || 10, db = +sec.dia || 19, st = +sec.sTie || 100;
       const nuP = Math.max(0, +(sec.shNu ?? 0.2)), Ag = b * hh, Nu = nuP * Ag * fc, Atie = Math.PI * dt * dt / 4;
@@ -416,7 +423,8 @@
         const drift = Math.max(0.01, 0.03 + 4 * rho2 - v / (40 * Math.sqrt(fc)) - nuP / 40);
         const Ks = G * (5 / 6) * (Ag * 1e-6) / Lc, e1 = 0.98 * Vn / Ks, df = Vn * Lc ** 3 / (12 * E * Ieff);
         const e2 = Math.max(1.05 * e1, drift * Lc - df), e3 = e2 + (+(sec.shDeg ?? 0.02)) * Lc, r = +(sec.shRes ?? 0.2);
-        return { Vn: +Vn.toFixed(2), drift: +drift.toFixed(4), Ks, args: [0.98 * Vn, e1, Vn, e2, r * Vn, e3, -0.98 * Vn, -e1, -Vn, -e2, -r * Vn, -e3, 0.5, 0.5, 0, 0, 0] };
+        const dc = depth - 2 * cov - dt, adrift = Math.max(drift, axialDrift(Nu, st, Av, fyt, dc));
+        return { Vn: +Vn.toFixed(2), drift: +drift.toFixed(4), adrift: +adrift.toFixed(4), e2, Ks, args: [0.98 * Vn, e1, Vn, e2, r * Vn, e3, -0.98 * Vn, -e1, -Vn, -e2, -r * Vn, -e3, 0.5, 0.5, 0, 0, 0] };
       };
       const dy = dirInfo(hh, b, +(sec.legsX ?? 2), I.y), dz = dirInfo(b, hh, +(sec.legsY ?? 2), I.z);   // V2 along local y (depth h), V3 along local z (depth b)
       const pickT = (v) => { const a = v.map(Math.abs); return 1 + a.indexOf(Math.max(...a)); };
@@ -424,7 +432,8 @@
       const t2 = pickT(axes.y), t3 = pickT(axes.z), m2 = umat('Hysteretic', dy.args.map(x => +x.toPrecision(8))), m3 = umat('Hysteretic', dz.args.map(x => +x.toPrecision(8)));
       const mats = [], dirs = []; for (let k = 1; k <= 6; k++) { mats.push(k === t2 ? m2 : k === t3 ? m3 : relMat.rigid); dirs.push(k); }
       const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'shear' });
-      (A.shearSprings = A.shearSprings || []).push({ ele: zl, sec: sec.name, L: +Lc.toFixed(3), Vn2: dy.Vn, Vn3: dz.Vn, drift2: dy.drift, drift3: dz.drift });
+      (A.shearSprings = A.shearSprings || []).push({ ele: zl, sec: sec.name, L: +Lc.toFixed(3), Vn2: dy.Vn, Vn3: dz.Vn, drift2: dy.drift, drift3: dz.drift,
+        adrift2: dy.adrift, adrift3: dz.adrift, ni: bot, nj: tag, dup, g2: t2 - 1, g3: t3 - 1, e2: [+dy.e2.toPrecision(6), +dz.e2.toPrecision(6)], P: +(Nu / 1000).toFixed(1) });
       return dup;
     };
     // steel panel zone (scissors model with the Krawinkler / Gupta trilinear backbone) at a beam end framing into a steel I-column
@@ -443,6 +452,42 @@
       const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === d3 ? mt : relMat.rigid); dirs.push(d); }
       A.elements.push({ tag: ++eTag, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'panelzone' });
       A.panelZones = A.panelZones || []; A.panelZones.push({ node: tag, My: +M1.toFixed(2), gy: +gy.toExponential(4), Vp: +Vp.toFixed(1) });
+      return dup;
+    };
+    // RC beam-column joint without (or with few) hoops (X2): rotational spring at the beam end (scissors-type, in series with the beam),
+    // strength from the joint shear strength of ASCE 41-17 §10.4.2.3: Vjn = λ·γ·√f′c·Aj (psi) = 0.083·λ·γ·√f′c·Aj (MPa, mm²),
+    // γ (Table 10-12): ρ″ < 0.003: interior with / without transverse beams 12 / 10, exterior 8 / 6, knee 4; ρ″ ≥ 0.003: 20 / 15, 15 / 12, 8.
+    // Aj = hc (column depth parallel to the beam) × bj, bj = min(bc, bb + hc). The beam moment at joint shear failure follows from
+    // Vj = ΣMb/jd − Vcol with Vcol ≈ ΣMb/Hc:  ΣMb = Vjn / (1/jd − 1/Hc), jd = 0.875·d of the beam; an interior joint shares ΣMb between its two beams.
+    // Backbone (Hysteretic, moment–joint shear angle): elastic to 0.98Mj at γ1 = Vjn/(Gc·Aj), Mj at γ1 + a, residual c·Mj at γ1 + b
+    // (a, b, c = section inputs, program defaults 0.005, 0.02 rad and 0.2 — of the order of the ASCE 41 values for nonconforming joints, verify for the case).
+    const jtNode = (tag, axes, beamSec, fr) => {
+      const c = coord[tag], near = (id) => V.len(V.sub(P(id), c)) < 1e-3;
+      const cols = M.frames.filter(o => o.kind === 'Column' && (near(o.i) || near(o.j)));
+      const below = cols.find(o => { const top = P(o.i)[2] > P(o.j)[2] ? o.i : o.j; return near(top); }), above = cols.find(o => o !== below);
+      const col = below || above, cs = col && M.frameSections.find(x => x.name === col.sec);
+      if (!cs || cs.shape !== 'RectRC' || beamSec.shape !== 'RectRC') { warnOnce('jt', 'Joint shear springs apply only to rectangular RC beams framing into rectangular RC columns; other ends are ignored.'); return tag; }
+      const bx = axes.x, beams = M.frames.filter(o => o.kind === 'Beam' && o !== fr && (near(o.i) || near(o.j)));
+      const dir = (o) => { const a = P(o.i), b = P(o.j), d = V.sub(b, a), L = V.len(d) || 1; return d.map(v => v / L); };
+      const inPlane = beams.filter(o => Math.abs(V.dot(dir(o), bx)) > 0.9).length, transverse = beams.filter(o => Math.abs(V.dot(dir(o), bx)) < 0.1).length;
+      const rho = +(beamSec.jRho ?? 0), conf = rho >= 0.003, interior = inPlane >= 1, withT = interior ? transverse >= 2 : transverse >= 1;
+      const type = !above && !interior ? 'knee' : interior ? 'interior' : 'exterior';
+      const gamma = type === 'knee' ? (conf ? 8 : 4) : type === 'interior' ? (conf ? (withT ? 20 : 15) : (withT ? 12 : 10)) : (conf ? (withT ? 15 : 12) : (withT ? 8 : 6));
+      const cax = OS.frameAxes(P(col.i), P(col.j), col.kind, col.angle), alongH = Math.abs(V.dot(cax.y, bx)) >= Math.abs(V.dot(cax.z, bx));
+      const hc = alongH ? +cs.h : +cs.b, bc = alongH ? +cs.b : +cs.h, bj = Math.min(bc, +beamSec.b + hc), Aj = hc * bj;
+      const cm = getMat(cs.mat), fc = +cm.fc || 30, Vjn = 0.083 * gamma * Math.sqrt(fc) * Aj / 1000;   // kN
+      const dB = (+beamSec.h) - (+beamSec.cover || 40) - (+beamSec.tie || 10) - (+beamSec.dia || 19) / 2, jd = 0.875 * dB / 1000;
+      const Lcol = (o) => o ? V.len(V.sub(P(o.j), P(o.i))) : 0, Hc = above && below ? (Lcol(above) + Lcol(below)) / 2 : Lcol(col);
+      const sumMb = Vjn / Math.max(1e-6, 1 / jd - (Hc > jd ? 1 / Hc : 0)), Mj = interior ? sumMb / 2 : sumMb;
+      const G = (+cm.E || 4700 * Math.sqrt(fc)) * MPA / 2.4, g1 = Math.max(1e-5, Vjn / (G * Aj * 1e-6));
+      const a = +(beamSec.jA ?? 0.005), b = Math.max(a * 1.05 + 1e-4, +(beamSec.jB ?? 0.02)), r = +(beamSec.jC ?? 0.2);
+      const mt = umat('Hysteretic', [0.98 * Mj, g1, Mj, g1 + a, r * Mj, g1 + b, -0.98 * Mj, -g1, -Mj, -g1 - a, -r * Mj, -g1 - b, 0.5, 0.25, 0, 0, 0].map(x => +(+x).toPrecision(8)));
+      const dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const pick = (v) => { const q = v.map(Math.abs); return 4 + q.indexOf(Math.max(...q)); }, d3 = pick(axes.z);
+      const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === d3 ? mt : relMat.rigid); dirs.push(d); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'joint' });
+      (A.jointSprings = A.jointSprings || []).push({ ele: zl, node: tag, dup, fid: fr.id, col: col.id, type, withT, conf, gamma, Aj: Math.round(Aj), fc, Vjn: +Vjn.toFixed(1),
+        Mj: +Mj.toFixed(1), g1: +g1.toExponential(3), gFail: +(g1 + a).toPrecision(4), gRes: +(g1 + b).toPrecision(4), dof: d3 });
       return dup;
     };
     const gravityVecLoad = (dir, w) => dir === 'X' ? [w, 0, 0] : dir === 'Y' ? [0, w, 0] : dir === 'Z' ? [0, 0, w] : [0, 0, -w];
@@ -471,7 +516,8 @@
         // concentrated (lumped) plastic hinges: zeroLength with the hinge material on the local M3/M2 rotations
         let hzI = null, hzJ = null;
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
-        if (endJ && s0.shearSpring === 'ya' && s0.shape === 'RectRC' && isCol && s0.behavior !== 'Truss') nj = shearNode(nj, axes, s0, si, V.len(V.sub(P(f.j), P(f.i))));
+        else if (s0.jointSpring === 'ya' && f.kind === 'Beam') { if (endI) ni = jtNode(ni, axes, s0, f); if (endJ) nj = jtNode(nj, axes, s0, f); }
+        if (endJ && s0.shearSpring === 'ya' && s0.shape === 'RectRC' && isCol && s0.behavior !== 'Truss') { nj = shearNode(nj, axes, s0, si, V.len(V.sub(P(f.j), P(f.i))), segs[0].i); A.shearSprings[A.shearSprings.length - 1].fid = f.id; }
         else if (endJ && s0.shearSpring === 'ya' && !(s0.shape === 'RectRC' && isCol)) warnOnce('shsp', 'Shear springs are made only for vertical columns with rectangular RC sections.');
         if (!si.fiberTag && s0.behavior === 'Hinge') {
           if (endI && s0.hingeEnds !== 'j') { hzI = hingeNode(ni, axes, s0); ni = hzI.node; }

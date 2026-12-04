@@ -220,6 +220,8 @@ TRUSS = {e['tag'] for e in m['elements'] if e['type'] in ('Truss', 'corotTruss')
 MVLEM = m.get('mvlem', [])
 SCUTS = m.get('cuts', [])   # user section cuts, piers, spandrels (the story-shear cuts are CUTS below)
 INFILLS = m.get('infills', [])
+SHSPR = m.get('shearSprings', [])   # shear-critical columns: drift at shear / axial failure (Elwood & Moehle 2005)
+JTSPR = m.get('jointSprings', [])   # RC joints: rotational joint shear springs (ASCE 41-17 joint strength)
 HLEV = ['A', 'B', 'IO', 'LS', 'CP', 'C', 'E']
 YIELD_TOL = 2e-4
 FIBER_TAGS = sorted(FIBER)
@@ -904,6 +906,24 @@ def hinge_level(tp, ac):
     return lv
 
 
+def spring_state():
+    """Per shear spring: [column drift 2, column drift 3, spring deformation 2, spring deformation 3] (drift = relative
+    displacement of the column end joints / L in the global direction of local 2 / 3); per joint spring: |joint shear angle| (rad)."""
+    sh, jt = [], []
+    for s in SHSPR:
+        try:
+            ui, uj, ud = ops.nodeDisp(s['ni']), ops.nodeDisp(s['nj']), ops.nodeDisp(s['dup'])
+            sh.append([abs(uj[s['g2']] - ui[s['g2']]) / s['L'], abs(uj[s['g3']] - ui[s['g3']]) / s['L'], abs(uj[s['g2']] - ud[s['g2']]), abs(uj[s['g3']] - ud[s['g3']])])
+        except Exception:
+            sh.append([0.0, 0.0, 0.0, 0.0])
+    for j in JTSPR:
+        try:
+            jt.append(abs(ops.nodeDisp(j['dup'], j['dof']) - ops.nodeDisp(j['node'], j['dof'])))
+        except Exception:
+            jt.append(0.0)
+    return sh, jt
+
+
 def base_vec():
     ops.reactions()
     return [-sum(ops.nodeReaction(t, k + 1) for t in BASE_NODES) for k in range(3)]
@@ -921,6 +941,9 @@ class Rec:
         if INFILLS:
             self.imin = [0.0] * len(INFILLS)
         self.cmx, self.cmn = {}, {}
+        if SHSPR or JTSPR:
+            self.shmax, self.jtmax = [[0.0] * 4 for _ in SHSPR], [0.0] * len(JTSPR)
+            self.mon['springFirst'] = {}
         if HINGES:
             self.hevery = max(1, n // 400)
             self.mon['hingeHist'] = {'i': [0], 'tp': [[0.0] * len(HINGES)], 'M': [[0.0] * len(HINGES)]}
@@ -953,6 +976,21 @@ class Rec:
         if (k + 1) % self.severy == 0 or k == self.n - 1:
             print('@@S ' + json.dumps({'c': PROG['case'], 'k': k + 1, 'x': rnd(x), 'ux': top['ux'] if top else 0.0, 'uy': top['uy'] if top else 0.0,
                                        'vx': rnd(V[0]), 'vy': rnd(V[1]), 'it': CONV[-1][0] if CONV else 0, 'hw': CONV[-1][2] if CONV else 0}), flush=True)
+        if SHSPR or JTSPR:
+            sh, jt = spring_state()
+            self.shmax = [[max(a, b) for a, b in zip(p, q)] for p, q in zip(self.shmax, sh)]
+            self.jtmax = [max(a, b) for a, b in zip(self.jtmax, jt)]
+            sf = self.mon['springFirst']
+            # shear failure: the spring passes the end of its plateau, or the column drift passes the Elwood & Moehle shear-failure drift
+            # (the total-drift criterion of the model); axial failure only after shear failure (envelope values, so the order holds)
+            shf = [p[2] > s['e2'][0] or p[3] > s['e2'][1] or p[0] > s['drift2'] or p[1] > s['drift3'] for p, s in zip(self.shmax, SHSPR)]
+            ev = {'shear': any(shf),
+                  'axial': any(f and (p[0] > s['adrift2'] or p[1] > s['adrift3']) for f, p, s in zip(shf, self.shmax, SHSPR)),
+                  'joint': any(v > j['gFail'] for v, j in zip(jt, JTSPR))}
+            for key, hit in ev.items():
+                if hit and key not in sf:
+                    sf[key] = {'x': rnd(x), 'i': len(self.mon['x']) - 1}
+                    log('  %s failure first reached at %s = %s' % (key, self.xname, rnd(x)))
         hp, inf = None, None
         if INFILLS:
             inf = infill_strain()
@@ -1010,6 +1048,8 @@ class Rec:
             o['hingeMax'] = [rnd(v, 4) for v in self.hmax]
         if INFILLS:
             o['infMin'] = [rnd(v, 4) for v in self.imin]
+        if SHSPR or JTSPR:
+            o['springMax'] = {'shear': [[rnd(v, 6) for v in p] for p in self.shmax], 'joint': [rnd(v, 6) for v in self.jtmax]}
         return o
 
 
@@ -1947,7 +1987,7 @@ def write_results(results, combos, tests, t0, final):
                      'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
                      'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
-                     'infills': INFILLS, 'mvlem': MVLEM,
+                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR,
                      'fiberNp': FIBER, 'monitors': MON,
                      'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,

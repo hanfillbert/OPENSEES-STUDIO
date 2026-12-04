@@ -80,6 +80,17 @@
     return { head: ['Joint (analysis tag)', 'X (m)', 'Y (m)', 'Z (m)', 'Story', 'My (kNm)', 'γy (rad)', 'Vp (kN)'], rows,
       note: 'Steel panel zones (Krawinkler scissors model) at joints where a beam with *panel zone = yes* frames into an I column. ' + (rows.length ? '' : 'None in this model.') }; });
 
+  T.add('Model', 'Property Definitions', 'Joint shear spring definitions (old RC joints)', ({ m }) => { const a = T.ana(), js = a.jointSprings || [];
+    const rows = js.map(j => { const n = a.nodes.find(q => q[0] === j.node) || []; return [j.fid, j.col, storyOf(m, n[3] ?? 0), j.type, yn(j.withT), j.conf ? '≥ 0.003' : '< 0.003', j.gamma, j.Aj, j.fc, j.Vjn, j.Mj, j.g1, j.gFail, j.gRes]; });
+    return { head: ['Beam', 'Column', 'Story', 'Joint type', 'Transverse beams', 'ρ″', 'γ (psi)', 'Aj (mm²)', 'f′c (MPa)', 'Vjn (kN)', 'Mj at beam end (kNm)', 'γ elastic (rad)', 'γ at strength loss (rad)', 'γ residual (rad)'], rows,
+      note: 'ASCE 41-17 §10.4.2.3: Vjn = λγ√f′c·Aj (psi; ×0.083 in MPa), γ from Table 10-12, Aj = hc × min(bc, bb + hc). Beam moment at joint failure ΣMb = Vjn/(1/jd − 1/Hc), jd = 0.875d, shared by the two beams of an interior joint. ' +
+        'The transverse-beam condition is simplified (two transverse beams for an interior joint, one for an exterior joint). ' + (rows.length ? '' : 'No joint shear springs (Section › Old RC joint › joint shear spring = yes).') }; });
+  T.add('Model', 'Property Definitions', 'Shear-critical columns: shear and axial failure drifts', ({ m }) => { const a = T.ana(), ss = a.shearSprings || [];
+    const rows = ss.map(s => { const n = a.nodes.find(q => q[0] === s.nj) || []; return [s.fid ?? '', s.sec, storyOf(m, n[3] ?? 0), s.L, s.P, s.Vn2, s.Vn3, s.drift2, s.drift3, s.adrift2, s.adrift3]; });
+    return { head: ['Column', 'Section', 'Story', 'L (m)', 'P (kN)', 'Vn2 (kN)', 'Vn3 (kN)', 'Shear failure drift 2', 'Shear failure drift 3', 'Axial failure drift 2', 'Axial failure drift 3'], rows,
+      note: 'Shear failure: Elwood & Moehle (2005) Δs/L = 3/100 + 4ρ″ − v/(40√f′c) − P/(40Ag f′c) ≥ 1/100. Axial failure (shear-friction model, Elwood & Moehle 2005): Δa/L = (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°, P from the axial load ratio of the section. ' +
+        'Axial failure is a check after the run (collapse flag); the column is not removed from the model. ' + (rows.length ? '' : 'No shear springs (Section › shear spring at the column top = yes).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });
@@ -191,6 +202,17 @@
       for (let k = 0; k < n; k++) rows.push([s, fr.fid || '', fr.tag, fr.sec, +(fr.L * k / (n - 1)).toFixed(3), ...COMP.map((c, q) => F[q * n + k])]); });
     return { head: ['Story', 'Object', 'Element (tag)', 'Section', 'Station (m)', 'P (kN)', 'V2 (kN)', 'V3 (kN)', 'T (kNm)', 'M2 (kNm)', 'M3 (kNm)'], rows,
       note: 'Internal forces at the output stations of each analysis element (from end I), local axes; P + = tension. Time history / pushover: values at the end of the case, or the envelope of |value| when only the envelope is stored.' }; };
+  T.add('Results', 'Element Output', 'Non-ductile failure check: column shear / axial, joint shear', ({ R, r }) => {
+    const sp = r && r.springMax, md = (R && R.model) || {}, rows = [];
+    if (!sp) return { head: [], rows: [], note: 'Only nonlinear cases with shear springs or joint shear springs record this check.' };
+    const zOf = (tag) => ((md.nodes || []).find(q => q[0] === tag) || [])[3];
+    (md.shearSprings || []).forEach((s, i) => { const v = sp.shear[i] || [0, 0, 0, 0], d = Math.max(v[0], v[1]), sh = v[2] > s.e2[0] || v[3] > s.e2[1] || v[0] > s.drift2 || v[1] > s.drift3, ax = sh && (v[0] > s.adrift2 || v[1] > s.adrift3);
+      rows.push([s.fid ?? '', 'column', storyOf(M(), zOf(s.nj) ?? 0), r4(d), `${s.drift2} / ${s.drift3}`, `${s.adrift2} / ${s.adrift3}`, ax ? 'AXIAL FAILURE (collapse risk)' : sh ? 'shear failure' : 'OK']); });
+    (md.jointSprings || []).forEach((j, i) => { const g = sp.joint[i] || 0;
+      rows.push([j.fid, 'joint ' + j.type, storyOf(M(), zOf(j.node) ?? 0), r4(g), j.gFail, j.gRes, g > j.gRes ? 'JOINT AT RESIDUAL' : g > j.gFail ? 'joint shear failure' : 'OK']); });
+    const fs = (r.mon && r.mon.springFirst) || {}, first = Object.keys(fs).map(k => `${k} at ${r.mon.xname || 'step'} = ${fs[k].x}`).join(', ');
+    return { head: ['Object', 'Kind', 'Story', 'Max drift / joint shear angle', 'Shear failure drift 2 / 3 · joint γ loss', 'Axial failure drift 2 / 3 · joint γ residual', 'Status'], rows,
+      note: 'Column drift = relative displacement of the column end joints / L per direction (max over the case). Shear failure when the column drift passes the shear-failure drift or the shear spring passes the end of its plateau; axial failure (Elwood & Moehle 2005) is checked only after shear failure. ' + (first ? 'First reached: ' + first + '.' : 'No failure reached in this case.') }; }, { needsR: true, needsCase: true });
   T.add('Results', 'Element Output', 'Element forces: columns', elemForces('Column'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: beams', elemForces('Beam'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
   T.add('Results', 'Element Output', 'Element forces: braces', elemForces('Brace'), { needsR: true, needsCase: true, idCol: 1, story: (r, st) => r[0] === st });
