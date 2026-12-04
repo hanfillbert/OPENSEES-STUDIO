@@ -124,6 +124,12 @@
         'Nominal values (no φ). Itr is the transformed section with the concrete below the neutral axis cracked; Ilb is the lower bound of the Commentary to §I3.2. Elastic / Hinge members use the chosen I along their whole length (in reality the cracked negative-moment ends are softer; program simplification). ' +
         'Fiber members get a slab patch on top of the steel I with full interaction (partial composite only reduces Mn+ in this table). Concrete in deck ribs is ignored. Do not also model the same slab as shells with bending stiffness, or it is counted twice. ' + (rows.length ? '' : 'None (ISteel › composite beam = yes).') }; });
 
+  T.add('Model', 'Property Definitions', 'Local buckling of steel plates', ({ m }) => { const a = T.ana(), rows = [];
+    (a.localBuckle || []).forEach(q => q.plates.forEach(p => rows.push([q.sec, p.part, p.slender, p.scr, p.peak, p.ey, p.elb, +(p.elb / p.ey).toFixed(2), p.res, p.eres])));
+    return { head: ['Section', 'Plate', 'b/t', 'σcr elastic (MPa)', 'Peak compression (MPa)', 'εy', 'Onset strain εlb', 'εlb/εy', 'Residual / peak', 'Strain at residual'], rows,
+      note: 'Fiber steel plates in compression: σcr = k·π²E/(12(1−ν²))(t/b)², k = 0.43 for I flanges (b = bf/2), 4.0 for webs and box walls (clear width). Program model: stress peaks at min(Fy, σcr), local buckling starts at εlb = max(εy, σcr/E), then the stress drops linearly to the residual. ' +
+        'This is a simple strain-based model; calibrate the residual and drop against tests or ASCE 41 / AISC 341 limits for the slenderness used. Tension keeps the material hardening. ' + (rows.length ? '' : 'None (ISteel / Box fiber section › local buckling = yes).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

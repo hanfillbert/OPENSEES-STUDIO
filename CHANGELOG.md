@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **Local buckling of steel plates in fiber sections (F5).** ISteel / Box fiber sections get a "local buckling" option: flanges and web use a Hysteretic envelope that peaks at min(Fy, σcr) (elastic plate buckling, k = 0.43 / 4.0), starts buckling at εlb = max(εy, σcr/E) and drops to a residual (program defaults 0.2 at 4·εlb, editable). Combines with the existing low-cycle fatigue wrapper. Table "Local buckling of steel plates". Test: test/localbuckle.js.
+
 - **Composite steel beams with the slab (F4).** ISteel sections get a "composite beam" option: slab concrete, tc, deck rib height, beff (auto min(L/4, spacing) per AISC 360 §I3.1a), shear studs (Qn per §I8.2a, partial composite) and slab rebar. Table "Composite beams (steel + slab)" lists Mp, Mn+ (§I3.2a), Mn− (§I3.2b), Is, Itr and the Commentary lower bound Ilb. Elastic/Hinge members use the chosen I; Fiber members get a slab patch above the top flange (full interaction). Test: test/compbeam.js (Mn+ 600 vs Mp 321 kNm; frame Vmax 2035 vs 1530 kN).
 
 - **Composite sections CFT / SRC (F3).** Section option for concrete-filled steel tubes (fill material, confinement factor) and steel sections encased in concrete (encI). Elastic stiffness uses EIeff per AISC 360 I2 (C3 for CFT, C1 for SRC); fiber sections place the steel shape as patches and the concrete as a grid that skips the steel. New table "Composite sections (CFT / SRC)". Test: test/composite.js (CFT pushover Vmax 1668 kN vs hollow tube 1466 kN).

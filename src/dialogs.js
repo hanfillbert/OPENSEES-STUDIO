@@ -370,6 +370,8 @@
         ['srK', 'Initial stiffness Rki', 'num', 'kNm/rad', o => o.semiRigid === 'ya' && o.srModel !== 'points'], ['srMu', 'Ultimate moment Mu (power) / reference M0 (Richard–Abbott)', 'num', 'kNm', o => o.semiRigid === 'ya' && o.srModel !== 'points'],
         ['srN', 'Shape parameter n', 'num', 'default 1.5', o => o.semiRigid === 'ya' && o.srModel !== 'points'], ['srKp', 'Plastic stiffness Rkp (Richard–Abbott)', 'num', 'kNm/rad', o => o.semiRigid === 'ya' && o.srModel === 'richard-abbott'],
         ['srPts', 'Three M–θ points: θ1 M1; θ2 M2; θ3 M3', 'text', null, o => o.semiRigid === 'ya' && o.srModel === 'points'],
+        ['localBuckle', 'Local buckling of flanges / web (fiber)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber' && ['ISteel', 'Box'].includes(o.shape)],
+        ['lbRes', 'Residual stress after local buckling / peak', 'num', 'default 0.2 (program default)', o => o.localBuckle === 'ya'], ['lbDrop', 'Strain at the residual / onset strain', 'num', 'default 4 (program default)', o => o.localBuckle === 'ya'],
         ['fatigue', 'Low-cycle fatigue (steel)', 'select', ['tidak', 'ya'], o => o.behavior === 'Fiber' && ['ISteel', 'Box', 'Pipe'].includes(o.shape)],
         ['fatE0', 'ε0 (Uriz-Mahin 0.191)', 'num', '', o => o.fatigue === 'ya'], ['fatM', 'm (−0.458)', 'num', '', o => o.fatigue === 'ya'],
         ['elem', 'Fiber element formulation', 'select', ['force', 'disp'], o => o.behavior === 'Fiber'],

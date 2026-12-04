@@ -110,6 +110,25 @@
         MnPos: pos.Mn * 1e-6, ypPos: pos.yp, Mp: Mp * 1e-6, MnNeg: neg.Mn * 1e-6, Asr, Is, Itr, Ilb, Iuse, pick, ytop, yb };
     },
   };
+  // ---------- local buckling of steel plates in fiber sections (F5) ----------
+  // Elastic plate buckling σcr = k·π²E/(12(1 − ν²))·(t/b)² (k = 0.43 outstanding flange, 4.0 plate supported on both edges, Timoshenko & Gere).
+  // Program model (verify against tests for the shape used): compression envelope peaks at min(Fy, σcr), holds to the onset strain
+  // εlb = max(εy, σcr/E), then drops linearly to res·peak at drop·εlb (defaults res 0.2, drop 4); tension keeps the steel hardening.
+  OS.LocalBuckle = {
+    plates(s) {   // [{part, b, t, k}] in mm
+      if (s.shape === 'ISteel') return [{ part: 'flange', b: s.bf / 2, t: +s.tf, k: 0.43 }, { part: 'web', b: s.d - 2 * s.tf, t: +s.tw, k: 4.0 }];
+      if (s.shape === 'Box') return [{ part: 'flange', b: s.b - 2 * s.t, t: +s.t, k: 4.0 }, { part: 'web', b: s.d - 2 * s.t, t: +s.t, k: 4.0 }];
+      return [];
+    },
+    env(st, pl, s) {
+      const E = +st.E || 200000, Fy = +st.fy || 250, nu = +(st.nu ?? 0.3), bh = +(st.b ?? 0.01), ey = Fy / E;
+      const scr = pl.k * Math.PI ** 2 * E / (12 * (1 - nu * nu)) * (pl.t / pl.b) ** 2, peak = Math.min(Fy, scr), ep = peak / E;
+      const elb = Math.max(ep * 1.01, scr / E), res = +(s.lbRes ?? 0.2), drop = Math.max(1.5, +(s.lbDrop ?? 4));
+      const e2 = 0.05, f2 = Fy * (1 + bh * (e2 / ey - 1));
+      return { part: pl.part, slender: +(pl.b / pl.t).toFixed(2), scr, peak, ep, elb, eres: drop * elb, res, ey, Fy,
+        args: [Fy, ey, f2, e2, f2, 0.2, -peak, -ep, -peak, -elb, -res * peak, -drop * elb, 1, 1, 0, 0, 0] };
+    },
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -286,22 +305,29 @@
           patches.push({ kind: 'circ', mat: core, nc: 16, nr: 6, yc: 0, zc: 0, ri: 0, ro: R - c, a1: 0, a2: 360 });
           patches.push({ kind: 'circ', mat: cov, nc: 16, nr: 2, yc: 0, zc: 0, ri: R - c, ro: R, a1: 0, a2: 360 });
         } else {
-          let st = steelMat(mat);
-          if (s.fatigue === 'ya') st = umat('Fatigue', [st, '-E0', +(s.fatE0 ?? 0.191), '-m', +(s.fatM ?? -0.458)]); // low-cycle fatigue (Uriz & Mahin)
+          const fat = (t) => s.fatigue === 'ya' ? umat('Fatigue', [t, '-E0', +(s.fatE0 ?? 0.191), '-m', +(s.fatM ?? -0.458)]) : t; // low-cycle fatigue (Uriz & Mahin)
+          let st = fat(steelMat(mat)), stF = st, stW = st;
+          if (s.localBuckle === 'ya' && (s.shape === 'ISteel' || s.shape === 'Box')) {   // plate local buckling (F5): Hysteretic envelope per plate
+            const ev = OS.LocalBuckle.plates(s).map(pl => OS.LocalBuckle.env(mat, pl, s));
+            // stresses (|x| > 1) in MPa → kN/m², strains unchanged; the pinch/damage tail (1, 1, 0, 0, 0) stays as is
+            const conv = (e) => { const a = e.args.slice(); [0, 2, 4, 6, 8, 10].forEach(i => { a[i] = +(a[i] * MPA).toPrecision(8); }); return fat(umat('Hysteretic', a)); };
+            stF = conv(ev[0]); stW = conv(ev[1]);
+            (A.localBuckle = A.localBuckle || []).push({ sec: name, plates: ev.map(e => ({ part: e.part, slender: e.slender, scr: +e.scr.toFixed(0), peak: +e.peak.toFixed(0), elb: +e.elb.toFixed(5), ey: +e.ey.toFixed(5), eres: +e.eres.toFixed(5), res: e.res })) });
+          }
           if (s.shape === 'ISteel') {
             const d = s.d * mm, bf = s.bf * mm, tf = s.tf * mm, tw = s.tw * mm;
-            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - tf, z1: -bf / 2, y2: d / 2, z2: bf / 2 });
-            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -bf / 2, y2: -d / 2 + tf, z2: bf / 2 });
-            patches.push({ kind: 'rect', mat: st, ny: 10, nz: 1, y1: -d / 2 + tf, z1: -tw / 2, y2: d / 2 - tf, z2: tw / 2 });
+            patches.push({ kind: 'rect', mat: stF, ny: 2, nz: 8, y1: d / 2 - tf, z1: -bf / 2, y2: d / 2, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: stF, ny: 2, nz: 8, y1: -d / 2, z1: -bf / 2, y2: -d / 2 + tf, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: stW, ny: 10, nz: 1, y1: -d / 2 + tf, z1: -tw / 2, y2: d / 2 - tf, z2: tw / 2 });
             if (info.cbeam) { const c = info.cbeam; // slab above the top flange (local y up for beams), full interaction; ribs ignored
               patches.push({ kind: 'rect', mat: concreteMat(getMat(s.slabMat), 1), ny: 6, nz: 8, y1: c.yb * mm, z1: -c.beff * mm / 2, y2: c.ytop * mm, z2: c.beff * mm / 2 });
               if (c.Asr > 0) fibers.push([(c.yb + c.tc / 2) * mm, 0, c.Asr * mm * mm, steelMat((s.compRebarMat && getMat(s.compRebarMat)) || { name: 'cbRebar', type: 'Rebar', model: 'Steel02', fy: 420, E: 200000 })]); }
           } else if (s.shape === 'Box') {
             const d = s.d * mm, b = s.b * mm, t = s.t * mm;
-            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - t, z1: -b / 2, y2: d / 2, z2: b / 2 });
-            patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -b / 2, y2: -d / 2 + t, z2: b / 2 });
-            patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: -b / 2, y2: d / 2 - t, z2: -b / 2 + t });
-            patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: b / 2 - t, y2: d / 2 - t, z2: b / 2 });
+            patches.push({ kind: 'rect', mat: stF, ny: 2, nz: 8, y1: d / 2 - t, z1: -b / 2, y2: d / 2, z2: b / 2 });
+            patches.push({ kind: 'rect', mat: stF, ny: 2, nz: 8, y1: -d / 2, z1: -b / 2, y2: -d / 2 + t, z2: b / 2 });
+            patches.push({ kind: 'rect', mat: stW, ny: 8, nz: 1, y1: -d / 2 + t, z1: -b / 2, y2: d / 2 - t, z2: -b / 2 + t });
+            patches.push({ kind: 'rect', mat: stW, ny: 8, nz: 1, y1: -d / 2 + t, z1: b / 2 - t, y2: d / 2 - t, z2: b / 2 });
             if (info.comp) patches.push({ kind: 'rect', mat: concreteMat(getMat(s.fillMat), +s.fillConfK || 1), ny: 10, nz: 8, y1: -d / 2 + t, z1: -b / 2 + t, y2: d / 2 - t, z2: b / 2 - t });
           } else if (s.shape === 'Pipe') {
             const ro = s.D * mm / 2, ri = ro - s.t * mm;
