@@ -58,11 +58,11 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | # | Butir | R/P | Status |
 |---|---|---|---|
 | G1 | Pustaka material baja OpenSees 3.8 lengkap untuk gedung: Steel4 (isotropik + kinematik), UVCuniaxial (Hartloper–de Castro–Lignos), Dodd_Restrepo dan ReinforcingSteel dengan tekuk tulangan (DMBuck/GABuck) dan fatigue untuk tulangan, SteelFractureDI (fraktur bresing), Hardening — hanya yang benar-benar ada di OpenSees 3.8 (dicek dengan OpenSeesPy 3.8) | R/P | ✓ 1.8 (SteelBRB tidak dipakai karena tidak terdokumentasi; BRB memakai Steel4) |
-| G2 | Label desain ACI 318-19 / AISC 360-16 di menu, tabel dan laporan (pengecekan lama dipertahankan) | P | ○ |
+| G2 | Label desain ACI 318-19 / AISC 360-16 di menu, tabel dan laporan (pengecekan lama dipertahankan) | P || ✓ 1.8 (menu, tabel dan laporan memakai ACI 318-19 / AISC 360-16, label SNI sebagai "identical to") |
 | G3 | Desain otomatis balok beton SRPMK (ACI 318-19 §9, §18.6): tulangan atas/bawah per ujung–tengah, sengkang, syarat daktail | P | ✓ 1.8 (2 lapis tulangan) |
 | G4 | Desain otomatis kolom beton (ACI 318-19 §10, §18.7): tulangan memanjang dari P–M–M, sengkang Ash, kolom kuat–balok lemah 1,2 | P | ✓ 1.8 |
 | G5 | Desain otomatis baja (AISC 360-16 Ch. E/F/G/H + AISC 341-16 SMF/SCBF): profil teringan dari database yang lolos, rasio kekompakan seismik, SCWB, kelangsingan bresing | P | ✓ 1.8 |
-| G6 | Hasil desain → model nonlinear satu klik: fiber beton terkekang Mander dari sengkang hasil desain, sendi IMK otomatis, fiber baja Steel02/Steel4/UVC; siklus desain–analisis ulang sampai stabil | R/P | ◐ 1.8 (satu klik ke fiber/sendi; siklus ulang masih manual) |
+| G6 | Hasil desain → model nonlinear satu klik: fiber beton terkekang Mander dari sengkang hasil desain, sendi IMK otomatis, fiber baja Steel02/Steel4/UVC; siklus desain–analisis ulang sampai stabil | R/P | ✓ 1.8 (satu klik ke fiber/sendi; siklus desain–analisis ulang otomatis di Design › Optimize Design, H4) |
 | G7 | Laporan desain (per elemen, rasio, tulangan / profil terpilih) siap cetak | P | ✓ (di dalam I3: ringkasan + lampiran) |
 
 ## Fase H — melengkapi alur desain → kinerja (permintaan 3 Des 2026, setelah fase G)
@@ -115,7 +115,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ✓ |
 | X4 | Material eksisting: faktor pengetahuan κ ASCE 41 §6.2.4, input hasil uji hammer / core / tarik tulangan → nilai material harapan | P | ✓ |
 | X5 | Kriteria penerimaan ASCE 41 per elemen lengkap (lentur, geser, aksial; terkontrol deformasi / gaya) + usulan retrofit (tanpa perbandingan sebelum/sesudah) | P | ✓ |
-| X6 | Analisis keruntuhan dengan element removal (= B6) | R/P | ○ |
+| X6 | Analisis keruntuhan dengan element removal (= B6) | R/P || ✓ 1.8 (sama dengan B6: case ColumnRemoval) |
 
 ## Fase U — kemudahan all-in-one (permintaan 3 Des 2026)
 
