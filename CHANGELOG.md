@@ -1,6 +1,13 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Two-way slab and foundation design, ACI 318-19 (H6).** New Design menu entries and tables:
+  - **Two-way slab design:** shell moments of the design combinations are rotated to global X / Y and turned into Wood–Armer top / bottom moments. Each slab gets As per metre with As,min (Table 8.6.1.1), spacing ≤ min(2h, 450 mm), and a bar proposal.
+  - **Punching shear** at columns without beams (§22.6): interior / edge / corner positions detected from the slab around the column; vc from Table 22.6.5.2 with λs. A depth proposal is given when a check fails. Unbalanced moment transfer is not included (stated).
+  - **Foundation design** (Design › Foundation Design), one per supported column:
+    - Isolated square footings: size from the service D + L and the net allowable soil pressure; depth from two-way and one-way shear (Eq. 22.5.5.1(c)); flexure at the column face.
+    - Or pile caps: pile count from the service load and the pile capacity, standard layouts at 3D spacing, punching, one-way shear and flexure from the pile reactions.
+  - The runner now writes the area id of each shell element; older results are matched by element position. Test: test/slabfound.js (hand checks plus a 2 × 2-bay flat-plate run with OpenSeesPy).
 - **Design optimization by design – analysis iterations (H4).** Design › Optimize Design (desktop program, local OpenSees) repeats a cycle until nothing changes or the iteration limit is reached:
   - It runs the linear cases (static, modal, response spectrum), auto-designs every member (least RC reinforcement, lightest steel profile that passes ACI 318-19 / AISC 360-16 + 341-16) and applies the result.
   - Sizes then change in these cases:

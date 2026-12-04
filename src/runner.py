@@ -1943,7 +1943,7 @@ def write_results(results, combos, tests, t0, final):
            'meta': {'name': m['name'], 'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'runtime': round(time.time() - t0, 2), 'opensees': str(ver),
                     'modelHash': m.get('hash', '')},
            'model': {'nodes': m['nodes'], 'frames': [{k: f[k] for k in ('tag', 'i', 'j', 'fid', 'sec', 'kind', 'L', 'axes')} for f in m['frames']],
-                     'shells': [{'tag': s['tag'], 'nodes': s['nodes'], 'kind': s['kind']} for s in m['shells']],
+                     'shells': [{'tag': s['tag'], 'nodes': s['nodes'], 'kind': s['kind'], 'aid': s.get('aid')} for s in m['shells']],
                      'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
                      'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
