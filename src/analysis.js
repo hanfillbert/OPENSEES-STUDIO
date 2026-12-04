@@ -92,6 +92,7 @@
   };
   OS.buildAnalysis = (M) => {
     const warnings = OS.syncAutoHinges(M).concat(OS.validateModel(M));
+    if (OS.Exist) OS.Exist.warnings(M).forEach(w => warnings.push(w));   // existing materials (ASCE 41-17): knowledge level, test scatter
     const S = M.settings || {};
     const g = S.g || 9.81, mesh = Math.max(0.1, +S.meshSize || 1);
     const A = {

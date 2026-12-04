@@ -106,7 +106,7 @@
           ['Show Axes', () => { this.viewer.opts.axes = !this.viewer.opts.axes; this.viewer.dirty = true; }], ['Show Grid Lines', () => { this.viewer.opts.grid = !this.viewer.opts.grid; this.viewer.dirty = true; }], '-',
           ['Show Selected Objects Only', () => OS.Sel.showSelectedOnly(), 'Shift+Ctrl+J'], ['Invert Visibility of Objects', () => OS.Sel.invertVisibility()], ['Make Selected Objects Invisible', () => OS.Sel.hideSelected()], ['Restore Previous Visibility', () => OS.Sel.prevVisibility()], ['Show All Objects', () => OS.Sel.showAll(), 'Shift+Ctrl+A'], '-',
           ['Refresh View', () => { this.viewer.dirty = true; this.refreshTree && this.refreshTree(); }, 'Shift+Ctrl+V']]],
-        ['Define', [['Material Properties…', () => D.materials()],
+        ['Define', [['Material Properties…', () => D.materials()], ['Existing Materials & Knowledge Factor (ASCE 41)…', () => OS.Exist.dialog()],
           ['Section Properties', [['Frame Sections…', () => D.frameSections()], ['Shell Sections (Slab / Wall)…', () => D.shellSections()], ['Rebar / Profile / Grade Database…', () => D.database()]]],
           ['Spring Properties', [['Hinges, Springs, Gaps & Dampers (uniaxial laws)…', () => D.uniaxial()], ['Link / Support Spring Properties…', () => D.links()]]],
           ['Diaphragms…', () => D.diaphragms()], ['Pier Labels…', () => OS.Groups.definePiers()], ['Spandrel Labels…', () => OS.Groups.defineSpandrels()], '-', ['Group Definitions…', () => OS.Groups.defineGroups()], ['Section Cuts…', () => OS.Groups.defineCuts()], '-',

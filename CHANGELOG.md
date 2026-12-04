@@ -1,6 +1,13 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Existing materials and the knowledge factor (X4).** New menu entry: Define › Existing Materials & Knowledge Factor (ASCE 41).
+  - **Concrete, rebar and steel:** the expected strength comes from test results or from a lower-bound value × a factor.
+    - Test results: expected = mean, lower bound = mean − 1 standard deviation, with a warning for n < 3 or COV > 20 %.
+    - Lower bound × factor: ASCE 41-17 Table 10-1, concrete 1.50 and rebar 1.25. Structural steel uses 1.10 as a program default (verify by year and grade).
+  - **Knowledge level:** minimum / usual / comprehensive, giving κ = 0.75 / 1.0 / 1.0 per ASCE 41-17 Table 6-1, with an override. A warning appears when the minimum level is used with nonlinear cases.
+  - **Apply / Restore:** Apply writes the expected f′c / fy (fu scaled, concrete E = 4700√f′ce optional) into the materials and keeps the specified values. Restore puts the specified values back.
+  - New table: Existing material properties (ASCE 41-17). κ is stored for the acceptance checks (X5). Test: test/existing.js.
 - **Old-building details: short lap splices and plain bars (X3).** New RC section inputs: *lap splice length lb* (0 = continuous bars) and *longitudinal bars = deformed / plain*.
   - ld follows ACI 318-19 Eq. 25.4.2.4a (SI), with cb and Ktr taken from the bar layout and ties. Plain bars use 2 × ld (ASCE 41-17).
   - Splice stress per ASCE 41-17 §10.3.5: fs = 1.25fy(lb/ld)^(2/3) ≤ 1.25fy. When fs < fy, the section strength is computed with fs: in fiber sections through a reduced rebar material, and in automatic IMK hinges through the moment–curvature. It applies over the whole member, and a note goes to the analysis messages.
