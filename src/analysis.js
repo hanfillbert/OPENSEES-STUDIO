@@ -904,6 +904,7 @@
         els.forEach((e, i) => { if (acc[i] > 0) gravOnEle(e.fr, acc[i] / ((e.tb - e.ta) * tr.L), isSelf, pname); });
       });
     };
+    const wink = {};   // Winkler springs per mesh joint (D4)
     M.areas.forEach(ar => {
       const info = areaInfo[ar.id]; if (!info || info.skip) return;
       if (info.si.mvlem) {
@@ -958,7 +959,18 @@
         A.shells.push({ tag, aid: ar.id, nodes: ns, kind: ar.kind, t: si.t, E: si.E, nu: si.nu, ft: si.ft, fc: si.fc, layered: si.layered, fy: si.fy, Es: si.Es, Le: +Math.sqrt(area).toFixed(4) });
         info.eles.push({ tag, ns, area });
         if (qsw > 0) ns.forEach(t => weightAt(t, qsw * area / ns.length, true));
+        if (+si.s.ks > 0 && ar.kind === 'Slab') ns.forEach(t => { const w = wink[t] || (wink[t] = { a: 0, ks: +si.s.ks, nt: si.s.ksNoTension === 'ya', hr: +(si.s.ksHr ?? 0.5), aid: ar.id }); w.a += area / ns.length; });
       });
+    });
+    // Winkler foundation (D4): a mat / slab section with subgrade modulus ks (kN/m³) gets a vertical spring k = ks·(tributary area) at every mesh joint
+    // (ENT = no tension when uplift is allowed, else Elastic) plus horizontal springs hr·k in X and Y (program default hr = 0.5 — set from the soil data)
+    // to a fixed ground joint; the soil pressure is q = k·(−uz)/A (0 in uplift for ENT)
+    Object.entries(wink).forEach(([t, w]) => {
+      const c = coord[t], g = ++extraTag; coord[g] = c; A.nodes.push([g, c[0], c[1], c[2]]); A.fix.push([g, 1, 1, 1, 1, 1, 1]); A.baseNodes.push(g);
+      const kv = w.ks * w.a, mv = umat(w.nt ? 'ENT' : 'Elastic', [+kv.toPrecision(8)]), mats = [mv], dirs = [3];
+      if (w.hr > 0) { const mh = umat('Elastic', [+(w.hr * kv).toPrecision(8)]); mats.push(mh, mh); dirs.push(1, 2); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [g, +t], mats, dirs, role: 'winkler' });
+      (A.winkler = A.winkler || []).push({ ele: zl, node: +t, a: +w.a.toFixed(5), ks: w.ks, k: +kv.toFixed(3), nt: w.nt, aid: w.aid });
     });
     Object.values(areaInfo).forEach(info => { const qsw = info.si.gamma * info.si.t; if (info.membrane && qsw > 0) distributeMembrane(info, qsw, true); });
     M.loads.area.forEach(l => {

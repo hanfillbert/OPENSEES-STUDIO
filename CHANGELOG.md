@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **Mat foundation on Winkler springs (D4).** Shell slab sections get a subgrade modulus ks (kN/m³): every mesh joint of the mat gets a vertical spring k = ks·(tributary area) to a fixed ground joint (no-tension option for uplift) plus horizontal springs (ratio, program default 0.5). The ground joints count as base joints, so base reactions include them. New table "Foundation soil pressure (Winkler springs)": settlement, q max / average, uplift, check against qa. Test: test/winkler.js.
+
 - **Semi-rigid floor diaphragms (D3).** Define › Floor Diaphragms now offers Rigid / Semi-rigid / None per story. On semi-rigid floors the Membrane slabs are also meshed into ShellMITC4 elements with ElasticMembranePlateSection (slab E × in-plane modifier, plate bending scaled to 1 % with Ep_mod), so the floor has its in-plane flexibility while gravity loads keep the yield-line distribution and no mass is added. Test: test/semidiaph.js.
 
 - **Torsional amplification Ax (D2).** New table "Torsional amplification Ax (SNI 1726 §7.8.4.3)": Ax = (δmax/(1.2·δavg))², 1 ≤ Ax ≤ 3 per level and direction from a static lateral case. Define › Auto Seismic Loads has an "Apply Ax" / "Clear Ax" button per Quake pattern; the automatic equivalent lateral force then uses e·Ax (preview shows Ax). D1 (SNI 1726 drift, stability, irregularity report) is covered by the project report and its tables. Test: test/torsionax.js.

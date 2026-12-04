@@ -2131,7 +2131,7 @@ def write_results(results, combos, tests, t0, final):
                      'links': m['links'], 'stories': STORIES, 'baseNodes': BASE_NODES, 'secPost': SECPOST,
                      'shellInfo': {s['tag']: {k: s.get(k) for k in ('t', 'E', 'nu', 'ft', 'fc', 'Le', 'layered', 'fy', 'Es')} for s in m['shells'] if s.get('tag')},
                      'hinges': [{k: hg.get(k) for k in ('ele', 'end', 'kind', 'ac')} for hg in HINGES],
-                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR, 'brbs': BRBS, 'ebfLinks': EBFL,
+                     'infills': INFILLS, 'mvlem': MVLEM, 'shearSprings': SHSPR, 'jointSprings': JTSPR, 'brbs': BRBS, 'ebfLinks': EBFL, 'winkler': m.get('winkler', []),
                      'fiberNp': FIBER, 'monitors': MON,
                      'order': {'nodes': NODE_TAGS, 'shells': SHELL_TAGS, 'fibers': FIBER_TAGS, 'frames': FRAME_TAGS}},
            'nst': NST, 'cases': results, 'combos': combos, 'log': LOG, 'tests': tests,
