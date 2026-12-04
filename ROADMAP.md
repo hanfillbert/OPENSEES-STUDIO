@@ -154,7 +154,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ◐ |
 | D10 | Laporan proyek siap serah bergaya konsultan (Word/PDF: cover, tabel SNI, gambar); ◐ laporan HTML/PDF sudah ada | ◐ |
 | D11 | Pemeriksaan kinerja ASCE 41 per elemen: status lolos/gagal + usulan retrofit (◐ status sendi IO/LS/CP sudah ada) | ◐ |
-| D7 | Staged construction (◐ sudah ada: zmax per tahap) — P-Δ selama konstruksi dan laporan | ◐ |
+| D7 | Staged construction (◐ sudah ada: zmax per tahap) — P-Δ selama konstruksi dan laporan | ✓ 1.8 (cek P-Δ per tahap dengan beban notional, θ per lantai, tabel + bab laporan) |
 
 ## Fase E — kualitas software dan bahan ajar
 

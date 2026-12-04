@@ -369,6 +369,12 @@
       return [aid, ar.sec || '', ss.ks || '', o.n, +o.A.toFixed(3), +(o.uzmin * 1000).toFixed(3), +o.qmax.toFixed(2), +(o.F / Math.max(o.A, 1e-9)).toFixed(2), o.tens ? +o.tens.toFixed(2) : 0, o.up, qa || '', qa ? (o.qmax <= qa ? 'OK' : 'NG') : '']; });
     return { head: ['Area', 'Section', 'ks (kN/m³)', 'Spring joints', 'Area (m²)', 'Max settlement (mm)', 'q max (kPa)', 'q average (kPa)', 'Tension in springs (kPa)', 'Joints lifting off', 'qa (kPa)', 'Check'], rows,
       note: 'Winkler springs: k = ks·(tributary area) per mesh joint, q = ks·settlement (no-tension springs give q = 0 when the joint lifts). Use a service combination for the allowable soil pressure. Tension > 0 means the soil would need to pull the mat down: allow uplift (no-tension springs) or check the overturning.' }; }, { needsR: true, needsCase: true });
+  T.add('Results', 'Structure Output', 'Staged construction: P-Δ of the partly built structure', ({ R }) => {
+    const rows = []; let al = null; Object.entries((R && R.cases) || {}).forEach(([k, r]) => { const q = r.stagePD; if (!q) return; al = q.alpha;
+      q.stages.forEach(sg => sg.stories.forEach(x => { const th = Math.max(x.thx, x.thy); rows.push([k, sg.stage, sg.z, x.name, x.h, x.P, x.V, +(x.dx * 1000).toFixed(4), x.thx, x.ampx ?? '∞', +(x.dy * 1000).toFixed(4), x.thy, x.ampy ?? '∞', th <= 0.1 ? 'OK (θ ≤ 0.10)' : th < 0.25 ? 'P-Δ significant' : 'UNSTABLE / brace']); })); });
+    return { head: ['Case', 'Stage', 'Built up to z (m)', 'Story', 'h (m)', 'P above (kN)', 'Notional V (kN)', 'Δx (mm)', 'θx', '1/(1-θx)', 'Δy (mm)', 'θy', '1/(1-θy)', 'Check'], rows,
+      note: rows.length ? `Each construction stage: only the stories built so far, gravity of each built level from the stage reactions, notional lateral loads Ni = ${al}·Yi (AISC 360-16 C2.2b, verify) one direction at a time. θ = P·Δ/(V·h) (form of SNI 1726 §7.8.7, identical to ASCE 7-16 §12.8.7, at service level: no Cd, Ie). θ > 0.10: include P-Δ / temporary bracing for that stage.` : 'Run a LinearStatic case with Staged construction = ya and P-Δ check = ya.' };
+  }, { needsR: true });
   T.add('Results', 'Structure Output', 'Progressive collapse: column removal', ({ R }) => {
     const rows = []; Object.entries((R && R.cases) || {}).forEach(([k, r]) => { const q = r.removal; if (!q) return;
       const hm = r.hingeMax || [], hs = (R.model.hinges || []), lv = { CP: 0, E: 0 }; hm.forEach((v, i) => { const ac = (hs[i] || {}).ac; if (!ac) return; const tp = Math.abs(v); if (tp > (ac.CP || 1e9)) lv.CP++; if (tp > (ac.b || 1e9)) lv.E++; });

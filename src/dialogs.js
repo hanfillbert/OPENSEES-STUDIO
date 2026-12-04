@@ -848,6 +848,7 @@
         ['tr', 'Removal time tr', 'num', 's (≤ 1/10 of the vertical period; default 0.02)', T('ColumnRemoval')], ['duration', 'Analysis duration after removal', 'num', 's (default 2)', T('ColumnRemoval')],
         ['dt', 'Analysis Δt', 'num', 's (default 0.005)', T('ColumnRemoval')], ['damping', 'Damping ratio ζ', 'num', '', T('ColumnRemoval')],
         ['staged', 'Staged construction by story (linear)', 'select', ['tidak', 'ya'], T('LinearStatic')],
+        ['stagedPD', 'Staged: P-Δ check of the partly built structure (notional loads)', 'select', ['tidak', 'ya'], o => o.type === 'LinearStatic' && o.staged === 'ya'], ['stagedAlpha', 'Notional load ratio Ni / Yi', 'num', '(AISC 360-16 C2.2b: 0.002 — verify)', o => o.type === 'LinearStatic' && o.stagedPD === 'ya'],
         ['run', 'Run this case', 'select', ['ya', 'tidak']]],
       extra: (o, redraw) => {
         if (o.run === undefined || o.run === true) o.run = 'ya'; if (o.run === false) o.run = 'tidak';

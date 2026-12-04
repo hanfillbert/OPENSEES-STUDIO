@@ -1308,6 +1308,7 @@ def case_staged(c):
     therefore start from zero displacement, so the columns of upper stories do not inherit the shortening below."""
     levels = sorted(set(round(s['z'], 6) for s in STORIES))
     acc, prev_z = {}, -1e9
+    pd_on, alpha, plev, pd_rows = c.get('stagedPD') in (True, 'ya'), float(c.get('stagedAlpha') or 0.002), {}, []
     for i, z in enumerate(levels):
         build(zmax=z)
         apply_patterns(c.get('loads', []), (prev_z, z))
@@ -1317,6 +1318,9 @@ def case_staged(c):
         for key in ('disp',):   # nodes not yet built report nothing; keep stage results only for existing tags
             pass
         add_results(acc, r)
+        plev[z] = abs(r['base'][2])
+        if pd_on and ok and i > 0:
+            pd_rows.append(stage_pdelta(i + 1, z, plev, alpha))
         log('  stage %d/%d: up to z = %.2f m %s' % (i + 1, len(levels), z, 'ok' if ok else 'FAILED'))
         progress(i, len(levels))
         prev_z = z
@@ -1326,7 +1330,52 @@ def case_staged(c):
             return out
     out = as_env(acc)
     out.update({'ok': True, 'msg': 'linear staged construction, %d stages' % len(levels), 'staged': len(levels)})
+    if pd_on:
+        out['stagePD'] = {'alpha': alpha, 'stages': pd_rows}
+        worst = max([sr[k] for st_ in pd_rows for sr in st_['stories'] for k in ('thx', 'thy')] or [0.0])
+        out['msg'] += ', max construction θ = %.3f' % worst
     return out
+
+
+def stage_pdelta(k, z, plev, alpha):
+    """P-Δ of the partly built structure (D7): notional lateral loads Ni = alpha·(gravity of each built level, from the stage
+    reactions) on the levels up to z, one direction at a time; story stability coefficient θ = P·Δ / (V·h) with P = gravity
+    above the story, V = notional shear, Δ = story drift under the notional loads (first-order, linear). Amplifier 1/(1-θ)."""
+    tol = 1e-6
+    sts = sorted([s for s in STORIES if s['z'] <= z + tol], key=lambda s: s['z'])
+    res = {}
+    for d in (0, 1):
+        build(zmax=z)
+        pres = present_nodes()
+        ops.timeSeries('Linear', 9101)
+        ops.pattern('Plain', 9101, 9101)
+        for zl, P in plev.items():
+            if zl > z + tol or P <= 0:
+                continue
+            nodes = [t for t, ms in MASSES.items() if ms > 0 and t in pres and abs(COORD[t][2] - zl) < 1e-4]
+            mt = sum(MASSES[t] for t in nodes)
+            for t in nodes:
+                f = [0.0] * 6
+                f[d] = alpha * P * MASSES[t] / mt
+                ops.load(t, *f)
+        static_setup(1.0)
+        ok = ops.analyze(1) == 0
+        res[d] = [story_disp(s, d) if ok else 0.0 for s in sts]
+    rows = []
+    for j in range(1, len(sts)):
+        s0, s1 = sts[j - 1], sts[j]
+        h = s1['z'] - s0['z']
+        P = sum(v for zl, v in plev.items() if zl > s0['z'] + tol and zl <= z + tol)
+        V = alpha * P
+        row = {'name': s1['name'], 'h': rnd(h), 'P': rnd(P, 2), 'V': rnd(V, 3)}
+        for d, key in ((0, 'x'), (1, 'y')):
+            dl = abs(res[d][j] - res[d][j - 1])
+            th = P * dl / (V * h) if V > 0 and h > 0 else 0.0
+            row['d' + key] = rnd(dl, 7)
+            row['th' + key] = rnd(th, 4)
+            row['amp' + key] = rnd(1.0 / (1.0 - th), 3) if th < 1 else None
+        rows.append(row)
+    return {'stage': k, 'z': z, 'stories': rows}
 
 
 def case_static(c):
