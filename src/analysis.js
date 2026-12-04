@@ -570,6 +570,12 @@
         info.trib = OS.Geo.tributary(q2, holes, si.s.dist === 'one' ? 'one' : 'two', L => Math.max(24, Math.ceil(L / 0.1)));
         // subdivide beams on the slab edges so the triangle / trapezoid profile is applied piecewise
         p.forEach((a, k) => { const b = p[(k + 1) % p.length]; M.frames.forEach(f => { const fi = P(f.i), fj = P(f.j); if (onSeg(fi, a, b) && onSeg(fj, a, b)) for (let s2 = 1; s2 < loadSeg; s2++) { const t = s2 / loadSeg; node(fi[0] + (fj[0] - fi[0]) * t, fi[1] + (fj[1] - fi[1]) * t, fi[2] + (fj[2] - fi[2]) * t); } }); });
+        // semi-rigid diaphragm (D3): on floors set to 'semi' the slab is also meshed into shells with its in-plane stiffness (ElasticMembranePlateSection,
+        // plate bending scaled by Ep_mod = 0.01 so the gravity loads still go to the beams by the yield-line distribution; no extra mass or weight)
+        { const zs = p.map(x => x[2]), st = (M.stories || []).find(q => Math.abs(q.elev - zs[0]) < 1e-3);
+          if (st && M.diaphragms[st.name] === 'semi' && Math.max(...zs) - Math.min(...zs) < 1e-3) {
+            const mm = OS.Geo.meshPolygon(q2, holes, mesh), tg = mm.pts.map(q => { const r = B.to3(q); return node(r[0], r[1], r[2]); });
+            info.semiCells = [...mm.quads.map(c => c.map(i => tg[i])), ...mm.tris.map(c => c.map(i => tg[i]))]; info.semiStory = st.name; } }
         return;
       }
       const m = OS.Geo.meshPolygon(q2, holes, mesh);
@@ -929,7 +935,13 @@
         return;
       }
       const si = info.si, qsw = si.gamma * si.t;
-      if (info.membrane) { A.shells.push({ tag: null, aid: ar.id, nodes: info.corners, kind: ar.kind, membrane: true }); return; }
+      if (info.membrane) { A.shells.push({ tag: null, aid: ar.id, nodes: info.corners, kind: ar.kind, membrane: true });
+        if (info.semiCells) {
+          if (!si.dTag) { si.dTag = ++sTag; A.sections.push({ tag: si.dTag, name: si.s.name + '_diaphragm', type: 'ElasticMembranePlateSection', args: [+(si.mat.E * MPA * (+(si.s.dMod ?? 1))).toPrecision(8), si.nu, si.t, 0, 0.01] }); }
+          info.semiCells.forEach(ns => { const tag = ++eTag; A.elements.push({ tag, type: ns.length === 3 ? 'ShellDKGT' : 'ShellMITC4', nodes: ns, sec: si.dTag, role: 'diaphragm' }); });
+          (A.semiDiaphragms = A.semiDiaphragms || []).push({ aid: ar.id, story: info.semiStory, n: info.semiCells.length, E: +(si.mat.E * (+(si.s.dMod ?? 1))).toFixed(0), t: si.t });
+        }
+        return; }
       info.eles = [];
       info.cells.forEach(ns => {
         const tag = ++eTag, tri = ns.length === 3;
@@ -1053,7 +1065,7 @@
     stories.forEach((st, k) => {
       const tags = A.nodes.filter(r => Math.abs(r[3] - st.elev) < 1e-3 && r[0] < 100000 && connected.has(r[0])).map(r => r[0]);
       const rec = { name: st.name, z: st.elev, nodes: tags, master: null };
-      if (k > 0 && M.diaphragms[st.name] && tags.length > 1) {
+      if (k > 0 && M.diaphragms[st.name] && M.diaphragms[st.name] !== 'semi' && tags.length > 1) {
         const fixed = new Set(A.fix.map(f => f[0]));
         const slaves = tags.filter(t => !fixed.has(t));
         let mx = 0, my = 0, mt = 0;

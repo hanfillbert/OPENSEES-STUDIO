@@ -560,6 +560,7 @@
         ['nf', 'Macro-fibers m', 'num', '', o => /MVLEM/.test(o.model)], ['nv', 'Vertical divisions per story (0 = auto, square mesh)', 'num', '', o => /MVLEM/.test(o.model)], ['rhoB', 'ρ boundary elements (ends)', 'num', '', o => /MVLEM/.test(o.model) || (o.model === 'ShellLayered' && o.kind === 'Wall')], ['bFrac', 'Boundary element width (× Lw, each end)', 'num', '', o => /MVLEM/.test(o.model) || (o.model === 'ShellLayered' && o.kind === 'Wall')], ['confK', 'Boundary element confinement factor K', 'num', '', o => /MVLEM/.test(o.model)],
         ['fm', "Masonry f'm (prism compression)", 'num', 'MPa', o => o.model === 'Infill'], ['masonry', 'Masonry unit (for Em)', 'select', ['Clay brick (Em = 550 f′m)', 'Concrete block (Em = 900 f′m)', 'Custom Em'], o => o.model === 'Infill'], ['Em', 'Em', 'num', 'MPa (auto from the unit type unless Custom)', o => o.model === 'Infill' && o.masonry === 'Custom Em'], ['em', 'εm at peak (0 = 2f′m/Em)', 'num', '', o => o.model === 'Infill'], ['eu', 'εu (crushing)', 'num', '', o => o.model === 'Infill'], ['vme', 'Expected bed-joint shear strength vme (0 = crushing only)', 'num', 'MPa', o => o.model === 'Infill'], ['openRatio', 'Opening area ratio (used when no Opening is drawn)', 'num', '0–0.5', o => o.model === 'Infill'], ['hRatio', 'Infill height ratio (1 = full; < 1 partial → short column)', 'num', '0.2–1', o => o.model === 'Infill'],
         ['dist', 'Load distribution', 'select', ['two', 'one'], o => o.model === 'Membrane'],
+        ['dMod', 'In-plane stiffness modifier (semi-rigid diaphragm)', 'num', 'default 1.0; used on floors set to Semi-rigid', o => o.model === 'Membrane'],
         ['shellEle', 'Shell element', 'select', ['ASDShellQ4', 'ShellDKGQ', 'ShellNLDKGQ', 'ShellMITC4'], o => o.model === 'ShellLayered'],
         ['ndModel', 'Concrete law (layers)', 'select', ['ASDConcrete3D', 'PlasticDamageConcretePlaneStress'], o => o.model === 'ShellLayered'],
         ['ndImplex', 'IMPL-EX integration (robust, needs small steps)', 'check', null, o => o.model === 'ShellLayered' && (o.ndModel || 'ASDConcrete3D') === 'ASDConcrete3D'],
@@ -912,9 +913,11 @@
   };
   D.diaphragms = () => {
     const m = M(); A().snapshot();
-    const list = h('div', {}, ...m.stories.slice(1).map(s => h('div', {}, h('label', {}, h('input', { type: 'checkbox', checked: !!m.diaphragms[s.name], onchange: e => { m.diaphragms[s.name] = e.target.checked; } }), ` ${s.name} (Z = ${s.elev} m)`))));
-    D.open('Rigid Floor Diaphragms', h('div', {}, list, h('div', { class: 'btns' }, btn('All', () => { m.stories.slice(1).forEach(s => { m.diaphragms[s.name] = true; }); D.diaphragms(); }), btn('None', () => { m.diaphragms = {}; D.diaphragms(); })),
-      h('div', { class: 'note' }, 'rigidDiaphragm with the master at the floor’s center of mass. Every joint on the floor elevation that is connected to an element becomes a slave.')), null, '520px');
+    const list = h('div', {}, ...m.stories.slice(1).map(s => { const sel = h('select', { onchange: e => { const v = e.target.value; m.diaphragms[s.name] = v === 'rigid' ? true : v === 'semi' ? 'semi' : false; } },
+      h('option', { value: 'rigid' }, 'Rigid'), h('option', { value: 'semi' }, 'Semi-rigid (slab membrane shells)'), h('option', { value: 'none' }, 'None'));
+      sel.value = m.diaphragms[s.name] === 'semi' ? 'semi' : m.diaphragms[s.name] ? 'rigid' : 'none'; return h('div', {}, sel, ` ${s.name} (Z = ${s.elev} m)`); }));
+    D.open('Floor Diaphragms', h('div', {}, list, h('div', { class: 'btns' }, btn('All', () => { m.stories.slice(1).forEach(s => { m.diaphragms[s.name] = true; }); D.diaphragms(); }), btn('None', () => { m.diaphragms = {}; D.diaphragms(); })),
+      h('div', { class: 'note' }, 'Rigid: rigidDiaphragm with the master at the floor’s center of mass; every joint on the floor elevation that is connected to an element becomes a slave. Semi-rigid: the Membrane slabs of the floor are also meshed into shells (ShellMITC4, ElasticMembranePlateSection with the slab E × in-plane modifier and t; plate bending scaled to 1 % so gravity loads still follow the yield-line distribution to the beams). Set the in-plane modifier on the slab section (e.g. 0.25–0.5 for a cracked slab). Shell slabs (model Shell) already act as semi-rigid diaphragms when the floor is not rigid.')), null, '560px');
   };
   D.analysisOptions = () => {
     const s = M().settings, pc = OS.pcSettings(); A().snapshot();

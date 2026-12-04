@@ -204,7 +204,7 @@
     return { head: ['Group', 'Joints with mass', 'Mass (t)', 'Weight (kN)'], rows, note: 'Lumped joint masses (as used in the analysis) at the joints of the group and at the end joints of its frames; a joint shared by two groups counts in both.' }; });
   T.add('Model', 'Other Definitions', 'Diaphragm definitions', ({ m }) => { const a = T.ana();
     return { head: ['Story', 'Z (m)', 'Rigid diaphragm', 'Constrained joints', 'Master joint (analysis tag)'], rows: m.stories.slice(1).reverse().map(s => { const d = (a.diaphragms || []).find(x => Math.abs((x.z ?? NaN) - s.elev) < TOL || x.story === s.name);
-      return [s.name, s.elev, yn(m.diaphragms && m.diaphragms[s.name]), d ? (d.slaves || d.nodes || []).length : '', d ? (d.master ?? '') : '']; }), note: 'rigidDiaphragm with the master at the centre of mass of the floor.' }; });
+      return [s.name, s.elev, m.diaphragms && m.diaphragms[s.name] === 'semi' ? 'semi-rigid' : yn(m.diaphragms && m.diaphragms[s.name]), d ? (d.slaves || d.nodes || []).length : '', d ? (d.master ?? '') : '']; }), note: 'rigidDiaphragm with the master at the centre of mass of the floor.' }; });
 
   // ======================= MODEL: LOAD CASE DEFINITIONS =======================
   const caseTab = (type, head, f, note) => ({ m }) => ({ head: ['Case'].concat(head), rows: m.cases.filter(c => type.includes(c.type)).map(c => [c.name].concat(f(c))), note });
