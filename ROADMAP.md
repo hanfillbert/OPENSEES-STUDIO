@@ -161,7 +161,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | # | Butir | Status |
 |---|---|---|
 | E1 | Undo/redo penuh (◐ ada untuk edit model) dan autosave (◐ ada di browser storage) → autosave ke file + riwayat versi model | ✓ 1.8 (File › Version History: versi tiap 5 menit bila berubah + saat Save; app desktop: file models/history, 40 terakhir; browser: 12 terakhir) |
-| E2 | Manual pengguna dan tutorial langkah demi langkah di dalam aplikasi (◐ Quick Guide sudah ada) | ◐ |
+| E2 | Manual pengguna dan tutorial langkah demi langkah di dalam aplikasi (◐ Quick Guide sudah ada) | ✓ 1.8 (Help › User Manual: 12 bab dengan daftar isi, pencarian, simpan sebagai HTML; Help › Tutorials: 3 pelajaran terpandu — gedung pertama, pushover dengan sendi plastis otomatis, NLTHA — panel kecil yang tetap terbuka, langkah maju sendiri saat model baru / hasil analisis terdeteksi) |
 | E3 | Library contoh kasus terorganisir (kategori: belajar, validasi, gedung, dinding, isolasi, SSI, …) yang dibuka dari aplikasi, dengan deskripsi dan hasil acuan | ✓ 1.8 (File › Example Library: 19 contoh dalam 5 kategori — Learning, Buildings, Walls, Validation, Import — tiap contoh dengan deskripsi, langkah yang dicoba, dan acuan untuk validasi; isolasi dan SSI belum ada contohnya) |
 
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
