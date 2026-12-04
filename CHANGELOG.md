@@ -1,6 +1,15 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Paste from Excel and bulk edit in the interactive database (U3).** Edit › Interactive Database (Ctrl+E):
+  - Ctrl+V in a cell writes the copied Excel block from that cell down and to the right, over the rows shown. Rows are added at the end where the table allows it.
+  - A block with a header row, pasted in the box, updates rows by name or id and adds new ones. Decimal commas are accepted.
+  - New joints: paste columns x, y, z (and restraint) into the Joint table.
+  - New frames: paste columns xi, yi, zi, xj, yj, zj, sec, kind into the Frame table. The end joints are created or reused.
+  - Bulk edit: set one column to a value on all the rows shown, using the filter to choose the rows (e.g. all columns → a new section).
+  - Read-only cells stay protected. Renames still update every reference.
+  - The global Ctrl+V / Ctrl+C shortcuts no longer catch keys typed in an editable table cell.
+  - Test: test/db_paste.js.
 - **Workflow guide (U2).** New window at Help › "Workflow Guide (step by step)…" (Ctrl+Shift+G) with eight steps: geometry, materials and sections, supports and diaphragms, gravity loads and mass, seismic, analysis, design checks, report.
   - Each step shows done ✓, attention ! or to do ○, read from the model and the results, with a one-line reason. Examples: sections used but not defined, no live load assigned, failed load cases, the number of members that are NOT OK in the ACI / AISC design checks.
   - Each step has buttons that open the matching dialogs. The first unfinished step is marked "next step".

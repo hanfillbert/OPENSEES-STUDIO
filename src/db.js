@@ -92,28 +92,70 @@
   const setK = (o, k, v) => { const ps = k.split('.'); let a = o; ps.slice(0, -1).forEach(p => { a[p] = a[p] || {}; a = a[p]; }); a[ps[ps.length - 1]] = v; };
   const coerce = (v, old) => { const s = String(v).trim(); if (s === '') return undefined; if (typeof old === 'number' || old === undefined) { const n = Number(s.replace(',', '.')); if (isFinite(n)) return n; } return s; };
 
+  DB.TABLES = TABLES;
+  // write one cell of a table row (same rules as editing the cell): read-only and calculated columns are skipped, renames update references
+  const writeCell = (name, t, rows, r, c, v) => {
+    if ((t.ro || []).includes(c) || (t.calc && t.calc[c])) return false;
+    const old = getK(r, c), nv = t.parse && t.parse[c] ? t.parse[c](v) : coerce(v, old);
+    if (c === t.key && typeof nv === 'string' && old !== nv) { if (rows.some(x => x !== r && x[t.key] === nv)) { OS.say && OS.say('Name already in use: ' + nv); return false; }
+      const Dl = D(); if (Dl && Dl.rename && ['Material', 'Frame Sections', 'Shell Sections', 'Load Pattern', 'Load Case', 'Combinations'].includes(name)) { const kind = { 'Material': 'material', 'Frame Sections': 'frameSection', 'Shell Sections': 'shellSection', 'Load Pattern': 'pattern', 'Load Case': 'case', 'Combinations': 'combo' }[name]; try { Dl.rename(kind, old, nv); } catch (e) { /* keep */ } } }
+    if (nv === undefined) { const ps = c.split('.'); let a = r; ps.slice(0, -1).forEach(p => { a = a && a[p]; }); if (a) delete a[ps[ps.length - 1]]; } else setK(r, c, nv);
+    return true;
+  };
+  DB.writeCell = writeCell;
+  // paste Excel text (tab-separated) into a table.
+  //  · with a header row naming columns: rows matched by key (updated) or added; Joint rows without id → new joints at x, y, z;
+  //    Frame rows with xi yi zi xj yj zj (and sec, kind) → new joints and frames
+  //  · without a header and with at: { row, col } → an Excel-like block written from that cell over the shown rows (vis), new rows added at the end when allowed
+  DB.applyTSV = (name, txt, at, vis) => {
+    const m = M(), T = TABLES(), t = T[name], rows = t.rows(); let up = 0, add = 0, skip = 0;
+    const lines = String(txt).replace(/\r/g, '').split('\n').filter(l => l.trim()); if (!lines.length) return { up, add, skip };
+    const cells = lines.map(l => l.split('\t').map(x => x.trim()));
+    const canAdd = !!t.add || ['Material', 'Frame Sections', 'Shell Sections', 'Load Pattern', 'Load Case'].includes(name);
+    const hdr = cells[0].map(x => x.replace(/\s*\(.*\)$/, ''));
+    const geoF = name === 'Frame (assignment)' && ['xi', 'yi', 'zi', 'xj', 'yj', 'zj'].every(k => hdr.includes(k)), geoJ = name === 'Joint' && ['x', 'y', 'z'].every(k => hdr.includes(k)) && !hdr.includes('id');
+    if (geoF) { cells.slice(1).forEach(v => { const g = k => +String(v[hdr.indexOf(k)] ?? '').replace(',', '.'); const vals = ['xi', 'yi', 'zi', 'xj', 'yj', 'zj'].map(g); if (!vals.every(isFinite)) { skip++; return; }
+        const a = OS.getNode(m, vals[0], vals[1], vals[2]), b = OS.getNode(m, vals[3], vals[4], vals[5]), sec = v[hdr.indexOf('sec')] || (m.frameSections[0] || {}).name, kind = v[hdr.indexOf('kind')] || undefined;
+        const n0 = m.frames.length, f = OS.addFrame(m, a, b, sec, kind); if (!f) { skip++; return; } if (m.frames.length > n0) add++; else up++; if (hdr.includes('angle')) f.angle = +v[hdr.indexOf('angle')] || 0; });
+      return { up, add, skip }; }
+    if (geoJ) { cells.slice(1).forEach(v => { const g = k => +String(v[hdr.indexOf(k)] ?? '').replace(',', '.'); const x = g('x'), y = g('y'), z = g('z'); if (![x, y, z].every(isFinite)) { skip++; return; }
+        const n0 = m.nodes.length, nd = OS.getNode(m, x, y, z); if (m.nodes.length > n0) add++; else up++; if (hdr.includes('restraint')) writeCell(name, t, rows, nd, 'restraint', v[hdr.indexOf('restraint')]); });
+      return { up, add, skip }; }
+    if (hdr.every(x => t.cols.includes(x))) {
+      cells.slice(1).forEach(v => { let r = t.key ? rows.find(x => String(x[t.key]) === String(v[hdr.indexOf(t.key)] ?? '')) : null;
+        if (!r) { if (!canAdd) { skip++; return; } r = t.add ? t.add() : {}; rows.push(r); add++; } else up++;
+        hdr.forEach((c, k) => { if (v[k] !== undefined && v[k] !== '') writeCell(name, t, rows, r, c, v[k]); }); });
+      return { up, add, skip };
+    }
+    // block paste
+    const list = vis || rows, r0 = at ? at.row : 0, c0 = at ? at.col : 0;
+    cells.forEach((v, i) => { let r = list[r0 + i];
+      if (!r) { if (!canAdd || t.key && !t.add && !['Material', 'Frame Sections', 'Shell Sections', 'Load Pattern', 'Load Case'].includes(name)) { skip++; return; } r = t.add ? t.add() : {}; rows.push(r); if (list !== rows) list.push(r); add++; } else up++;
+      v.forEach((x, k) => { const c = t.cols[c0 + k]; if (c && x !== '') writeCell(name, t, rows, r, c, x); }); });
+    return { up, add, skip };
+  };
+  // set one column to a value on many rows (bulk edit of the filtered rows)
+  DB.fill = (name, list, col, value) => { const T = TABLES(), t = T[name], rows = t.rows(); let k = 0; list.forEach(r => { if (writeCell(name, t, rows, r, col, value)) k++; }); return k; };
+
   OS.Dlg.dbTables = (name) => {
     const Dl = D(), T = TABLES(); name = name || 'Frame (assignment)';
     const sel = h('select', { onchange: e => OS.Dlg.dbTables(e.target.value) }); Object.keys(T).forEach(k => sel.append(h('option', { value: k }, k))); sel.value = name;
     const t = T[name], rows = t.rows(), filt = { q: '' };
     const wrap = h('div', { style: { maxHeight: '58vh', overflow: 'auto', border: '1px solid #d0d7e2' } });
     const val = (r, c) => t.calc && t.calc[c] ? t.calc[c](r) : t.fmt && t.fmt[c] ? t.fmt[c](getK(r, c)) : getK(r, c);
-    const write = (r, c, v) => {
-      if ((t.ro || []).includes(c) || (t.calc && t.calc[c])) return;
-      const old = getK(r, c), nv = t.parse && t.parse[c] ? t.parse[c](v) : coerce(v, old);
-      if (c === t.key && typeof nv === 'string' && old !== nv) { if (rows.some(x => x !== r && x[t.key] === nv)) return OS.say('Name already in use: ' + nv); if (Dl.rename && ['Material', 'Frame Sections', 'Shell Sections', 'Load Pattern', 'Load Case', 'Combinations'].includes(name)) { const kind = { 'Material': 'material', 'Frame Sections': 'frameSec', 'Shell Sections': 'shellSec', 'Load Pattern': 'pattern', 'Load Case': 'case', 'Combinations': 'combo' }[name]; try { Dl.rename(kind, old, nv); } catch (e) { /* references not updated */ } } }
-      if (nv === undefined) { const ps = c.split('.'); let a = r; ps.slice(0, -1).forEach(p => { a = a && a[p]; }); if (a) delete a[ps[ps.length - 1]]; } else setK(r, c, nv);
-    };
+    const write = (r, c, v) => writeCell(name, t, rows, r, c, v);
+    let shown = [];
     const render = () => {
       wrap.innerHTML = '';
       const tb = h('table', { class: 't', style: { fontSize: '11.5px', whiteSpace: 'nowrap' } }, h('tr', {}, h('th', {}, '#'), ...t.cols.map(c => h('th', {}, c)), h('th', {}, '')));
-      const q = filt.q.toLowerCase();
+      const q = filt.q.toLowerCase(); shown = [];
       rows.forEach((r, i) => {
         if (q && !t.cols.some(c => String(val(r, c) ?? '').toLowerCase().includes(q))) return;
+        const ri = shown.length; shown.push(r);
         const tr = h('tr', {}, h('td', { class: 'muted', style: { cursor: t.select ? 'pointer' : 'default' }, title: t.select ? 'Select in model' : '', onclick: () => { if (!t.select) return; A().sel.clear(); A().sel.add(r.id); A().refreshSel(); A().toast('Selected: ' + r.id); } }, String(i + 1)));
         t.cols.forEach(c => {
           const ro = (t.ro || []).includes(c) || (t.calc && t.calc[c]); const v = val(r, c);
-          tr.append(h('td', { contentEditable: ro ? 'false' : 'true', style: { background: ro ? '#f1f3f6' : '', minWidth: '44px' }, onblur: e => { const nv = e.target.textContent; if (String(v ?? '') !== nv) { A().snapshot && A().snapshot(); write(r, c, nv); A().changed(); render(); } }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } }, v == null ? '' : String(v)));
+          tr.append(h('td', { contentEditable: ro ? 'false' : 'true', style: { background: ro ? '#f1f3f6' : '', minWidth: '44px' }, onpaste: e => { const txt = (e.clipboardData || G.clipboardData).getData('text'); if (!/[\t\n]/.test(txt.trim())) return; e.preventDefault(); A().snapshot && A().snapshot(); const res = DB.applyTSV(name, txt, { row: ri, col: t.cols.indexOf(c) }, shown); A().changed(); render(); A().toast(`Pasted: ${res.up} rows updated, ${res.add} added${res.skip ? ', ' + res.skip + ' skipped' : ''}`); }, onblur: e => { const nv = e.target.textContent; if (String(v ?? '') !== nv) { A().snapshot && A().snapshot(); write(r, c, nv); A().changed(); render(); } }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } }, v == null ? '' : String(v)));
         });
         tr.append(h('td', {}, t.key && ['Frame (assignment)', 'Joint', 'Area (assignment)'].includes(name) ? '' : h('button', { class: 'btn', title: 'Delete row', onclick: () => { A().snapshot && A().snapshot(); rows.splice(i, 1); A().changed(); render(); } }, '×')));
         tb.append(tr);
@@ -121,18 +163,11 @@
       wrap.append(tb);
     };
     const toTSV = () => [t.cols.join('\t')].concat(rows.map(r => t.cols.map(c => { const v = val(r, c); return v == null ? '' : String(v); }).join('\t'))).join('\n');
-    const pasteTSV = (txt) => {
-      const lines = txt.replace(/\r/g, '').split('\n').filter(l => l.trim()); if (!lines.length) return;
-      let head = lines[0].split('\t').map(s => s.trim()); let data = lines.slice(1);
-      if (!head.every(hd => t.cols.includes(hd))) { head = t.cols; data = lines; }
-      let up = 0, add = 0; A().snapshot && A().snapshot();
-      data.forEach(l => {
-        const v = l.split('\t'); let r = t.key ? rows.find(x => String(x[t.key]) === String(v[head.indexOf(t.key)] ?? '').trim()) : null;
-        if (!r) { if (!t.add && !['Material', 'Frame Sections', 'Shell Sections', 'Load Pattern', 'Load Case'].includes(name)) return; r = t.add ? t.add() : {}; rows.push(r); add++; } else up++;
-        head.forEach((c, k) => { if (v[k] !== undefined && v[k] !== '') write(r, c, v[k]); });
-      });
-      A().changed(); render(); A().toast(`${up} rows updated, ${add} rows added`);
-    };
+    const pasteTSV = (txt) => { A().snapshot && A().snapshot(); const res = DB.applyTSV(name, txt, null, null); A().changed(); render(); A().toast(`${res.up} rows updated, ${res.add} rows added${res.skip ? ', ' + res.skip + ' skipped' : ''}`); };
+    const fillSt = { col: t.cols.find(c => !(t.ro || []).includes(c) && !(t.calc && t.calc[c]) && c !== t.key) || t.cols[0], v: '' };
+    const fillCol = h('select', { onchange: e => { fillSt.col = e.target.value; } }); t.cols.filter(c => !(t.ro || []).includes(c) && !(t.calc && t.calc[c])).forEach(c => fillCol.append(h('option', { value: c }, c))); fillCol.value = fillSt.col;
+    const fillBar = h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', margin: '6px 0' } }, h('b', {}, 'Bulk edit'), h('span', { class: 'small' }, 'set'), fillCol, h('span', { class: 'small' }, 'to'), h('input', { type: 'text', style: { width: '140px' }, oninput: e => { fillSt.v = e.target.value; } }),
+      btn('Apply to the shown rows', () => { if (!shown.length) return; A().snapshot && A().snapshot(); const k = DB.fill(name, shown, fillSt.col, fillSt.v); A().changed(); render(); A().toast(`${fillSt.col} set on ${k} rows`); }), h('span', { class: 'small muted' }, '(use the filter to choose the rows)'));
     const pasteBox = h('textarea', { placeholder: 'Paste from Excel here (the first row may be column headers), then click Apply', style: { width: '100%', height: '64px', fontFamily: 'monospace', fontSize: '11px' } });
     render();
     Dl.open('Interactive Database — model tables (click a cell to edit)', h('div', {},
@@ -140,8 +175,8 @@
       wrap,
       h('div', { class: 'btns' }, t.add ? btn('+ Row', () => { rows.push(t.add()); A().changed(); render(); }) : null,
         btn('Copy to Excel (TSV)', () => Dl.copyText(toTSV())), btn('Download CSV', () => A().download(name.replace(/\W+/g, '_') + '.csv', toTSV().replace(/\t/g, ','), 'text/csv'))),
-      pasteBox, h('div', { class: 'btns' }, btn('Apply paste', () => { pasteTSV(pasteBox.value); pasteBox.value = ''; }, 'pri')),
-      h('div', { class: 'small muted' }, 'Grey cells are read-only. Renaming a material/section/pattern/case also updates everything that refers to it. Joint restraints are 6 digits (UX UY UZ RX RY RZ), e.g. 111111 = fixed. Joint load F: Fx Fy Fz Mx My Mz. Combinations/load cases: "DEAD*1.2 + LIVE*1.6".')),
+      fillBar, pasteBox, h('div', { class: 'btns' }, btn('Apply paste', () => { pasteTSV(pasteBox.value); pasteBox.value = ''; }, 'pri')),
+      h('div', { class: 'small muted' }, 'Paste from Excel: Ctrl+V in a cell writes the copied block from that cell down and right (rows added at the end where the table allows it), or paste a block with a header row in the box below to update rows by name / id. New joints: a block with columns x, y, z (and restraint). New frames: columns xi, yi, zi, xj, yj, zj, sec, kind. Grey cells are read-only. Renaming a material/section/pattern/case also updates everything that refers to it. Joint restraints are 6 digits (UX UY UZ RX RY RZ), e.g. 111111 = fixed. Joint load F: Fx Fy Fz Mx My Mz. Combinations/load cases: "DEAD*1.2 + LIVE*1.6".')),
       [btn('Close', () => Dl.close(), 'pri')], 'min(1200px,97vw)');
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -509,7 +509,7 @@
       this.toast(kind === 'Opening' ? 'Opening created (subtracted from coplanar slabs/walls)' : `${pts.length}-sided area created`);
     },
     key(e) {
-      if (e.target.matches('input,textarea,select')) return;
+      if (e.target.matches('input,textarea,select,[contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === 'z') { e.preventDefault(); this.doUndo(); }
       else if (e.ctrlKey && k === 'y') { e.preventDefault(); this.doRedo(); }
