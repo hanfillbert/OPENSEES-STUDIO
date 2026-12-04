@@ -152,6 +152,12 @@
   add('Results', 'Frame forces (max |value| per element)', ({ R, r, sd }) => { const f = r && (side(r.forces, sd) || r.forcesEnv); if (!f) return { head: [], rows: [] }; const n = R.nst || 3;
     return { head: ['Frame (tag)', 'Object', 'Type', 'Section', 'L (m)', ...COMP.map(c => `|${c}| max ${/M|T/.test(c) ? '(kNm)' : '(kN)'}`)],
       rows: R.model.frames.map(fr => { const F = f[fr.tag]; if (!F) return null; return [fr.tag, fr.fid || '', fr.kind, fr.sec, fr.L, ...COMP.map((c, k) => +Math.max(...F.slice(k * n, k * n + n).map(Math.abs)).toFixed(3))]; }).filter(Boolean) }; }, { needsR: true, needsCase: true });
+  add('Results', 'Damage per story over time', ({ R, r }) => { const dm = OS.PostX && OS.PostX.damageMap ? OS.PostX.damageMap(R, r) : null;
+    if (!dm) return { head: [], rows: [], note: 'Needs a nonlinear case (pushover / NLTHA) with plastic hinges.' };
+    const n = dm.t.length, pick = [...new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(q => Math.round(q / 10 * (n - 1))))];
+    return { head: ['Story', 'Hinges', ...pick.map(i => (dm.xLabel.startsWith('Time') ? 't=' : 'u=') + (+dm.t[i]).toFixed(3)), 'Peak θp/θCP', 'Level at end'],
+      rows: dm.stories.map((s, k) => [s, dm.count[k], ...pick.map(i => +dm.v[i][k].toFixed(3)), +Math.max(...dm.v.map(a => a[k])).toFixed(3), dm.lv[n - 1][k]]).reverse(),
+      note: 'Largest hinge plastic rotation divided by its ASCE 41 CP acceptance (0.03 rad if none — verify), per story, at 11 points of the history. ≥ 1 = a hinge past CP.' }; }, { needsR: true, needsCase: true });
   add('Results', 'Plastic hinges', ({ r }) => { const t = OS.PostX && OS.PostX.tables ? OS.PostX.tables('hinges', r) : null; return t || { head: [], rows: [] }; }, { needsR: true, needsCase: true });
   add('Results', 'Design D/C vs nonlinear performance', ({ R }) => OS.DCPerf ? OS.DCPerf.tableAll(R) : { head: [], rows: [] }, { needsR: true });
   add('Results', 'Strong column – weak beam', ({ key }) => { const rows = OS.PostX && OS.PostX.scwb ? OS.PostX.scwb(key) : [];

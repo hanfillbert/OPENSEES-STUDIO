@@ -1,6 +1,7 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- D6: damage heatmap per story over time (Display › Damage Heatmap per Story…): the largest hinge θp/θCP in each story at every recorded sample of a pushover or NLTHA, with a colour scale and the table 'Damage per story over time'. Hinges without ASCE 41 criteria use θCP = 0.03 rad (program default, verify). Concrete strain is not mapped yet.
 
 - **Retrofit proposals in the model (D5).** Design › Retrofit Proposal applies to the selected members: concrete jacket (new section b + 2t × h + 2t with the jacket bars and ties, automatic IMK hinges regenerated), FRP wrap (FRP jacket confinement on RC columns), or steel bracing (X or one diagonal) in the bays under the selected beams. Each change makes a new section, so other members keep theirs and Undo restores the model. Table "Retrofit sections". No before/after comparison, as requested. Test: test/retrofit.js.
 

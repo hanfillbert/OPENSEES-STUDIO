@@ -15,6 +15,49 @@
       return { i, ele: g.ele, end: g.end, kind: g.kind, tmax, E: Math.abs(E), My, DI, lv: OS.Hinge.classify(tmax, g.ac) };
     });
   };
+  // D6 damage heatmap: per story and recorded sample, the largest hinge demand ratio θp / θCP (ASCE 41 CP acceptance of each
+  // hinge; 0.03 rad when the hinge has none — program default, verify). A hinge belongs to the story whose elevation equals the
+  // top of its frame (columns: story above the column; beams: their floor). Values ≥ 1 mean at least one hinge past CP.
+  X.damageMap = (R, r) => {
+    const hh = r && r.mon && r.mon.hingeHist, hg = R && R.model && R.model.hinges; if (!hh || !hg || !hg.length) return null;
+    const st = (R.model.stories || []).slice().sort((a, b) => a.z - b.z), top = st.length ? st[st.length - 1].z : 0; if (st.length < 2) return null;
+    const xyz = {}; (R.model.nodes || []).forEach(n => { if (Array.isArray(n)) xyz[n[0]] = n[3]; else xyz[n.tag] = n.z; });
+    const fr = {}; (R.model.frames || []).forEach(f => { fr[f.tag] = f; });
+    const tol = 1e-3 * Math.max(1, Math.abs(top)), stOf = hg.map(g => { const f = fr[g.ele]; if (!f) return -1; const z = Math.max(xyz[f.i] ?? -1e9, xyz[f.j] ?? -1e9);
+      for (let k = 1; k < st.length; k++) if (st[k].z >= z - tol) return k - 1; return -1; });
+    const cap = hg.map(g => (g.ac && g.ac.CP > 0) ? g.ac.CP : 0.03), lvOrder = OS.Hinge ? OS.Hinge.levels.map(l => l[0]) : ['A'];
+    const ns = st.length - 1, xs = (r.mon.x || []), t = hh.i.map(i => xs[i] ?? i), v = [], lv = [];
+    hh.tp.forEach(row => { const a = new Array(ns).fill(0), L = new Array(ns).fill(0);
+      row.forEach((tp, j) => { const k = stOf[j]; if (k < 0) return; a[k] = Math.max(a[k], Math.abs(tp) / cap[j]);
+        if (OS.Hinge) L[k] = Math.max(L[k], lvOrder.indexOf(OS.Hinge.classify(tp, hg[j].ac))); });
+      v.push(a); lv.push(L.map(i => lvOrder[Math.max(0, i)])); });
+    const count = new Array(ns).fill(0); stOf.forEach(k => { if (k >= 0) count[k]++; });
+    return { stories: st.slice(1).map(s => s.name), z: st.slice(1).map(s => s.z), t, v, lv, count, xLabel: /TimeHistory|IDA/.test(r.caseType || '') ? 'Time (s)' : 'Control displacement (m)' };
+  };
+  // colour for a demand ratio: white → yellow (0.5) → orange (1 = CP) → dark red (≥ 1.5)
+  X.dmgColor = (q) => { const stops = [[0, [255, 255, 255]], [0.25, [254, 240, 160]], [0.6, [253, 174, 97]], [1, [215, 48, 39]], [1.5, [103, 0, 13]]];
+    q = Math.max(0, Math.min(1.5, q || 0)); for (let k = 1; k < stops.length; k++) if (q <= stops[k][0]) { const [q0, c0] = stops[k - 1], [q1, c1] = stops[k], f = (q - q0) / (q1 - q0);
+      return `rgb(${c0.map((c, i) => Math.round(c + f * (c1[i] - c))).join(',')})`; } return 'rgb(103,0,13)'; };
+  X.damageDialog = () => {
+    const R = P().R; if (!R) return OS.say('No results loaded.');
+    const keys = Object.keys(R.cases).filter(k => R.cases[k].mon && R.cases[k].mon.hingeHist); if (!keys.length) return OS.say('Damage maps need a nonlinear case (pushover / NLTHA) with plastic hinges.');
+    const o = { key: keys.includes(P().st && P().st.key) ? P().st.key : keys[0] }, cv = h('canvas', { width: 820, height: 420, style: 'width:100%;background:#fff;border:1px solid #ccd' }), note = h('div', { class: 'note' });
+    const draw = () => { const dm = X.damageMap(R, R.cases[o.key]); const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); if (!dm) { note.textContent = 'No hinges with a story assignment in this case.'; return; }
+      const L = 70, T = 14, W = cv.width - L - 90, H = cv.height - T - 46, n = dm.t.length, ns = dm.stories.length, cw = W / n, ch = H / ns;
+      for (let i = 0; i < n; i++) for (let k = 0; k < ns; k++) { g.fillStyle = X.dmgColor(dm.v[i][k]); g.fillRect(L + i * cw, T + (ns - 1 - k) * ch, Math.ceil(cw), Math.ceil(ch)); }
+      g.strokeStyle = '#889'; g.strokeRect(L, T, W, H); g.fillStyle = '#223'; g.font = '11px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      const every = Math.max(1, Math.ceil(ns / 20)); dm.stories.forEach((s, k) => { if (k % every === 0) g.fillText(s, L - 4, T + (ns - 1 - k + 0.5) * ch); });
+      g.textAlign = 'center'; g.textBaseline = 'top'; for (let q = 0; q <= 5; q++) { const i = Math.min(n - 1, Math.round(q / 5 * (n - 1))); g.fillText(OS.fmt ? OS.fmt(dm.t[i]) : (+dm.t[i]).toFixed(3), L + (i + 0.5) * cw, T + H + 4); }
+      g.fillText(dm.xLabel, L + W / 2, T + H + 22);
+      for (let q = 0; q <= 30; q++) { g.fillStyle = X.dmgColor(1.5 * (1 - q / 30)); g.fillRect(cv.width - 70, T + q * H / 31, 16, H / 31 + 1); }
+      g.fillStyle = '#223'; g.textAlign = 'left'; [[1.5, '≥1.5'], [1, '1.0 CP'], [0.5, '0.5'], [0, '0']].forEach(([q, s]) => g.fillText(s, cv.width - 50, T + (1 - q / 1.5) * H * 30 / 31 - 4));
+      const fin = dm.v[n - 1], worst = fin.indexOf(Math.max(...fin));
+      note.textContent = `Colour = largest θp/θCP of the hinges in each story (ASCE 41 CP acceptance; 0.03 rad where a hinge has none — verify). Worst story at the end: ${dm.stories[worst]} (${fin[worst].toFixed(2)}, level ${dm.lv[n - 1][worst]}).`; };
+    const sel = h('select', { onchange: e => { o.key = e.target.value; draw(); } }, ...keys.map(k => h('option', { value: k, selected: k === o.key ? '' : null }, k)));
+    D.open('Damage Heatmap per Story (hinge θp / θCP over time)', h('div', {}, h('div', {}, 'Case ', sel), cv, note, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => OS.Tables.view(['Damage per story over time']) }, 'Table…'))),
+      [h('button', { class: 'btn pri', onclick: () => D.close() }, 'Close')], '900px');
+    setTimeout(draw, 0);
+  };
   X.diLevel = (di) => di < 0.1 ? 'No damage' : di < 0.25 ? 'Slight' : di < 0.4 ? 'Moderate' : di < 1.0 ? 'Severe' : 'Collapse';
 
   // global hysteretic/strain energy ∫V·du of the base shear against the control (roof) displacement
