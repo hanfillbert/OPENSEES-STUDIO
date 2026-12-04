@@ -169,6 +169,18 @@
     if (!wn.size) return [];
     return (M.frames || []).filter(f => f.kind === 'Column' && wn.has(f.i) && wn.has(f.j)).filter(f => { const s = (M.frameSections || []).find(x => x.name === f.sec); return s && (s.behavior === 'Hinge' || s.behavior === 'Elastic'); }).map(f => f.id);
   };
+  // SNI 1726:2019 §7.8.4.3 (= ASCE 7-16 §12.8.4.3) torsional amplification per level from a result: Ax = (δmax/(1.2·δavg))², 1 ≤ Ax ≤ 3,
+  // δ = displacements of the level in the load direction (δavg = (δmax + δmin)/2 of the extreme points); needed only with torsional irregularity 1a/1b.
+  // R: results object, r: one case, dir 0 (X) / 1 (Y); returns [{story, z, dmax, davg, ratio, Ax}]
+  OS.torsionAx = (R, r, dir) => {
+    if (!R || !r || !r.disp) return []; const d = r.disp.max || r.disp, at = {};
+    (R.model.nodes || []).forEach(n => { if (+n[0] < 100000) (at[(+n[3]).toFixed(3)] = at[(+n[3]).toFixed(3)] || []).push(n); });
+    return (R.model.stories || []).slice().sort((a, b) => a.z - b.z).slice(1).map(st => {
+      const v = (at[(+st.z).toFixed(3)] || []).map(n => d[n[0]] ? Math.abs(d[n[0]][dir]) : null).filter(x => x != null);
+      if (!v.length) return null; const mx = Math.max(...v), mn = Math.min(...v), avg = (mx + mn) / 2, ratio = avg > 1e-12 ? mx / avg : 1;
+      return { story: st.name, z: st.z, dmax: mx, davg: avg, ratio, Ax: Math.min(3, Math.max(1, (ratio / 1.2) ** 2)) };
+    }).filter(Boolean);
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -1077,12 +1089,13 @@
         const ecc = +(p.ecc ?? 0.05), hk = ups.map((st, i) => wAt[i] * Math.pow(st.elev - z0, o.k)), shk = hk.reduce((a, b) => a + b, 0) || 1, rows = [];
         ups.forEach((st, i) => {
           const Fx = o.V * hk[i] / shk, rec = A.stories.find(r => r.name === st.name) || {}, fl = rec.nodes && rec.nodes.length ? rec.nodes : nodesAt[i];
-          const xs = fl.map(t => coord[t]).filter(Boolean), ext = xs.length ? Math.max(...xs.map(c => c[1 - dir])) - Math.min(...xs.map(c => c[1 - dir])) : 0, Mz = Fx * ecc * ext * (dir ? 1 : -1);
+          const Ax = Math.min(3, Math.max(1, +((p.Ax || {})[st.name]) || 1));   // torsional amplification §7.8.4.3 (from Apply Ax), 1 ≤ Ax ≤ 3
+          const xs = fl.map(t => coord[t]).filter(Boolean), ext = xs.length ? Math.max(...xs.map(c => c[1 - dir])) - Math.min(...xs.map(c => c[1 - dir])) : 0, Mz = Fx * ecc * Ax * ext * (dir ? 1 : -1);
           const F = [0, 0, 0, 0, 0, 0]; F[dir] = Fx;
           if (rec.master) { F[5] = Mz; addNodal(p.name, rec.master, F); }
           else if (fl.length) { const ms = fl.map(t => A.masses[t] || 0), mt = ms.reduce((a, b) => a + b, 0) || fl.length; fl.forEach((t, j) => { const sh = (mt ? (ms[j] || (mt === fl.length ? 1 : 0)) / mt : 1 / fl.length), Fj = [0, 0, 0, 0, 0, 0]; Fj[dir] = Fx * sh; addNodal(p.name, t, Fj); });
             if (Mz) warnings.push(`${p.name}: story ${st.name} has no rigid diaphragm — the accidental torsion (${Mz.toFixed(1)} kNm) is not applied.`); }
-          rows.push({ story: st.name, z: st.elev, h: +(st.elev - z0).toFixed(4), w: +wAt[i].toFixed(3), Cvx: +(hk[i] / shk).toFixed(5), Fx: +Fx.toFixed(3), e: +(ecc * ext).toFixed(4), Mz: +Mz.toFixed(3), master: !!rec.master });
+          rows.push({ story: st.name, z: st.elev, h: +(st.elev - z0).toFixed(4), w: +wAt[i].toFixed(3), Cvx: +(hk[i] / shk).toFixed(5), Fx: +Fx.toFixed(3), e: +(ecc * Ax * ext).toFixed(4), Ax, Mz: +Mz.toFixed(3), master: !!rec.master });
         });
         A.autoSeismic.push(Object.assign({ pat: p.name, dir: dir ? 'Y' : 'X', ecc, W: +W.toFixed(3), hn: +hn.toFixed(4), rows, sys: sz.system || '', SDS: +(p.SDS ?? sz.SDS ?? 0.8), SD1: +(p.SD1 ?? sz.SD1 ?? 0.5), R: +(p.R ?? sz.R ?? 8), Ie: +(p.Ie ?? sz.Ie ?? 1), Tin: +(p.T || 0) }, o));
       });

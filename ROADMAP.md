@@ -144,8 +144,8 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 
 | # | Butir | Status |
 |---|---|---|
-| D1 | Laporan otomatis SNI 1726: drift (Cd, Ie, ρ), stabilitas θ per lantai, ketidakberaturan torsi dan tingkat lunak | ◐ (tabel terpisah sudah ada) |
-| D2 | Kasus torsi tak terduga otomatis (eksentrisitas 5 %) dan pembesaran Ax | ○ |
+| D1 | Laporan otomatis SNI 1726: drift (Cd, Ie, ρ), stabilitas θ per lantai, ketidakberaturan torsi dan tingkat lunak | ✓ (laporan I3: drift Cd/Ie, θ, ketidakberaturan; tabel terpisah) |
+| D2 | Kasus torsi tak terduga otomatis (eksentrisitas 5 %) dan pembesaran Ax | ✓ 1.8 (e ±5 % dari I4, Ax §7.8.4.3 dari hasil, tombol Apply Ax) |
 | D3 | Diafragma semi-kaku (pelat shell membran) per lantai sebagai alternatif rigidDiaphragm | ◐ |
 | D4 | Pelat dan fondasi rakit shell + pegas Winkler | ◐ (pegas Winkler sebagian ada) |
 | D5 | Retrofit: jaket beton, bracing baja, FRP sebagai usulan pada model (perbandingan sebelum/sesudah tidak dikerjakan, permintaan pengguna) | ○ |

@@ -759,20 +759,25 @@
       (a.autoSeismic || []).forEach(o => {
         prev.append(h('h4', {}, `${o.pat} — direction ${o.dir}, e = ${o.ecc >= 0 ? '+' : ''}${(o.ecc * 100).toFixed(0)} %`),
           h('div', { class: 'small' }, `W = ${f(o.W, 1)} kN · hn = ${f(o.hn, 2)} m · Ta = ${f(o.Ct, 4)}·hn^${o.x} = ${f(o.Ta)} s · Cu·Ta = ${f(o.CuTa)} s · T used = ${f(o.T)} s${o.Tin ? ` (input ${o.Tin} s)` : ' (Ta)'} · Cs = max(min(${f(o.Cs0, 4)}, ${f(o.CsMax, 4)}), ${f(o.CsMin, 4)}) = ${f(o.Cs, 4)} · V = ${f(o.V, 1)} kN · k = ${f(o.k, 3)}`));
-        const t = h('table', { class: 't' }, h('tr', {}, ...['Story', 'h (m)', 'wx (kN)', 'Cvx', 'Fx (kN)', 'e (m)', 'Mz (kNm)', 'applied at'].map(x => h('th', {}, x))));
-        o.rows.slice().reverse().forEach(r => t.append(h('tr', {}, ...[r.story, f(r.h, 2), f(r.w, 1), f(r.Cvx, 4), f(r.Fx, 2), f(r.e, 3), f(r.Mz, 2), r.master ? 'diaphragm centre of mass' : 'floor nodes (by mass)'].map(v => h('td', {}, String(v))))));
+        const t = h('table', { class: 't' }, h('tr', {}, ...['Story', 'h (m)', 'wx (kN)', 'Cvx', 'Fx (kN)', 'Ax', 'e (m)', 'Mz (kNm)', 'applied at'].map(x => h('th', {}, x))));
+        o.rows.slice().reverse().forEach(r => t.append(h('tr', {}, ...[r.story, f(r.h, 2), f(r.w, 1), f(r.Cvx, 4), f(r.Fx, 2), f(r.Ax, 2), f(r.e, 3), f(r.Mz, 2), r.master ? 'diaphragm centre of mass' : 'floor nodes (by mass)'].map(v => h('td', {}, String(v))))));
         prev.append(t);
       });
       if (!(a.autoSeismic || []).length) info.textContent = 'Tick "Auto" for at least one pattern.';
       const wn = a.warnings.filter(w => /diaphragm — the accidental torsion/.test(w)); if (wn.length) info.textContent = wn.join(' ');
     };
+    // §7.8.4.3 torsional amplification: Ax per story from the results of the static case of this pattern (or clear it)
+    const caseOf = (p) => R && Object.keys(R.cases || {}).find(k => { const c = m.cases.find(q => q.name === k); return c && (c.loads || []).some(l => l.pat === p.name) && R.cases[k].disp; });
+    const axBtn = (p) => p.Ax ? h('button', { class: 'btn', title: 'Ax in use: ' + Object.entries(p.Ax).map(([k, v]) => `${k} ${v}`).join(', '), onclick: () => { delete p.Ax; draw(); preview(); } }, 'Clear Ax')
+      : caseOf(p) ? h('button', { class: 'btn', title: 'SNI 1726 §7.8.4.3: Ax = (δmax/1.2δavg)² from the results of ' + caseOf(p), onclick: () => { const ax = OS.torsionAx(R, R.cases[caseOf(p)], p.dir === 'Y' ? 1 : 0), o = {};
+        ax.forEach(q => { if (q.Ax > 1.0005) o[q.story] = +q.Ax.toFixed(3); }); if (Object.keys(o).length) p.Ax = o; else OS.say('No story needs amplification (δmax/δavg ≤ 1.2 everywhere).'); draw(); preview(); } }, 'Apply Ax') : '';
     const draw = () => {
       tb.innerHTML = ''; const t = h('table', { class: 't' }, h('tr', {}, ...['Pattern', 'Auto (§7.8)', 'Direction', 'Eccentricity (+/−, ratio)', 'T input (s, 0 = Ta)', '', 'S1 (g)', 'TL (s)'].map(x => h('th', {}, x))));
       quake.forEach(p => {
         const num = (k, step) => h('input', { type: 'number', step: step || 'any', value: p[k] ?? '', style: { width: '80px' }, onchange: e => { p[k] = e.target.value === '' ? undefined : parseFloat(e.target.value); preview(); } });
         const dsel = h('select', { onchange: e => { p.dir = e.target.value; preview(); } }, h('option', { value: 'X' }, 'X'), h('option', { value: 'Y' }, 'Y')); dsel.value = p.dir;
         t.append(h('tr', {}, h('td', { class: 'l' }, p.name), h('td', {}, h('input', { type: 'checkbox', checked: !!p.auto, onchange: e => { p.auto = e.target.checked ? 'SNI 1726 §7.8' : undefined; preview(); } })), h('td', {}, dsel), h('td', {}, num('ecc', 0.01)), h('td', {}, num('T')),
-          h('td', {}, mc ? h('button', { class: 'btn', onclick: () => { p.T = modalT(p.dir); draw(); preview(); } }, 'T from modal') : ''), h('td', {}, num('S1')), h('td', {}, num('TL'))));
+          h('td', {}, mc ? h('button', { class: 'btn', onclick: () => { p.T = modalT(p.dir); draw(); preview(); } }, 'T from modal') : '', ' ', axBtn(p)), h('td', {}, num('S1')), h('td', {}, num('TL'))));
       });
       tb.append(t);
     };

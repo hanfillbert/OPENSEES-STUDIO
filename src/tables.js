@@ -144,6 +144,11 @@
       rows.push([st[i].name, out[0] ? +out[0].mx.toFixed(6) : '', out[0] ? +out[0].avg.toFixed(6) : '', ratio[0] != null ? +ratio[0].toFixed(3) : '', out[1] ? +out[1].mx.toFixed(6) : '', out[1] ? +out[1].avg.toFixed(6) : '', ratio[1] != null ? +ratio[1].toFixed(3) : '', worst > 1.4 ? 'Extreme torsional (1b)' : worst > 1.2 ? 'Torsional (1a)' : 'OK']); }
     return { head: ['Story', 'Max drift X', 'Avg drift X', 'Ratio X', 'Max drift Y', 'Avg drift Y', 'Ratio Y', 'SNI 1726 Table 13 (horizontal irregularity 1a/1b)'], rows,
       note: 'Drift at every joint that has a joint directly below on the story beneath; average = (max + min)/2 of the story (the two ends). Use the lateral cases incl. accidental eccentricity. Ratio > 1.2: torsional irregularity, > 1.4: extreme.' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
+  add('Results', 'Torsional amplification Ax (SNI 1726 §7.8.4.3)', ({ R, r }) => { const rows = [];
+    [0, 1].forEach(dir => OS.torsionAx(R, r, dir).slice().reverse().forEach(o => rows.push([o.story, dir ? 'Y' : 'X', +o.dmax.toFixed(6), +o.davg.toFixed(6), +o.ratio.toFixed(3), +o.Ax.toFixed(3)])));
+    return { head: ['Story', 'Direction', 'δmax (m)', 'δavg (m)', 'δmax/δavg', 'Ax = (δmax/1.2δavg)²'], rows,
+      note: 'SNI 1726:2019 §7.8.4.3: structures with torsional irregularity 1a or 1b amplify the accidental torsion at each level by Ax = (δmax/(1.2·δavg))², 1 ≤ Ax ≤ 3. δ from the selected (static lateral) case; δavg = average of the extreme points. ' +
+        'Define › Auto Seismic Loads › "Apply Ax" stores these values in the Quake patterns of that direction, and the next run applies e·Ax.' }; }, { needsR: true, needsCase: true, story: (r, st) => r[0] === st });
   add('Results', 'Frame forces (max |value| per element)', ({ R, r, sd }) => { const f = r && (side(r.forces, sd) || r.forcesEnv); if (!f) return { head: [], rows: [] }; const n = R.nst || 3;
     return { head: ['Frame (tag)', 'Object', 'Type', 'Section', 'L (m)', ...COMP.map(c => `|${c}| max ${/M|T/.test(c) ? '(kNm)' : '(kN)'}`)],
       rows: R.model.frames.map(fr => { const F = f[fr.tag]; if (!F) return null; return [fr.tag, fr.fid || '', fr.kind, fr.sec, fr.L, ...COMP.map((c, k) => +Math.max(...F.slice(k * n, k * n + n).map(Math.abs)).toFixed(3))]; }).filter(Boolean) }; }, { needsR: true, needsCase: true });
