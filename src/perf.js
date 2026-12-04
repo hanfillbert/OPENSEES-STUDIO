@@ -62,6 +62,60 @@
     return null;
   };
 
+  // ---------- FEMA P695 collapse margin from an IDA (C2) ----------
+  // ŜCT = counted median of the record collapse intensities (records that never collapse count as above the last IM level);
+  // SMT = MCE spectral acceleration at the IDA period = 1.5 × design spectrum (SNI 1726 / ASCE 7: SMS = 1.5·SDS, SM1 = 1.5·SD1);
+  // CMR = ŜCT / SMT; μT = δu / δy,eff from a pushover, δy,eff = C0·(Vmax/W)·(g/4π²)·max(T, T1)², δu at 0.8·Vmax after the peak;
+  // ACMR = SSF·CMR (SSF from P695 Tables 7-1a/7-1b, entered by the user — verify); βTOT = √(βRTR² + βDR² + βTD² + βMDL²),
+  // βRTR = 0.1 + 0.1·μT ≤ 0.4 (verify); quality ratings A…D → 0.10 / 0.20 / 0.35 / 0.50; acceptable ACMRx% = exp(−Φ⁻¹(x)·βTOT)
+  // (P695 Table 7-3 rounds βTOT; the lognormal values here reproduce it, e.g. βTOT 0.60 → 2.16 / 1.66).
+  PF.QR = { A: 0.10, B: 0.20, C: 0.35, D: 0.50 };
+  PF.p695Defaults = () => ({ ida: '', push: '', T: 0, C0: 1.0, SSF: 1.0, qDR: 'B', qTD: 'C', qMDL: 'B', pass10: true });
+  PF.collapseIMs = (ida) => Object.values(ida.records).map(r => { const p = r.pts.find(q => q[3]); return p ? p[0] : Infinity; });
+  PF.countedMedian = (xs) => { const a = xs.slice().sort((p, q) => p - q), n = a.length; if (!n) return null; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; };
+  PF.muT = (curve, W, T, T1, C0) => {
+    const D = curve.disp.map(Math.abs), V = curve.shear.map(Math.abs); if (D.length < 3 || !(W > 0)) return null;
+    let k = 0; V.forEach((v, i) => { if (v > V[k]) k = i; }); const Vmax = V[k];
+    let du = D[D.length - 1], reached = false; for (let i = k + 1; i < V.length; i++) if (V[i] <= 0.8 * Vmax) { const t = (V[i - 1] - 0.8 * Vmax) / Math.max(1e-12, V[i - 1] - V[i]); du = D[i - 1] + t * (D[i] - D[i - 1]); reached = true; break; }
+    const Tm = Math.max(T || 0, T1 || 0), dy = C0 * (Vmax / W) * (9.80665 / (4 * Math.PI * Math.PI)) * Tm * Tm;
+    return { Vmax, du, dy, mu: du / Math.max(1e-12, dy), reached };
+  };
+  PF.zInv = (p) => { let lo = -8, hi = 8; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (PF.Phi(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; };
+  PF.p695 = (R, M, o) => {
+    o = Object.assign(PF.p695Defaults(), o || {}); const ik = o.ida && R.cases[o.ida] && R.cases[o.ida].ida ? o.ida : Object.keys(R.cases).find(k => R.cases[k].ida);
+    if (!ik) return null; const ida = R.cases[ik].ida, T1 = ida.T1, T = +o.T || T1, se = (M.settings || {}).seismic || {};
+    if (!(se.SDS > 0 && se.SD1 > 0)) return { error: 'Set SDS and SD1 (Define › Seismic Design Data) for SMT.' };
+    const sp = OS.sniSpectrum(se.SDS, se.SD1, 6), sa = (() => { const X = sp.T, Y = sp.Sa; if (T <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (T <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (T - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; })();
+    const SMT = 1.5 * sa, cims = PF.collapseIMs(ida), SCT = PF.countedMedian(cims), nCol = cims.filter(isFinite).length;
+    const fr = PF.fragility(ida, [{ name: 'Collapse', v: 'collapse' }])[0];
+    const pk = o.push && R.cases[o.push] && R.cases[o.push].curve ? o.push : Object.keys(R.cases).find(k => R.cases[k].curve && R.cases[k].protocol !== 'cyclic');
+    const mu = pk ? PF.muT(R.cases[pk].curve, (R.building || {}).W, T, T1, +o.C0 || 1) : null;
+    const bRTR = mu ? Math.min(0.4, 0.1 + 0.1 * mu.mu) : 0.4, bTOT = Math.sqrt(bRTR ** 2 + PF.QR[o.qDR] ** 2 + PF.QR[o.qTD] ** 2 + PF.QR[o.qMDL] ** 2);
+    const CMR = isFinite(SCT) ? SCT / SMT : null, ACMR = CMR != null ? CMR * (+o.SSF || 1) : null, A10 = Math.exp(-PF.zInv(0.10) * bTOT), A20 = Math.exp(-PF.zInv(0.20) * bTOT);
+    return { ida: ik, push: pk, T, T1, SMT, SCT, nCol, N: cims.length, lnMedian: fr && fr.theta, lnBeta: fr && fr.beta, CMR, mu, SSF: +o.SSF || 1, ACMR, bRTR, bTOT, A10, A20,
+      ok20: ACMR != null && ACMR >= A20, ok10: ACMR != null && ACMR >= A10 };
+  };
+  PF.p695Table = (R, M) => {
+    const o = Object.assign(PF.p695Defaults(), (M.settings || {}).p695 || {}), q = R ? PF.p695(R, M, o) : null, f = (v, d = 3) => v == null || !isFinite(v) ? '—' : +(+v).toFixed(d);
+    if (!q) return { head: [], rows: [], note: 'Needs an IDA case in the results (Define › Load Cases › IDA).' }; if (q.error) return { head: [], rows: [], note: q.error };
+    const rows = [['IDA case / pushover case', `${q.ida} / ${q.push || '—'}`], ['Period of the IM, T (s) / T1 from eigen (s)', `${f(q.T)} / ${f(q.T1)}`], ['SMT = 1.5·Sa,design(T) (g)', f(q.SMT)],
+      ['Records collapsed / total', `${q.nCol} / ${q.N}`], ['ŜCT counted median (g)', isFinite(q.SCT) ? f(q.SCT) : '> last IM level (fewer than half collapsed)'], ['Lognormal fit of collapse IM: median (g) / β', `${f(q.lnMedian)} / ${f(q.lnBeta)}`],
+      ['CMR = ŜCT / SMT', f(q.CMR)], ['μT = δu / δy,eff', q.mu ? `${f(q.mu.mu, 2)} (δu ${f(q.mu.du, 4)} m${q.mu.reached ? '' : ' — 0.8·Vmax not reached, last point'}, δy,eff ${f(q.mu.dy, 4)} m, Vmax ${f(q.mu.Vmax, 1)} kN)` : '— (no pushover case)'],
+      ['SSF (P695 Tables 7-1a / 7-1b, entered)', f(q.SSF, 2)], ['ACMR = SSF·CMR', f(q.ACMR)], ['βRTR / βDR / βTD / βMDL', `${f(q.bRTR, 2)} / ${PF.QR[o.qDR]} / ${PF.QR[o.qTD]} / ${PF.QR[o.qMDL]}`], ['βTOT', f(q.bTOT)],
+      ['Acceptable ACMR 20 % / 10 %', `${f(q.A20, 2)} / ${f(q.A10, 2)}`], ['Check ACMR ≥ ACMR20% (each archetype)', q.ok20 ? 'OK' : 'NOT OK'], ['Check ACMR ≥ ACMR10% (performance-group average)', q.ok10 ? 'OK' : 'NOT OK']];
+    return { head: ['Item', 'Value'], rows, note: 'FEMA P695 (2009) collapse assessment. SMT is taken at the IM period of the IDA (Sa(T1)); P695 uses T = Cu·Ta — set the IDA case period to Cu·Ta to follow it. SSF, βRTR = 0.1 + 0.1μT ≤ 0.4 and the quality ratings are user / program values to verify against P695 Ch. 7. P695 asks for the 22-pair far-field set (44 records).' };
+  };
+  PF.p695Dialog = () => {
+    const App = A(), M = App.M, R = App.R, D = OS.Dlg; if (!R || !Object.values(R.cases).some(c => c.ida)) return OS.say('Run an IDA case first.');
+    M.settings = M.settings || {}; const o = Object.assign(PF.p695Defaults(), M.settings.p695 || {}), out = h('div');
+    const idas = Object.keys(R.cases).filter(k => R.cases[k].ida), pus = [''].concat(Object.keys(R.cases).filter(k => R.cases[k].curve)); if (!o.ida) o.ida = idas[0]; if (!o.push) o.push = pus[1] || '';
+    const draw = () => { M.settings.p695 = Object.assign({}, o); const t = PF.p695Table(R, M); out.innerHTML = ''; const tb = h('table', { class: 't' }); t.rows.forEach(r => tb.append(h('tr', {}, h('td', { class: 'l' }, r[0]), h('td', {}, String(r[1]))))); out.append(tb, h('div', { class: 'note' }, t.note)); };
+    const f = D.form(o, [['ida', 'IDA case', 'select', idas], ['push', 'Pushover case (for μT)', 'select', pus], ['T', 'Period T for SMT (0 = IDA T1)', 'num', 's'], ['C0', 'C0 (roof / SDOF displacement)', 'num', '(verify)'],
+      ['SSF', 'Spectral shape factor SSF', 'num', 'P695 Table 7-1a / 7-1b'], ['qDR', 'Design requirements quality (βDR)', 'select', ['A', 'B', 'C', 'D']], ['qTD', 'Test data quality (βTD)', 'select', ['A', 'B', 'C', 'D']], ['qMDL', 'Model quality (βMDL)', 'select', ['A', 'B', 'C', 'D']]], () => draw());
+    D.open('FEMA P695 Collapse Margin (IDA)', h('div', {}, f, out), [btn('Close', () => D.close(), 'pri')], '640px'); draw();
+  };
+  if (OS.Tables && OS.Tables.add) OS.Tables.add('Results', 'Structure Output', 'FEMA P695 collapse margin (IDA)', ({ R, m }) => PF.p695Table(R, m), { needsR: true });
+
   // ---------- ASCE 41-17 §7.4.3.3.2 coefficient method on a pushover curve ----------
   // δt = C0·C1·C2·Sa·Te²/(4π²)·g ; bilinear idealisation: Ke = secant at 0.6Vy, equal area up to the target (iterated)
   PF.bilinear = (D, V, dt) => {
