@@ -27,6 +27,22 @@
     return { x, y, z, vecxz: z };
   };
 
+  // semi-rigid steel connection (F1): rotational spring about the beam's major axis at the beam end, M–θ curve from
+  //   power model (Kishi & Chen 1990): M = Rki·θ / (1 + (θ/θ0)^n)^(1/n), θ0 = Mu/Rki;
+  //   Richard–Abbott (1975): M = (Rki − Rkp)·θ / (1 + |(Rki − Rkp)·θ/M0|^n)^(1/n) + Rkp·θ;
+  //   or three user points. The curve is sampled at 3 points (0.5θ0, 2θ0, 6θ0 for the models) into a Hysteretic material without
+  //   pinching or damage (program fit: the unloading is elastic at Rki-like stiffness, as for bilinear-kinematic models).
+  OS.semiRigid = {
+    power: (th, Rki, Mu, n) => { const t0 = Mu / Rki; return Rki * th / Math.pow(1 + Math.pow(Math.abs(th) / t0, n), 1 / n); },
+    ra: (th, Rki, Rkp, M0, n) => (Rki - Rkp) * th / Math.pow(1 + Math.pow(Math.abs((Rki - Rkp) * th / M0), n), 1 / n) + Rkp * th,
+    points(sec) {
+      const Rki = +sec.srK, n = +(sec.srN || 1.5), Mu = +sec.srMu, Rkp = +(sec.srKp || 0), model = sec.srModel || 'power';
+      if (model === 'points') { const p = OS.parsePairs ? OS.parsePairs(sec.srPts || '', 2) : []; return p.length >= 3 ? p.slice(0, 3).map(q => [+q[0], +q[1]]) : null; }
+      if (!(Rki > 0 && Mu > 0)) return null;
+      const t0 = Mu / Rki, f = model === 'richard-abbott' ? (t => OS.semiRigid.ra(t, Rki, Rkp, Mu, n)) : (t => OS.semiRigid.power(t, Rki, Mu, n));
+      return [0.5, 2, 6].map(k => [k * t0, f(k * t0)]);
+    },
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -515,6 +531,17 @@
       (A.bondSlip = A.bondSlip || []).push(Object.assign({ ele: zl, node: tag, dup, fid, sec: si.s.name, rot: [3 + dy, 3 + dz] }, si.bs));
       return dup;
     };
+    const srNode = (tag, axes, sec, fid) => {
+      const pts = OS.semiRigid.points(sec); if (!pts) { warnOnce('sr' + sec.name, `Section ${sec.name}: semi-rigid connection needs Rki > 0 and Mu > 0 (or three M–θ points) — the beam end stays rigid.`); return tag; }
+      const a = []; pts.forEach(([t, mm]) => a.push(+mm.toPrecision(8), +t.toPrecision(8))); const neg = pts.map(([t, mm]) => [-mm, -t]).flat().map(v => +v.toPrecision(8));
+      const mt = umat('Hysteretic', [...a, ...neg, 1, 1, 0, 0, 0]);
+      const c = coord[tag], dup = ++extraTag; coord[dup] = c; A.nodes.push([dup, c[0], c[1], c[2]]);
+      const pick = (v) => { const q = v.map(Math.abs); return 4 + q.indexOf(Math.max(...q)); }, d3 = pick(axes.z);
+      const mats = [], dirs = []; for (let d = 1; d <= 6; d++) { mats.push(d === d3 ? mt : relMat.rigid); dirs.push(d); }
+      const zl = ++eTag; A.elements.push({ tag: zl, type: 'zeroLength', nodes: [tag, dup], mats, dirs, role: 'semirigid' });
+      (A.semiRigid = A.semiRigid || []).push({ ele: zl, node: tag, fid, sec: sec.name, model: sec.srModel || 'power', pts: pts.map(([t, mm]) => [+t.toPrecision(5), +mm.toFixed(2)]) });
+      return dup;
+    };
     // RC beam-column joint without (or with few) hoops (X2): rotational spring at the beam end (scissors-type, in series with the beam),
     // strength from the joint shear strength of ASCE 41-17 §10.4.2.3: Vjn = λ·γ·√f′c·Aj (psi) = 0.083·λ·γ·√f′c·Aj (MPa, mm²),
     // γ (Table 10-12): ρ″ < 0.003: interior with / without transverse beams 12 / 10, exterior 8 / 6, knee 4; ρ″ ≥ 0.003: 20 / 15, 15 / 12, 8.
@@ -579,6 +606,7 @@
         if (si.bsTag && isCol) { if (endI && isSupport(f.i)) ni = bondNode(ni, axes, si, f.id); if (endJ && isSupport(f.j)) nj = bondNode(nj, axes, si, f.id); }
         else if (s0.bondSlip === 'ya' && endI && !si.bsTag) warnOnce('bs', 'Bond-slip springs need RC sections with Fiber behavior on vertical columns; other members are ignored.');
         if (s0.pz === 'ya' && f.kind === 'Beam') { if (endI) ni = pzNode(ni, axes, s0); if (endJ) nj = pzNode(nj, axes, s0); }
+        else if (s0.semiRigid === 'ya' && f.kind === 'Beam') { if (endI) ni = srNode(ni, axes, s0, f.id); if (endJ) nj = srNode(nj, axes, s0, f.id); }
         else if (s0.jointSpring === 'ya' && f.kind === 'Beam') { if (endI) ni = jtNode(ni, axes, s0, f); if (endJ) nj = jtNode(nj, axes, s0, f); }
         if (endJ && s0.shearSpring === 'ya' && s0.shape === 'RectRC' && isCol && s0.behavior !== 'Truss') { nj = shearNode(nj, axes, s0, si, V.len(V.sub(P(f.j), P(f.i))), segs[0].i); A.shearSprings[A.shearSprings.length - 1].fid = f.id; }
         else if (endJ && s0.shearSpring === 'ya' && !(s0.shape === 'RectRC' && isCol)) warnOnce('shsp', 'Shear springs are made only for vertical columns with rectangular RC sections.');

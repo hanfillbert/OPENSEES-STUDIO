@@ -35,8 +35,8 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 
 | # | Butir | Status |
 |---|---|---|
-| F1 | Sambungan baja semi-kaku: pegas M–θ di ujung balok (kurva Kishi–Chen / Richard–Abbott atau masukan langsung) | ○ |
-| F2 | Sendi balok baja otomatis dari penampang (IMK, Lignos & Krawinkler 2011), termasuk sambungan RBS | ○ |
+| F1 | Sambungan baja semi-kaku: pegas M–θ di ujung balok (kurva Kishi–Chen / Richard–Abbott atau masukan langsung) | ✓ 1.8 |
+| F2 | Sendi balok baja otomatis dari penampang (IMK, Lignos & Krawinkler 2011), termasuk sambungan RBS | ✓ (sudah ada di fase G: SecTools.imkSteel) |
 | F3 | Penampang komposit: CFT (tabung baja isi beton, beton terkekang) dan SRC (profil baja dalam beton) sebagai fiber section | ○ |
 | F4 | Balok komposit baja–pelat beton (lebar efektif, kekakuan dan kuat momen positif/negatif) | ○ |
 | F5 | Tekuk lokal baja pada fiber (sayap/badan) dan fatigue (◐ fatigue Uriz–Mahin sudah ada) | ◐ |

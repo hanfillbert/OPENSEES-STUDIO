@@ -106,6 +106,12 @@
     return { head: ['Column', 'Section', 'Support joint (analysis tag)', 'Sy (mm)', 'Su (mm)', 'Equivalent length Le = Sy/εy (m)'], rows,
       note: 'Bond_SP01 (Zhao & Sritharan 2007) in a zeroLengthSection at supported column ends: Sy = 2.54[db/8437 · fy/√f′c · (2α+1)]^(1/α) + 0.34 mm, α = 0.4; Su = 35Sy; b and R from the section. Concrete fibers: Concrete01 at f′c (core × confK), perfectly plastic at 0.8f′c, strains × Le (program assumption). ' + (rows.length ? '' : 'None (Section › bond-slip spring = yes, Fiber columns on supports).') }; });
 
+  T.add('Model', 'Property Definitions', 'Semi-rigid steel connections (M–θ springs)', ({ m }) => { const a = T.ana(), sr = a.semiRigid || [];
+    const rows = sr.map(q => [q.fid, q.sec, q.model, q.node, ...q.pts.flat()]);
+    return { head: ['Beam', 'Section', 'Model', 'Joint (analysis tag)', 'θ1 (rad)', 'M1 (kNm)', 'θ2 (rad)', 'M2 (kNm)', 'θ3 (rad)', 'M3 (kNm)'], rows,
+      note: 'Rotational spring about the beam major axis at each end: power model M = Rki·θ/(1 + (θ/θ0)^n)^(1/n), θ0 = Mu/Rki (Kishi & Chen 1990), or Richard–Abbott M = (Rki − Rkp)θ/(1 + |(Rki − Rkp)θ/M0|^n)^(1/n) + Rkp·θ, or user points; ' +
+        'sampled at 0.5θ0, 2θ0 and 6θ0 into a Hysteretic material (no pinching). Rki, Mu and n come from tests or connection databases. ' + (rows.length ? '' : 'None (steel section › semi-rigid connection = yes).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

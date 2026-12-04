@@ -1,6 +1,14 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Semi-rigid steel connections (F1).** Steel sections get a *semi-rigid connection* option: a rotational spring about the beam major axis at both beam ends.
+  - **M–θ models:**
+    - Power model (Kishi & Chen 1990): Rki, Mu, n.
+    - Richard–Abbott: Rki, Rkp, M0, n.
+    - Three user points.
+  - **Material:** the curve is sampled at 0.5θ0, 2θ0 and 6θ0 into a Hysteretic material.
+  - **New table:** Semi-rigid steel connections. Automatic steel IMK hinges with RBS (F2) already exist (SecTools.imkSteel, Lignos & Krawinkler 2011; tested in test/aisc358.js).
+  - **Test:** test/semirigid.js, covering the curve identities and a pushover where the lateral stiffness drops from 25 500 to 17 600 kN/m.
 - **Progressive collapse by column removal (B6).** New load case type: *ColumnRemoval* (alternate path, nonlinear dynamic, GSA 2016 / UFC 4-023-03).
   - **Procedure:**
     - The case loads (default 1.2D + 0.5L) act statically on the intact structure.
