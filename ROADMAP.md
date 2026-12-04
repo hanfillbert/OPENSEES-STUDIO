@@ -72,7 +72,7 @@ SNI 1729:2020); label menu dan laporan memakai ACI / AISC.
 | H1 | Sambungan momen baja prakualifikasi AISC 358-16 (RBS, WUF-W, end-plate): cek desain + sendi nonlinear otomatis di lokasi sendi (RBS: IMK Lignos–Krawinkler pada penampang tereduksi) | R/P | ✓ 1.8 (RBS, WUF-W; end-plate belum; panel zone & las belum dicek) |
 | H2 | Pembanding desain–kinerja: rasio D/C desain ACI/AISC berdampingan dengan status sendi / fiber nonlinear per elemen (pushover, NLTHA), di tabel dan tampilan 3D | R/P | ✓ (tabel Results, mode warna 3D, bagian laporan) |
 | H3 | Desain kapasitas otomatis: kolom kuat–balok lemah dan panel zone (beton §18.8 joint shear, baja AISC 341 E3.6e doubler plate) dengan usulan perbaikan penampang | P | ✓ (cek per joint: SCWB beton & baja, joint shear, panel zone + doubler plate, usulan perbaikan + Go to) |
-| H4 | Optimasi desain: penampang paling ringan / murah yang memenuhi ACI/AISC (dan opsional target drift nonlinear), iterasi desain–analisis otomatis | R/P | ○ |
+| H4 | Optimasi desain: penampang paling ringan / murah yang memenuhi ACI/AISC (dan opsional target drift nonlinear), iterasi desain–analisis otomatis | R/P | ✓ (iterasi otomatis di program desktop: desain → apply → resize RC 50 mm / kekakuan untuk drift linear, biaya per iterasi; target drift nonlinear belum) |
 | H5 | Perkiraan kuantitas material: volume beton, berat tulangan (dari tulangan hasil desain), berat baja; tabel per lantai / per jenis elemen | P | ✓ (beton netto, bekisting, tulangan memanjang + sengkang + ρ shell, baja; per lantai/jenis, rasio kg/m³ & per m² lantai) |
 | H6 | Desain pelat dua arah dan fondasi ACI 318-19 (footing, pile cap) | P | ○ |
 

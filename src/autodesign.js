@@ -177,6 +177,7 @@
     for (const p of profs) {
       const sc = Object.assign({}, s, { shape: 'ISteel', d: p.d, bf: p.bf, tw: p.tw, tf: p.tf }), g = DS.steelGeo(sc);
       const st = DS.steelStrength(g, Fy, E, L, kind === 'Beam' && opt.beamLbBraced ? 0 : L), w = DS.steelRatio(st, dem);
+      if (+s.minIx > 0 && g.Ix < +s.minIx) { why.add('stiffness (drift: Ix ≥ ' + Math.round(s.minIx / 1e6) + '×10⁶ mm⁴)'); continue; }   // set by the design optimizer (H4)
       if (!(w.r <= 1)) { why.add('strength'); continue; }
       if (kind === 'Brace' && st.sl > 200) { why.add('KL/r > 200'); continue; }   // AISC 341-16 F2.5a
       if (level) { const du = AD.ductility(g, Fy, E, Ry, kind, PuMax, level); if (!du.ok) { why.add('AISC 341 width-thickness'); continue; } }
@@ -288,6 +289,8 @@
         if (it.mat === 'Steel' && nl.steel === 'Fiber') Object.assign(sec, { behavior: 'Fiber', mat: matFor(sec.mat) });
         m.frameSections.push(sec); nSec++;
       }
+      if (+it.res.sec.minIx > (+sec.minIx || 0)) sec.minIx = +it.res.sec.minIx;   // optimizer flags (H4) survive a reused section
+      if (it.res.sec.optGrown) sec.optGrown = true;
       const f = m.frames.find(x => x.id === it.fid); if (f) { if (f.sec !== name) nChanged++; f.sec = name; nFr++; }
     });
     App.refreshAll && App.refreshAll();
