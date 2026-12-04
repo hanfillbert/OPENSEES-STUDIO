@@ -162,7 +162,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 |---|---|---|
 | E1 | Undo/redo penuh (◐ ada untuk edit model) dan autosave (◐ ada di browser storage) → autosave ke file + riwayat versi model | ✓ 1.8 (File › Version History: versi tiap 5 menit bila berubah + saat Save; app desktop: file models/history, 40 terakhir; browser: 12 terakhir) |
 | E2 | Manual pengguna dan tutorial langkah demi langkah di dalam aplikasi (◐ Quick Guide sudah ada) | ◐ |
-| E3 | Library contoh kasus terorganisir (kategori: belajar, validasi, gedung, dinding, isolasi, SSI, …) yang dibuka dari aplikasi, dengan deskripsi dan hasil acuan | ○ |
+| E3 | Library contoh kasus terorganisir (kategori: belajar, validasi, gedung, dinding, isolasi, SSI, …) yang dibuka dari aplikasi, dengan deskripsi dan hasil acuan | ✓ 1.8 (File › Example Library: 19 contoh dalam 5 kategori — Learning, Buildings, Walls, Validation, Import — tiap contoh dengan deskripsi, langkah yang dicoba, dan acuan untuk validasi; isolasi dan SSI belum ada contohnya) |
 
 Tidak dikerjakan (atas permintaan pengguna): perbandingan antar-run / antar-model, kalibrasi otomatis terhadap uji lab,
 analisis keandalan / FEMA P-58. Ditunda pengguna: GPC/geopolimer.

@@ -284,6 +284,17 @@ class H(BaseHTTPRequestHandler):
             os.makedirs(MODELS, exist_ok=True)
             fs = sorted((f for f in os.listdir(MODELS) if f.endswith('.json')), key=lambda f: -os.path.getmtime(os.path.join(MODELS, f)))
             return self.send(200, {'dir': MODELS, 'files': [{'name': f, 'mtime': os.path.getmtime(os.path.join(MODELS, f))} for f in fs]})
+        if u.path == '/api/examples':  # E3: example files shipped in contoh/
+            d = os.path.join(HERE, 'contoh')
+            fs = sorted(f for f in os.listdir(d) if f.endswith(('.json', '.e2k', '.s2k', '.txt'))) if os.path.isdir(d) else []
+            return self.send(200, {'files': fs})
+        if u.path == '/api/example':
+            d = os.path.realpath(os.path.join(HERE, 'contoh'))
+            f = os.path.realpath(os.path.join(d, os.path.basename(q.get('name', ''))))
+            if not f.startswith(d + os.sep) or not os.path.exists(f):
+                return self.send(404, {'error': 'not found'})
+            with open(f, 'rb') as fh:
+                return self.send(200, fh.read(), 'text/plain; charset=utf-8')
         if u.path == '/api/versions':  # model version history (E1): newest first
             hist, out = os.path.join(MODELS, 'history'), []
             if os.path.isdir(hist):
