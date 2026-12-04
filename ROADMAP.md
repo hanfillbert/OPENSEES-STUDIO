@@ -137,7 +137,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | C3 | Sensitivitas dan Monte Carlo (f′c, fy, redaman, massa) dengan sampling LHS, banyak proses paralel | ✓ 1.8 (Analyze › Monte Carlo / Parametric Runs: LHS, statistik, korelasi Spearman; jalan paralel di app desktop atau ekspor run_all.py) |
 | C4 | Scripting / batch: jalankan banyak model dari Python atau tabel Excel (studi parametrik) | ✓ 1.8 (tabel tempel dari Excel: fcF, fyF, massF, zeta, mat:/sec:/shell:/case:/func: properti) |
 | C6 | Metrik kerusakan per elemen: indeks Park–Ang, energi histeresis, residual drift (◐ residual drift lantai sudah ada) | ✓ 1.8 (tabel per elemen + per lantai/gedung berbobot energi, kontur 3D Park–Ang) |
-| C7 | Model besar dengan OpenSees paralel (OpenSeesMP / OpenSeesPy MPI): kelayakan di exe Windows perlu diuji dulu | ○ |
+| C7 | Model besar dengan OpenSees paralel (OpenSeesMP / OpenSeesPy MPI): kelayakan di exe Windows perlu diuji dulu | ◐ kajian 4 Des 2026: paralel antar-proses sudah ada (kasus berat per proses, IDA per bagian, batch/Monte Carlo). Dekomposisi domain butuh runtime MPI (MS-MPI di Windows), peluncuran `mpiexec -n N python model.py`, perintah partition/domainChange dan solver Mumps; pip openseespy 3.8 di Linux tidak membawa mpi4py. Ini mengubah runner + paket exe → menunggu izin pengguna (perubahan arsitektur). |
 | C5 | Paket validasi benchmark (Noh 2017 sudah ada; tambah benchmark PEER/NEES yang datanya terbuka) dengan laporan selisih | ◐ 1.8: 4 benchmark verifikasi solusi tertutup (Help › Verification Benchmarks, tabel selisih, semua < 0,1 %); data uji PEER/NEES belum ditambahkan (data harus diunduh dan dicek dulu) |
 
 ## Fase D — fitur proyek praktis
