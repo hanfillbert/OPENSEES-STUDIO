@@ -1,6 +1,20 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **ASCE 41-17 assessment per member with retrofit suggestions (X5).** New menu entry: Design › ASCE 41 Assessment per Member. Choose a nonlinear case and a target level (IO / LS / CP).
+  - **Flexure (deformation-controlled):** the plastic rotation is checked against acceptance criteria recomputed per member:
+    - RC columns: Eq. 10-3 / 10-4 and Table 10-8, with NUD from the case, NUG = QD + 0.25QL, ρt, and VyE/VColOE (Eq. 10-5).
+    - RC beams: Table 10-7 condition i, interpolated in (ρ−ρ′)/ρbal and the shear stress, conforming or not.
+    - Steel members: the hinge criteria.
+  - **Shear (force-controlled):** checked as V/κVn with lower-bound strengths and κ from X4.
+  - **Flags** from the X2 shear / axial / joint failures and the X3 short lap splices are shown per member.
+  - **Retrofit suggestions:**
+    - The ρt needed to reach the limit (jacket / FRP confinement).
+    - The extra shear strength ΔV.
+    - Joint jacketing and splice-region confinement.
+    - Drift reduction with walls / braces, plus a global recommendation when more than 20 % of the columns fail or any column reaches axial failure.
+    - There is no before / after comparison.
+  - New table: ASCE 41-17 acceptance per member and retrofit suggestions. Walls, slabs and foundations are not assessed. Test: test/asce41.js (hand checks of the equations and the table, plus a 2-story pushover after gravity).
 - **Existing materials and the knowledge factor (X4).** New menu entry: Define › Existing Materials & Knowledge Factor (ASCE 41).
   - **Concrete, rebar and steel:** the expected strength comes from test results or from a lower-bound value × a factor.
     - Test results: expected = mean, lower bound = mean − 1 standard deviation, with a warning for n < 3 or COV > 20 %.

@@ -114,7 +114,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | X2 | Kegagalan aksial kolom setelah gagal geser (Elwood 2004, limit state aksial) dan kegagalan geser joint tanpa sengkang (pegas geser joint) | R | ✓ |
 | X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ✓ |
 | X4 | Material eksisting: faktor pengetahuan κ ASCE 41 §6.2.4, input hasil uji hammer / core / tarik tulangan → nilai material harapan | P | ✓ |
-| X5 | Kriteria penerimaan ASCE 41 per elemen lengkap (lentur, geser, aksial; terkontrol deformasi / gaya) + usulan retrofit (tanpa perbandingan sebelum/sesudah) | P | ○ |
+| X5 | Kriteria penerimaan ASCE 41 per elemen lengkap (lentur, geser, aksial; terkontrol deformasi / gaya) + usulan retrofit (tanpa perbandingan sebelum/sesudah) | P | ✓ |
 | X6 | Analisis keruntuhan dengan element removal (= B6) | R/P | ○ |
 
 ## Fase U — kemudahan all-in-one (permintaan 3 Des 2026)
