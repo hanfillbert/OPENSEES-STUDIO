@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **RC joint shear check, ACI 318-19 §18.8 (F8).** New design table "RC joint shear (ACI 318-19 §18.8)": per beam-column joint and direction, Vu = 1.25fy(As,top + As,bot) − ΣMpr/Hc, Aj = h·bj, Vn = γ√f′c·Aj with γ from column continuity, beams on both faces and confinement by transverse beams (Table 18.8.4.3, verify), φ = 0.85. Completes F8 together with the steel panel zones and the ASCE 41 joint springs (X2). Test: test/jointaci.js.
+
 - **EBF shear links (F7).** ISteel beam members can be flagged as an eccentrically braced frame link: a shear spring (Steel01, Ks = G·Alw/e, yield Ry·Vp) in series at the i end, with Vp = 0.6FyAlw and Mp = FyZ (AISC 341-16 §F3.5b). The runner records the link rotation; table "EBF shear links: link rotation" checks it against the §F3.4a limit (0.08 / 0.02 rad, interpolated). Test: test/ebflink.js.
 
 - **Brace gusset plates and fracture (F6).** Buckling braces get a "gusset plates" option: an out-of-plane rotational spring at each end (Hsiao, Lehman & Roeder 2012) with Whitmore width Ww = W + 2Lw·tan30°, Kθ = E(Ww·tp³/12)/Lavg and Mp = Ww·tp²·Fy/4; the initial camber then points out of the frame plane. zeroLength springs accept an orientation. Table "Brace gusset plates and fracture" lists the springs, KL/r, w/t and the fatigue (fracture) parameters. Test: test/gusset.js (peak compression 384 kN with gussets vs 707 kN with rigid ends).

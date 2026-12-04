@@ -138,6 +138,51 @@
       note: 'Gusset plate as an out-of-plane rotational spring at each brace end (Hsiao, Lehman & Roeder 2012): Ww = W + 2Lw·tan30°, Kθ = E(Ww·tp³/12)/Lavg, Mp = Ww·tp²·Fy/4, Steel01 with 1 % hardening (program default). ' +
         'The initial camber is then out of the frame plane. Fracture: the low-cycle fatigue wrapper (Uriz & Mahin) removes a fiber when its damage reaches 1; choose ε0 and m for the brace (KL/r and w/t are listed to look them up in published calibrations). ' + (rows.length ? '' : 'None (buckling brace › gusset plates = yes).') }; });
 
+  // ACI 318-19 §18.8 joint shear of special moment frames (F8), per joint and horizontal direction. Vu = 1.25fy(As,top of one beam + As,bot of the
+  // other) − Vcol (§18.8.2.1), Vcol = ΣMpr/Hc (Mpr with 1.25fy, Hc = mean height of the columns above / below); Aj = h·bj, bj = min(bc, bb + h) (§18.8.4.2,
+  // eccentricity rule not applied); Vn = γ·λ√f′c·Aj, γ from Table 18.8.4.3 (SI): column continuous — beam continuous & confined 1.7, beam continuous or
+  // confined 1.25, neither 1.0; other columns 1.25 / 1.0 / 0.7 (verify against the code text); φ = 0.85 (§21.2.4.4). Confined = transverse beams on both
+  // faces each at least 3/4 of the column width (§15.2.8, length condition not checked); beam continuous = beams on both faces in the direction.
+  OS.JointACI = (m) => {
+    const nd = {}; (m.nodes || []).forEach(n => nd[n.id] = n); const P = (id) => nd[id], sec = (f) => (m.frameSections || []).find(x => x.name === f.sec);
+    const fr = (m.frames || []).filter(f => nd[f.i] && nd[f.j]), cols = fr.filter(f => f.kind === 'Column'), beams = fr.filter(f => f.kind === 'Beam');
+    const out = [], ends = (f) => [f.i, f.j];
+    const jIds = new Set(); cols.forEach(c => ends(c).forEach(id => jIds.add(id)));
+    jIds.forEach(id => {
+      const p = P(id), cAt = cols.filter(c => ends(c).includes(id)), below = cAt.find(c => { const o = P(c.i === id ? c.j : c.i); return o.z < p.z; }), above = cAt.find(c => { const o = P(c.i === id ? c.j : c.i); return o.z > p.z; });
+      const col = below || above, cs = col && sec(col); if (!cs || cs.shape !== 'RectRC') return;
+      const bAt = beams.filter(b => ends(b).includes(id)).map(b => { const o = P(b.i === id ? b.j : b.i), dx = o.x - p.x, dy = o.y - p.y; return { b, s: sec(b), dir: Math.abs(dx) >= Math.abs(dy) ? 'X' : 'Y', side: Math.sign(Math.abs(dx) >= Math.abs(dy) ? dx : dy) }; })
+        .filter(q => q.s && q.s.shape === 'RectRC');
+      if (!bAt.length) return;
+      const Lc = (c) => { if (!c) return 0; const a = P(c.i), b = P(c.j); return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); }, Hc = above && below ? (Lc(above) + Lc(below)) / 2 : Lc(col);
+      const cm = OS.matByName(m, cs.mat) || { fc: 30 }, fc = +cm.fc || 30, lam = 1;   // normalweight concrete (the material "lambda" is the Concrete02 unloading ratio)
+      const cax = OS.frameAxes([P(col.i).x, P(col.i).y, P(col.i).z], [P(col.j).x, P(col.j).y, P(col.j).z], 'Column', col.angle);
+      ['X', 'Y'].forEach(dir => {
+        const bd = bAt.filter(q => q.dir === dir); if (!bd.length) return;
+        const tr = bAt.filter(q => q.dir !== dir), u = dir === 'X' ? [1, 0, 0] : [0, 1, 0], alongH = Math.abs(OS.V.dot(cax.y, u)) >= Math.abs(OS.V.dot(cax.z, u));
+        const h = alongH ? +cs.h : +cs.b, bc = alongH ? +cs.b : +cs.h;
+        const As = (s) => { const bars = OS.rebarBars(s), top = bars.filter(q => q[0] > 0).reduce((a, q) => a + q[2], 0), bot = bars.filter(q => q[0] < 0).reduce((a, q) => a + q[2], 0); return { top, bot }; };
+        const T = (s, A) => { const rb = OS.matByName(m, s.rebarMat) || { fy: 420 }, fy = +rb.fy || 420, d = +s.h - (+s.cover || 40) - (+s.tie || 10) - (+s.dia || 19) / 2, Tn = 1.25 * fy * A, a = Tn / (0.85 * fc * +s.b); return { T: Tn / 1000, Mpr: Tn * (d - a / 2) * 1e-6, fy }; };
+        // the worst sway direction: tension at the top of one beam and the bottom of the other
+        const neg = bd.filter(q => q.side < 0), pos = bd.filter(q => q.side > 0), pair = (l, r) => {
+          const tl = l ? T(l.s, As(l.s).top) : { T: 0, Mpr: 0 }, br = r ? T(r.s, As(r.s).bot) : { T: 0, Mpr: 0 };
+          return { Tsum: tl.T + br.T, Vcol: Hc > 0 ? (tl.Mpr + br.Mpr) / Hc : 0 }; };
+        const c1 = pair(neg[0], pos[0]), c2 = pair(pos[0], neg[0]), c = c1.Tsum - c1.Vcol >= c2.Tsum - c2.Vcol ? c1 : c2, Vu = Math.max(0, c.Tsum - c.Vcol);
+        const bb = Math.max(...bd.map(q => +q.s.b)), bj = Math.min(bc, bb + h), Aj = h * bj;
+        const contCol = !!(above && below), contBeam = neg.length > 0 && pos.length > 0, trN = tr.filter(q => q.side < 0), trP = tr.filter(q => q.side > 0);
+        const conf = trN.some(q => +q.s.b >= 0.75 * bc) && trP.some(q => +q.s.b >= 0.75 * bc);
+        const g = contCol ? (contBeam && conf ? 1.7 : (contBeam || conf) ? 1.25 : 1.0) : (contBeam && conf ? 1.25 : (contBeam || conf) ? 1.0 : 0.7);
+        const Vn = g * lam * Math.sqrt(fc) * Aj / 1000, phiVn = 0.85 * Vn;
+        out.push({ node: id, col: col.id, dir, contCol, contBeam, conf, gamma: g, h, bj, Aj, fc, Tsum: c.Tsum, Vcol: c.Vcol, Vu, Vn, phiVn, ratio: Vu / phiVn });
+      });
+    });
+    return out;
+  };
+  T.add('Design', 'Concrete Frame Design', 'RC joint shear (ACI 318-19 §18.8)', ({ m }) => { const rows = OS.JointACI(m).map(j => [j.node, j.col, j.dir, j.contCol ? 'yes' : 'no', j.contBeam ? 'yes' : 'no', j.conf ? 'yes' : 'no', j.gamma, j.h, Math.round(j.bj), r4(j.Tsum), r4(j.Vcol), r4(j.Vu), r4(j.phiVn), r4(j.ratio), j.ratio <= 1 ? 'OK' : 'NG']);
+    return { head: ['Joint', 'Column', 'Direction', 'Column continuous', 'Beams on both faces', 'Confined by transverse beams', 'γ (SI)', 'h (mm)', 'bj (mm)', 'ΣT = 1.25fy·As (kN)', 'Vcol (kN)', 'Vu (kN)', 'φVn (kN)', 'Vu / φVn', 'Check'], rows,
+      note: 'ACI 318-19 §18.8 (SNI 2847:2019 identical): Vu = 1.25fy(As,top + As,bot) − Vcol with Vcol = ΣMpr/Hc (§18.8.2.1); Aj = h·bj, bj = min(bc, bb + h) (§18.8.4.2, eccentricity limit not applied); Vn = γλ√f′c·Aj, γ (Table 18.8.4.3, SI): continuous column 1.7 / 1.25 / 1.0, other 1.25 / 1.0 / 0.7 for beam-continuous-and-confined / one of them / neither (verify against the code text); φ = 0.85. ' +
+        'Bars come from the section definitions (top = local +2 face); slab bars are not included. Applies to rectangular RC beams and columns. For the nonlinear joint model see "Joint shear spring definitions" (ASCE 41). ' + (rows.length ? '' : 'No RC beam-column joints.') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });
