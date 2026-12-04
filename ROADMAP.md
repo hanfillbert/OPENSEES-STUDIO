@@ -38,7 +38,7 @@ Kolom R/P: R = terutama untuk riset, P = terutama untuk proyek praktis.
 | F1 | Sambungan baja semi-kaku: pegas M–θ di ujung balok (kurva Kishi–Chen / Richard–Abbott atau masukan langsung) | ✓ 1.8 |
 | F2 | Sendi balok baja otomatis dari penampang (IMK, Lignos & Krawinkler 2011), termasuk sambungan RBS | ✓ (sudah ada di fase G: SecTools.imkSteel) |
 | F3 | Penampang komposit: CFT (tabung baja isi beton, beton terkekang) dan SRC (profil baja dalam beton) sebagai fiber section | ✓ 1.8 (EIeff AISC I2, fiber CFT/SRC) |
-| F4 | Balok komposit baja–pelat beton (lebar efektif, kekakuan dan kuat momen positif/negatif) | ○ |
+| F4 | Balok komposit baja–pelat beton (lebar efektif, kekakuan dan kuat momen positif/negatif) | ✓ 1.8 (AISC I3, Itr/Ilb, fiber pelat) |
 | F5 | Tekuk lokal baja pada fiber (sayap/badan) dan fatigue (◐ fatigue Uriz–Mahin sudah ada) | ◐ |
 | F6 | Bresing konsentris tekuk global (◐ sudah ada: sub-elemen + camber + Corotational) → plat buhul, fraktur fatigue, BRB | ◐ |
 | F7 | Rangka bresing eksentris (link geser EBF) | ○ |

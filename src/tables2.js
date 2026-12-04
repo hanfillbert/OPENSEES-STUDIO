@@ -117,6 +117,13 @@
     return { head: ['Section', 'Type', 'As steel (mm²)', 'Asr rebar (mm²)', 'Ac concrete (mm²)', 'C3 / C1', 'EA (kN)', 'EIeff major (kNm²)', 'EIeff minor (kNm²)'], rows,
       note: 'AISC 360-16 §I2: filled (CFT) EIeff = EsIs + EsIsr + C3EcIc, C3 = 0.45 + 3(As+Asr)/Ag ≤ 0.9; encased (SRC) EIeff = EsIs + 0.5EsIsr + C1EcIc, C1 = 0.25 + 3(As+Asr)/Ag ≤ 0.7. Used for Elastic / Hinge behavior; Fiber sections use the steel and concrete fibers directly (fill / core concrete, the steel I without overlapping concrete). Self-weight includes steel and concrete. ' + (rows.length ? '' : 'None (Box / Pipe › concrete fill, or RectRC › encased steel profile).') }; });
 
+  T.add('Model', 'Property Definitions', 'Composite beams (steel + slab)', ({ m }) => { const a = T.ana(), cs = a.compBeams || [];
+    const rows = cs.map(c => [c.sec, c.beff, c.tc, c.hr, c.nS ? c.Qn : '', c.nS || 'full', c.eta, c.Mp, c.MnPos, c.MnNeg, c.Is, c.Itr, c.Ilb, c.fiber ? 'fiber (steel + slab)' : c.pick]);
+    return { head: ['Section', 'beff (mm)', 'tc (mm)', 'hr (mm)', 'Qn per stud (kN)', 'Studs', 'Composite ratio', 'Mp steel (kNm)', 'Mn+ composite (kNm)', 'Mn− steel + rebar (kNm)', 'Is (10⁶ mm⁴)', 'Itr (10⁶ mm⁴)', 'Ilb (10⁶ mm⁴)', 'Stiffness used'], rows,
+      note: 'AISC 360-16 §I3: beff each side ≤ span/8, ≤ half the beam spacing, ≤ edge distance; Qn = 0.5Asa√(f′cEc) ≤ RgRpAsaFu (§I8.2a); Mn+ plastic with C = min(AsFy, 0.85f′c·beff·tc, ΣQn) (§I3.2a); Mn− = steel + slab rebar (§I3.2b). ' +
+        'Nominal values (no φ). Itr is the transformed section with the concrete below the neutral axis cracked; Ilb is the lower bound of the Commentary to §I3.2. Elastic / Hinge members use the chosen I along their whole length (in reality the cracked negative-moment ends are softer; program simplification). ' +
+        'Fiber members get a slab patch on top of the steel I with full interaction (partial composite only reduces Mn+ in this table). Concrete in deck ribs is ignored. Do not also model the same slab as shells with bending stiffness, or it is counted twice. ' + (rows.length ? '' : 'None (ISteel › composite beam = yes).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

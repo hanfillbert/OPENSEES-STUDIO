@@ -66,6 +66,50 @@
         gs: +st.gamma || 78.5, gc: +cm.gamma || 24, Ebase: Ec, Abase: Ag, I, ist: st };
     },
   };
+  // ---------- composite steel beam with a concrete slab (F4) ----------
+  // AISC 360-16 §I3.1a effective width: each side the least of span/8, half the distance to the next beam, distance to the slab edge
+  // (here beff = min(L/4, beam spacing) for an interior beam, or the value given). §I8.2a stud strength Qn = 0.5·Asa·√(f′c·Ec) ≤ Rg·Rp·Asa·Fu.
+  // §I3.2a positive plastic moment with C = min(As·Fy, 0.85f′c·beff·tc, ΣQn); §I3.2b negative moment = steel + slab rebar (plastic).
+  // Elastic: transformed Itr (cracked concrete below the elastic neutral axis ignored) and the lower bound Ilb of AISC 360 Commentary §I3.2
+  // (Ilb = Is + As(YENA − d3)² + (ΣQn/Fy)(2d3 + d1 − YENA)², verify against the Commentary). Concrete in the ribs of a deck is ignored.
+  OS.CompBeam = {
+    on: (s) => s.shape === 'ISteel' && s.compSlab === 'ya' && !!s.slabMat && +s.compTc > 0,
+    beff(M, s) {
+      if (+s.compBeff > 0) return +s.compBeff;
+      const L = OS.hingeDefaults(M, s).L * 1000, sp = +s.compSpacing || 0; return Math.round(sp > 0 ? Math.min(L / 4, sp) : L / 4);
+    },
+    // plastic moment of the steel I with a concrete (C ≥ 0, at yC) or rebar (T ≥ 0, at yC) force; steel layers yield at Fy
+    plastic(sp, Fy, F, yC, pos) {
+      const d = +sp.d, bf = +sp.bf, tf = +sp.tf, tw = +sp.tw, n = 400, lay = [];
+      for (let i = 0; i < n; i++) { const y = -d / 2 + (i + 0.5) * d / n, w = (y > d / 2 - tf || y < -d / 2 + tf) ? bf : tw; lay.push([y, w * d / n]); }
+      const As = lay.reduce((a, q) => a + q[1], 0); if (F >= As * Fy) F = As * Fy;   // whole steel yields against the slab force
+      // positive: slab compression F + steel above PNA (compression) = steel below (tension); negative: rebar tension F + steel above (tension) = steel below (compression)
+      let lo = -d / 2, hi = d / 2;
+      for (let k = 0; k < 60; k++) { const yp = (lo + hi) / 2, above = lay.filter(q => q[0] > yp).reduce((a, q) => a + q[1], 0) * Fy, below = As * Fy - above; (F + above < below) ? (hi = yp) : (lo = yp); }
+      const yp = (lo + hi) / 2, Mn = F * Math.abs(yC - yp) + lay.reduce((a, q) => a + q[1] * Fy * Math.abs(q[0] - yp), 0);
+      return { Mn, yp, F };
+    },
+    props(M, s) {
+      if (!OS.CompBeam.on(s)) return null;
+      const st = OS.matByName(M, s.mat) || {}, cm = OS.matByName(M, s.slabMat) || {}, Fy = +st.fy || 250, Es = +st.E || 200000, fc = +cm.fc || 25, Ec = +cm.E || 4700 * Math.sqrt(fc);
+      const sp = OS.secProps(s), As = sp.A * 1e6, Is = sp.I3 * 1e12, d = +s.d, tc = +s.compTc, hr = +s.compHr || 0, be = OS.CompBeam.beff(M, s);
+      const ds = +s.compStudD || 19, Asa = Math.PI * ds * ds / 4, Fu = +s.compStudFu || 450, RgRp = +(s.compRgRp ?? 1);
+      const Qn = Math.min(0.5 * Asa * Math.sqrt(fc * Ec), RgRp * Asa * Fu), nS = +s.compN || 0, SQ = nS > 0 ? nS * Qn : Infinity;
+      const Cc = 0.85 * fc * be * tc, AsFy = As * Fy, C = Math.min(AsFy, Cc, SQ), a = C / (0.85 * fc * be), ytop = d / 2 + hr + tc;
+      const pos = OS.CompBeam.plastic(s, Fy, C, ytop - a / 2, true), Mp = OS.CompBeam.plastic(s, Fy, 0, 0).Mn;
+      const rb = OS.matByName(M, s.compRebarMat) || { fy: 420 }, Asr = +s.compAsr || 0, neg = OS.CompBeam.plastic(s, Fy, Asr * (+rb.fy || 420), d / 2 + hr + tc / 2, false);
+      // transformed section (full interaction), concrete in tension cracked
+      const nr = Es / Ec, yb = d / 2 + hr; let xc = tc, y0;
+      { const yc0 = yb + tc / 2, Act = be * tc / nr; y0 = Act * yc0 / (As + Act); }
+      if (y0 > yb) { const A2 = be / (2 * nr), B = As, Cq = -As * ytop; xc = (-B + Math.sqrt(B * B - 4 * A2 * Cq)) / (2 * A2); y0 = ytop - xc; }
+      const Itr = Is + As * y0 * y0 + be * xc ** 3 / (12 * nr) + be * xc / nr * (ytop - xc / 2 - y0) ** 2;
+      // lower bound (Commentary): measured from the bottom of the steel, d3 = d/2 (whole steel at the tension force), d1 = top of steel to the concrete force
+      const d3 = d / 2, d1 = hr + tc - a / 2, Aq = C / Fy, YENA = (As * d3 + Aq * (2 * d3 + d1)) / (As + Aq), Ilb = Is + As * (YENA - d3) ** 2 + Aq * (2 * d3 + d1 - YENA) ** 2;
+      const pick = s.compStiff || 'Ilb', Iuse = pick === 'Itr' ? Itr : pick === 'Is' ? Is : Ilb;
+      return { Fy, Es, fc, Ec, beff: be, tc, hr, Qn, nS, SQ, Cc, AsFy, C, a, full: C >= Math.min(AsFy, Cc) - 1e-6, eta: C / Math.min(AsFy, Cc),
+        MnPos: pos.Mn * 1e-6, ypPos: pos.yp, Mp: Mp * 1e-6, MnNeg: neg.Mn * 1e-6, Asr, Is, Itr, Ilb, Iuse, pick, ytop, yb };
+    },
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -196,6 +240,12 @@
         info.gamma = cp.kind === 'CFT' ? (cp.gs * cp.As + cp.gc * cp.Ac) / p.A : (cp.gc * cp.Ac + cp.gs * (cp.As + cp.Asr)) / p.A; info.comp = cp;
         (A.composite = A.composite || []).push({ sec: name, kind: cp.kind, C: +cp.C.toFixed(3), EA: Math.round(cp.EA * 1e3), EI3: Math.round(cp.EI3 * 1e3), EI2: Math.round(cp.EI2 * 1e3), As: +(cp.As * 1e6).toFixed(0), Ac: +(cp.Ac * 1e6).toFixed(0), Asr: +(cp.Asr * 1e6).toFixed(0) });
       }
+      const cb = OS.CompBeam.props(M, s);
+      if (cb) { // composite beam: strong-axis stiffness from the chosen I (positive-moment value used along the whole member; program choice)
+        if (s.behavior !== 'Fiber') info.el.Iz = cb.Iuse * 1e-12 * mod.I3; info.cbeam = cb;
+        (A.compBeams = A.compBeams || []).push({ sec: name, beff: cb.beff, tc: cb.tc, hr: cb.hr, Qn: +(cb.Qn / 1000).toFixed(1), nS: cb.nS, eta: +cb.eta.toFixed(3), MnPos: +cb.MnPos.toFixed(1), Mp: +cb.Mp.toFixed(1), MnNeg: +cb.MnNeg.toFixed(1),
+          Is: +(cb.Is * 1e-6).toFixed(0), Itr: +(cb.Itr * 1e-6).toFixed(0), Ilb: +(cb.Ilb * 1e-6).toFixed(0), pick: cb.pick, fiber: s.behavior === 'Fiber' });
+      }
       { // geometry/material summary used by the runner (fiber strains) and the post-processor (cracks, yield)
         const mm = 1e-3, rb = (s.shape === 'RectRC' || s.shape === 'CircRC' || s.shape === 'PolyRC') ? getMat(s.rebarMat) : null;
         const pg = s.shape === 'PolyRC' ? OS.polyGeom(s) : null;
@@ -243,6 +293,9 @@
             patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - tf, z1: -bf / 2, y2: d / 2, z2: bf / 2 });
             patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -bf / 2, y2: -d / 2 + tf, z2: bf / 2 });
             patches.push({ kind: 'rect', mat: st, ny: 10, nz: 1, y1: -d / 2 + tf, z1: -tw / 2, y2: d / 2 - tf, z2: tw / 2 });
+            if (info.cbeam) { const c = info.cbeam; // slab above the top flange (local y up for beams), full interaction; ribs ignored
+              patches.push({ kind: 'rect', mat: concreteMat(getMat(s.slabMat), 1), ny: 6, nz: 8, y1: c.yb * mm, z1: -c.beff * mm / 2, y2: c.ytop * mm, z2: c.beff * mm / 2 });
+              if (c.Asr > 0) fibers.push([(c.yb + c.tc / 2) * mm, 0, c.Asr * mm * mm, steelMat((s.compRebarMat && getMat(s.compRebarMat)) || { name: 'cbRebar', type: 'Rebar', model: 'Steel02', fy: 420, E: 200000 })]); }
           } else if (s.shape === 'Box') {
             const d = s.d * mm, b = s.b * mm, t = s.t * mm;
             patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: d / 2 - t, z1: -b / 2, y2: d / 2, z2: b / 2 });
