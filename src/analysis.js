@@ -43,6 +43,29 @@
       return [0.5, 2, 6].map(k => [k * t0, f(k * t0)]);
     },
   };
+  // ---------- composite sections (F3): CFT (Box / Pipe filled with concrete) and SRC (RectRC with an encased steel I) ----------
+  // Elastic stiffness per AISC 360-16 §I2: filled EIeff = EsIs + EsIsr + C3·EcIc, C3 = 0.45 + 3(As + Asr)/Ag ≤ 0.9 (Eq. I2-13 / I2-14);
+  // encased EIeff = EsIs + 0.5EsIsr + C1·EcIc, C1 = 0.25 + 3(As + Asr)/Ag ≤ 0.7 (Eq. I2-6 / I2-7); EA = EsAs + EsAsr + EcAc.
+  OS.Composite = {
+    kind: (s) => ((s.shape === 'Box' || s.shape === 'Pipe') && s.fillMat) ? 'CFT' : (s.shape === 'RectRC' && s.encI) ? 'SRC' : null,
+    props(M, s) {
+      const k = OS.Composite.kind(s); if (!k) return null; const mm = 1e-3, sp = OS.secProps(s);
+      if (k === 'CFT') {
+        const st = OS.matByName(M, s.mat) || {}, cm = OS.matByName(M, s.fillMat) || {}, Es = +st.E || 200000, Ec = +cm.E || 4700 * Math.sqrt(+cm.fc || 30);
+        let Ac, Ic3, Ic2, Ag;
+        if (s.shape === 'Box') { const bi = (s.b - 2 * s.t) * mm, di = (s.d - 2 * s.t) * mm; Ac = bi * di; Ic3 = bi * di ** 3 / 12; Ic2 = di * bi ** 3 / 12; Ag = s.b * s.d * mm * mm; }
+        else { const ri = (s.D / 2 - s.t) * mm; Ac = Math.PI * ri * ri; Ic3 = Ic2 = Math.PI * ri ** 4 / 4; Ag = Math.PI * (s.D * mm / 2) ** 2; }
+        const As = sp.A, C3 = Math.min(0.9, 0.45 + 3 * As / Ag);
+        return { kind: k, Es, Ec, As, Ac, Asr: 0, Ag, C: C3, EA: Es * As + Ec * Ac, EI3: Es * sp.I3 + C3 * Ec * Ic3, EI2: Es * sp.I2 + C3 * Ec * Ic2, gs: +st.gamma || 78.5, gc: +cm.gamma || 24, Ebase: Es, Abase: sp.A };
+      }
+      const I = (M.frameSections || []).find(x => x.name === s.encI); if (!I || I.shape !== 'ISteel') return null;
+      const ip = OS.secProps(I), st = OS.matByName(M, I.mat) || {}, cm = OS.matByName(M, s.mat) || {}, Es = +st.E || 200000, Ec = +cm.E || 4700 * Math.sqrt(+cm.fc || 30);
+      const bars = OS.rebarBars(s), Asr = bars.reduce((a, q) => a + q[2], 0) * mm * mm, Isr3 = bars.reduce((a, q) => a + q[2] * (q[0] * mm) ** 2, 0) * mm * mm, Isr2 = bars.reduce((a, q) => a + q[2] * (q[1] * mm) ** 2, 0) * mm * mm;
+      const Ag = sp.A, Ac = Ag - ip.A - Asr, Ic3 = sp.I3 - ip.I3 - Isr3, Ic2 = sp.I2 - ip.I2 - Isr2, C1 = Math.min(0.7, 0.25 + 3 * (ip.A + Asr) / Ag);
+      return { kind: k, Es, Ec, As: ip.A, Ac, Asr, Ag, C: C1, EA: Es * ip.A + Es * Asr + Ec * Ac, EI3: Es * ip.I3 + 0.5 * Es * Isr3 + C1 * Ec * Ic3, EI2: Es * ip.I2 + 0.5 * Es * Isr2 + C1 * Ec * Ic2,
+        gs: +st.gamma || 78.5, gc: +cm.gamma || 24, Ebase: Ec, Abase: Ag, I, ist: st };
+    },
+  };
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
   // ---------- old-building details (X3): short lap splices and plain bars ----------
@@ -167,6 +190,12 @@
       const E = mat.E * MPA, Gm = E / (2 * (1 + (mat.nu ?? 0.2)));
       const info = { s, mat, A: p.A, I3: p.I3, I2: p.I2, J: p.J, E, G: Gm, gamma: mat.gamma || 0,
         el: { A: p.A * mod.A, Iz: p.I3 * mod.I3, Iy: p.I2 * mod.I2, J: p.J * mod.J } };
+      const cp = OS.Composite.props(M, s);
+      if (cp) {   // composite: effective elastic properties referred to the section material (AISC 360-16 §I2), self-weight of steel + concrete
+        const Eb = cp.Ebase * MPA; info.el = { A: cp.EA * MPA / Eb, Iz: cp.EI3 * MPA / Eb, Iy: cp.EI2 * MPA / Eb, J: p.J * mod.J };
+        info.gamma = cp.kind === 'CFT' ? (cp.gs * cp.As + cp.gc * cp.Ac) / p.A : (cp.gc * cp.Ac + cp.gs * (cp.As + cp.Asr)) / p.A; info.comp = cp;
+        (A.composite = A.composite || []).push({ sec: name, kind: cp.kind, C: +cp.C.toFixed(3), EA: Math.round(cp.EA * 1e3), EI3: Math.round(cp.EI3 * 1e3), EI2: Math.round(cp.EI2 * 1e3), As: +(cp.As * 1e6).toFixed(0), Ac: +(cp.Ac * 1e6).toFixed(0), Asr: +(cp.Asr * 1e6).toFixed(0) });
+      }
       { // geometry/material summary used by the runner (fiber strains) and the post-processor (cracks, yield)
         const mm = 1e-3, rb = (s.shape === 'RectRC' || s.shape === 'CircRC' || s.shape === 'PolyRC') ? getMat(s.rebarMat) : null;
         const pg = s.shape === 'PolyRC' ? OS.polyGeom(s) : null;
@@ -185,7 +214,18 @@
           const h = s.h * mm, b = s.b * mm, c = s.cover * mm;
           const { core, cov } = secConc(s, mat);
           const ny = Math.max(6, Math.round(s.h / 40)), nz = Math.max(4, Math.round(s.b / 60));
-          patches.push({ kind: 'rect', mat: core, ny, nz, y1: -h / 2 + c, z1: -b / 2 + c, y2: h / 2 - c, z2: b / 2 - c });
+          const enc = info.comp && info.comp.kind === 'SRC' ? info.comp.I : null;
+          if (!enc) patches.push({ kind: 'rect', mat: core, ny, nz, y1: -h / 2 + c, z1: -b / 2 + c, y2: h / 2 - c, z2: b / 2 - c });
+          else {   // SRC: core concrete as a fiber grid without the cells inside the steel I, then the I as steel patches
+            const d = enc.d * mm, bf = enc.bf * mm, tf = enc.tf * mm, tw = enc.tw * mm, gy = Math.max(12, Math.round(s.h / 25)), gz = Math.max(10, Math.round(s.b / 25));
+            const y0 = -h / 2 + c, z0 = -b / 2 + c, dy = (h - 2 * c) / gy, dz = (b - 2 * c) / gz;
+            const inI = (y, z) => (Math.abs(y) <= d / 2 && Math.abs(y) >= d / 2 - tf && Math.abs(z) <= bf / 2) || (Math.abs(y) < d / 2 - tf && Math.abs(z) <= tw / 2);
+            for (let i = 0; i < gy; i++) for (let j = 0; j < gz; j++) { const y = y0 + (i + 0.5) * dy, z = z0 + (j + 0.5) * dz; if (!inI(y, z)) fibers.push([y, z, dy * dz, core]); }
+            const sm = steelMat(info.comp.ist && info.comp.ist.name ? info.comp.ist : getMat(enc.mat));
+            patches.push({ kind: 'rect', mat: sm, ny: 2, nz: 8, y1: d / 2 - tf, z1: -bf / 2, y2: d / 2, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: sm, ny: 2, nz: 8, y1: -d / 2, z1: -bf / 2, y2: -d / 2 + tf, z2: bf / 2 });
+            patches.push({ kind: 'rect', mat: sm, ny: 10, nz: 1, y1: -d / 2 + tf, z1: -tw / 2, y2: d / 2 - tf, z2: tw / 2 });
+          }
           patches.push({ kind: 'rect', mat: cov, ny: 2, nz, y1: h / 2 - c, z1: -b / 2, y2: h / 2, z2: b / 2 });
           patches.push({ kind: 'rect', mat: cov, ny: 2, nz, y1: -h / 2, z1: -b / 2, y2: -h / 2 + c, z2: b / 2 });
           patches.push({ kind: 'rect', mat: cov, ny, nz: 2, y1: -h / 2 + c, z1: -b / 2, y2: h / 2 - c, z2: -b / 2 + c });
@@ -209,9 +249,11 @@
             patches.push({ kind: 'rect', mat: st, ny: 2, nz: 8, y1: -d / 2, z1: -b / 2, y2: -d / 2 + t, z2: b / 2 });
             patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: -b / 2, y2: d / 2 - t, z2: -b / 2 + t });
             patches.push({ kind: 'rect', mat: st, ny: 8, nz: 1, y1: -d / 2 + t, z1: b / 2 - t, y2: d / 2 - t, z2: b / 2 });
+            if (info.comp) patches.push({ kind: 'rect', mat: concreteMat(getMat(s.fillMat), +s.fillConfK || 1), ny: 10, nz: 8, y1: -d / 2 + t, z1: -b / 2 + t, y2: d / 2 - t, z2: b / 2 - t });
           } else if (s.shape === 'Pipe') {
             const ro = s.D * mm / 2, ri = ro - s.t * mm;
             patches.push({ kind: 'circ', mat: st, nc: 24, nr: 2, yc: 0, zc: 0, ri, ro, a1: 0, a2: 360 });
+            if (info.comp) patches.push({ kind: 'circ', mat: concreteMat(getMat(s.fillMat), +s.fillConfK || 1), nc: 16, nr: 6, yc: 0, zc: 0, ri: 0, ro: ri, a1: 0, a2: 360 });
           } else if (s.shape === 'Rect' || s.shape === 'Circ' || s.shape === 'General') {
             warnings.push(`Section ${name}: fiber behavior needs an RC or steel shape; using elastic.`);
             secInfo[name] = info; return info;

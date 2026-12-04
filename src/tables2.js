@@ -112,6 +112,11 @@
       note: 'Rotational spring about the beam major axis at each end: power model M = Rki·θ/(1 + (θ/θ0)^n)^(1/n), θ0 = Mu/Rki (Kishi & Chen 1990), or Richard–Abbott M = (Rki − Rkp)θ/(1 + |(Rki − Rkp)θ/M0|^n)^(1/n) + Rkp·θ, or user points; ' +
         'sampled at 0.5θ0, 2θ0 and 6θ0 into a Hysteretic material (no pinching). Rki, Mu and n come from tests or connection databases. ' + (rows.length ? '' : 'None (steel section › semi-rigid connection = yes).') }; });
 
+  T.add('Model', 'Property Definitions', 'Composite sections (CFT / SRC)', ({ m }) => { const a = T.ana(), cs = a.composite || [];
+    const rows = cs.map(c => [c.sec, c.kind, c.As, c.Asr, c.Ac, c.C, c.EA, c.EI3, c.EI2]);
+    return { head: ['Section', 'Type', 'As steel (mm²)', 'Asr rebar (mm²)', 'Ac concrete (mm²)', 'C3 / C1', 'EA (kN)', 'EIeff major (kNm²)', 'EIeff minor (kNm²)'], rows,
+      note: 'AISC 360-16 §I2: filled (CFT) EIeff = EsIs + EsIsr + C3EcIc, C3 = 0.45 + 3(As+Asr)/Ag ≤ 0.9; encased (SRC) EIeff = EsIs + 0.5EsIsr + C1EcIc, C1 = 0.25 + 3(As+Asr)/Ag ≤ 0.7. Used for Elastic / Hinge behavior; Fiber sections use the steel and concrete fibers directly (fill / core concrete, the steel I without overlapping concrete). Self-weight includes steel and concrete. ' + (rows.length ? '' : 'None (Box / Pipe › concrete fill, or RectRC › encased steel profile).') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

@@ -1,6 +1,8 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+
+- **Composite sections CFT / SRC (F3).** Section option for concrete-filled steel tubes (fill material, confinement factor) and steel sections encased in concrete (encI). Elastic stiffness uses EIeff per AISC 360 I2 (C3 for CFT, C1 for SRC); fiber sections place the steel shape as patches and the concrete as a grid that skips the steel. New table "Composite sections (CFT / SRC)". Test: test/composite.js (CFT pushover Vmax 1668 kN vs hollow tube 1466 kN).
 - **Semi-rigid steel connections (F1).** Steel sections get a *semi-rigid connection* option: a rotational spring about the beam major axis at both beam ends.
   - **M–θ models:**
     - Power model (Kishi & Chen 1990): Rki, Mu, n.
