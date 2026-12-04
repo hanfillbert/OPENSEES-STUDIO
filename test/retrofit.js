@@ -1,0 +1,20 @@
+// D5: retrofit proposals in the model — concrete jacket and FRP make new sections for the selected members, braces fill the bays under selected beams.
+global.window = globalThis;
+for (const f of ['model', 'geom', 'matlib', 'hinge', 'analysis']) require('../src/' + f + '.js');
+const OS = globalThis.OS; OS.h = () => null; OS.Dlg = {};
+for (const f of ['tables', 'tables2', 'retrofit']) require('../src/' + f + '.js');
+const assert = require('assert');
+const M = OS.templateModel({ nx: 2, ny: 1, ns: 2, walls: 'none', slab: 'SlabMembrane' });
+const cols = M.frames.filter(f => f.kind === 'Column' && Math.min(...[f.i, f.j].map(id => M.nodes.find(n => n.id === id).z)) === 0).map(f => f.id);
+const K = M.frameSections.find(s => s.name === 'K400x400'), nOther = M.frames.filter(f => f.sec === 'K400x400').length - cols.length;
+const r = OS.Retrofit.jacket(M, cols, { t: 100, nb: 5, dia: 22 }); assert.strictEqual(r.length, 1);
+const J = M.frameSections.find(s => s.name === r[0].to); assert.strictEqual(J.b, K.b + 200); assert.strictEqual(J.h, K.h + 200); assert.strictEqual(J.nbB, 5); assert.strictEqual(J.dia, 22);
+assert.strictEqual(M.frames.filter(f => f.sec === J.name).length, cols.length); assert.strictEqual(M.frames.filter(f => f.sec === 'K400x400').length, nOther, 'other columns keep the old section');
+const up = M.frames.filter(f => f.kind === 'Column' && f.sec === 'K400x400').map(f => f.id), q = OS.Retrofit.frp(M, up, { tj: 1.2, Ej: 230000, eju: 0.015 });
+const F = M.frameSections.find(s => s.name === q[0].to); assert.strictEqual(F.confModel, 'FRP jacket'); assert.strictEqual(F.frpT, 1.2);
+M.frameSections.push({ name: 'BR150', shape: 'Box', mat: 'BJ41', d: 150, b: 150, t: 8, behavior: 'Fiber', buckle: 'ya', nSub: 4, impRatio: 500 });
+const b1 = M.frames.filter(f => f.kind === 'Beam' && M.nodes.find(n => n.id === f.i).z === 4).slice(0, 2).map(f => f.id);
+const br = OS.Retrofit.braces(M, b1, { sec: 'BR150', pattern: 'X' }); assert.strictEqual(br.length, 4, 'two X bays');
+const A = OS.buildAnalysis(OS.clone(M)); assert(A.frames.filter(f => f.kind === 'Brace').length >= 4, 'braces analysed');
+const t = OS.Tables.list.find(x => x.name === 'Retrofit sections').build({ m: M }); assert.strictEqual(t.rows.length, 2);
+console.log(`retrofit: OK — ${r[0].from} → ${r[0].to} (${cols.length} columns), FRP ${q[0].to}, ${br.length} braces`);

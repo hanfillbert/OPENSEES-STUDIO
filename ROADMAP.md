@@ -148,7 +148,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 | D2 | Kasus torsi tak terduga otomatis (eksentrisitas 5 %) dan pembesaran Ax | ✓ 1.8 (e ±5 % dari I4, Ax §7.8.4.3 dari hasil, tombol Apply Ax) |
 | D3 | Diafragma semi-kaku (pelat shell membran) per lantai sebagai alternatif rigidDiaphragm | ✓ 1.8 (pilihan Rigid / Semi-rigid / None per lantai) |
 | D4 | Pelat dan fondasi rakit shell + pegas Winkler | ✓ 1.8 (ks per joint mesh, tanpa tarik, tabel tekanan tanah) |
-| D5 | Retrofit: jaket beton, bracing baja, FRP sebagai usulan pada model (perbandingan sebelum/sesudah tidak dikerjakan, permintaan pengguna) | ○ |
+| D5 | Retrofit: jaket beton, bracing baja, FRP sebagai usulan pada model (perbandingan sebelum/sesudah tidak dikerjakan, permintaan pengguna) | ✓ 1.8 (Design › Retrofit Proposal: jaket, FRP, bracing pada elemen terpilih) |
 | D6 | Heatmap kerusakan per lantai (rotasi sendi / regangan beton terhadap waktu) | ○ |
 | D8 | Impor SAP2000/ETABS (.s2k/.e2k): ◐ geometri, material, penampang, tumpuan sudah ada → tambah beban, load case, kombinasi | ◐ |
 | D9 | Template gedung cepat (◐ template sudah ada) → wizard lantai/bentang/penampang/beban SNI | ◐ |

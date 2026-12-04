@@ -2,6 +2,8 @@
 
 ## 1.8 — 2026-12-03 (in progress)
 
+- **Retrofit proposals in the model (D5).** Design › Retrofit Proposal applies to the selected members: concrete jacket (new section b + 2t × h + 2t with the jacket bars and ties, automatic IMK hinges regenerated), FRP wrap (FRP jacket confinement on RC columns), or steel bracing (X or one diagonal) in the bays under the selected beams. Each change makes a new section, so other members keep theirs and Undo restores the model. Table "Retrofit sections". No before/after comparison, as requested. Test: test/retrofit.js.
+
 - **Mat foundation on Winkler springs (D4).** Shell slab sections get a subgrade modulus ks (kN/m³): every mesh joint of the mat gets a vertical spring k = ks·(tributary area) to a fixed ground joint (no-tension option for uplift) plus horizontal springs (ratio, program default 0.5). The ground joints count as base joints, so base reactions include them. New table "Foundation soil pressure (Winkler springs)": settlement, q max / average, uplift, check against qa. Test: test/winkler.js.
 
 - **Semi-rigid floor diaphragms (D3).** Define › Floor Diaphragms now offers Rigid / Semi-rigid / None per story. On semi-rigid floors the Membrane slabs are also meshed into ShellMITC4 elements with ElasticMembranePlateSection (slab E × in-plane modifier, plate bending scaled to 1 % with Ep_mod), so the floor has its in-plane flexibility while gravity loads keep the yield-line distribution and no mass is added. Test: test/semidiaph.js.
