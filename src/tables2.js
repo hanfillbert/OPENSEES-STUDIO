@@ -91,6 +91,16 @@
       note: 'Shear failure: Elwood & Moehle (2005) Δs/L = 3/100 + 4ρ″ − v/(40√f′c) − P/(40Ag f′c) ≥ 1/100. Axial failure (shear-friction model, Elwood & Moehle 2005): Δa/L = (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°, P from the axial load ratio of the section. ' +
         'Axial failure is a check after the run (collapse flag); the column is not removed from the model. ' + (rows.length ? '' : 'No shear springs (Section › shear spring at the column top = yes).') }; });
 
+  T.add('Model', 'Property Definitions', 'Lap splices and bar development (old buildings)', ({ m }) => {
+    const rows = m.frameSections.filter(s => ['RectRC', 'CircRC'].includes(s.shape) && (+s.lapLen > 0 || s.barType === 'plain')).map(s => {
+      const sp = OS.OldRC.splice(m, s), d = sp || OS.OldRC.ld(m, s), eff = !sp ? 'no splice given' : sp.factor >= 0.999 ? 'none (fs ≥ fy)' :
+        s.behavior === 'Fiber' ? 'rebar fy → fs in the fiber section' : s.behavior === 'Hinge' && (s.hingeSrc || 'Automatic IMK from this section') === 'Automatic IMK from this section' ? 'automatic hinge from fs' : 'not applied (elastic or user hinge) — reduce the strength by hand';
+      return [s.name, s.barType === 'plain' ? 'plain' : 'deformed', s.dia, d.fy, d.fc, r4(d.cb), r4(d.Ktr), r4(d.conf), Math.round(d.ld), sp ? sp.lb : '', sp ? r4(sp.ratio) : '', sp ? Math.round(sp.fs) : '', sp ? r4(sp.factor) : '', eff]; });
+    return { head: ['Section', 'Bars', 'db (mm)', 'fy (MPa)', 'f′c (MPa)', 'cb (mm)', 'Ktr (mm)', '(cb+Ktr)/db', 'ld (mm)', 'lb (mm)', 'lb/ld', 'fs (MPa)', 'fs/fy used', 'Effect in the model'], rows,
+      note: 'ld from ACI 318-19 Eq. 25.4.2.4a (SI, ψt = ψe = 1, ψs = 0.8 for db ≤ 19 mm, ψg by grade, √f′c ≤ 8.3 MPa, (cb+Ktr)/db ≤ 2.5, Ktr = 40Atr/(s·n)); plain bars: 2 × ld (ASCE 41-17). ' +
+        'Splice stress ASCE 41-17 §10.3.5: fs = 1.25fy(lb/ld)^(2/3) ≤ 1.25fy; when fs < fy the section strength is computed with fs (over the whole member). The strength drop after splice slip and bond-slip rotation are not modelled here. ' +
+        'Plain bars also lower the effective stiffness (low bond): consider smaller stiffness modifiers. ' + (rows.length ? '' : 'No section with a lap splice length or plain bars.') }; });
+
   // ======================= MODEL: FUNCTIONS =======================
   T.add('Model', 'Functions', 'Functions: response spectrum', ({ m }) => { const rows = [];
     (m.functions || []).filter(f => f.type === 'RS').forEach(f => { const T0 = f.SDS ? 0.2 * f.SD1 / f.SDS : '', Ts = f.SDS ? f.SD1 / f.SDS : ''; rows.push([f.name, num(f.SDS), num(f.SD1), num(f.TL), r4(T0), r4(Ts), (f.T || []).length, (f.Sa || []).length ? r4(Math.max(...f.Sa)) : '']); });

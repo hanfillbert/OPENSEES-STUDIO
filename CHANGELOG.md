@@ -1,6 +1,10 @@
 # Changelog — OpenSees Studio
 
 ## 1.8 — 2026-12-03 (in progress)
+- **Old-building details: short lap splices and plain bars (X3).** New RC section inputs: *lap splice length lb* (0 = continuous bars) and *longitudinal bars = deformed / plain*.
+  - ld follows ACI 318-19 Eq. 25.4.2.4a (SI), with cb and Ktr taken from the bar layout and ties. Plain bars use 2 × ld (ASCE 41-17).
+  - Splice stress per ASCE 41-17 §10.3.5: fs = 1.25fy(lb/ld)^(2/3) ≤ 1.25fy. When fs < fy, the section strength is computed with fs: in fiber sections through a reduced rebar material, and in automatic IMK hinges through the moment–curvature. It applies over the whole member, and a note goes to the analysis messages.
+  - New table: Lap splices and bar development (old buildings). The strength drop after splice slip is not modelled; bond-slip rotation stays in roadmap item B3. Test: test/oldrc.js (hand ld / fs, reduced hinge My, and a pushover where Vmax drops from 459 to 318 kN).
 - **Non-ductile RC: axial failure after shear failure and old joints without hoops (X2).**
   - **Shear-critical columns:** the drift at axial failure of Elwood & Moehle (2005, shear-friction model) is computed per direction: Δa/L = (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°. The runner tracks the column drift (end joints) and the shear spring deformation during nonlinear cases. Shear failure is flagged when the drift passes the Elwood & Moehle shear-failure drift or the spring passes its plateau; axial failure is flagged only after shear failure. It is a collapse flag after the run: the column is not removed from the model.
   - **Joint shear springs** (RC beam section › Old RC joint › joint shear spring = yes): a rotational Hysteretic spring at each beam end. The strength is Vjn = λγ√f′c·Aj from ASCE 41-17 §10.4.2.3 with γ from Table 10-12. The joint type (interior / exterior / knee, with or without transverse beams) is found from the model, and ρ″ is a section input (default 0 = no hoops). The beam moment at failure is ΣMb = Vjn/(1/jd − 1/Hc). Shear angles a / b and residual c are section inputs; the program defaults are 0.005 / 0.02 rad and 0.2 and should be verified.

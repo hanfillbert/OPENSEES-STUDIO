@@ -29,6 +29,37 @@
 
   // drift ratio at axial failure of a shear-damaged column, Elwood & Moehle (2005): (4/100)(1 + tan²θ)/(tanθ + P·s/(Ast·fyt·dc·tanθ)), θ = 65°
   OS.axialFailDrift = (P, s, Ast, fyt, dc) => { const t = Math.tan(65 * Math.PI / 180); return 0.04 * (1 + t * t) / (t + P * s / (Ast * fyt * dc * t)); };
+  // ---------- old-building details (X3): short lap splices and plain bars ----------
+  // ACI 318-19 Eq. 25.4.2.4a (SI): ld = fy/(1.1λ√f′c) · ψtψeψsψg/((cb + Ktr)/db) · db, √f′c ≤ 8.3 MPa (§25.4.1.4), (cb + Ktr)/db ≤ 2.5,
+  // Ktr = 40Atr/(s·n) (Eq. 25.4.2.4b), ψs = 0.8 for db ≤ 19 mm, ψg = 1.0 / 1.15 / 1.3 for fy ≤ 420 / ≤ 550 / higher, ψt = ψe = 1, ld ≥ 300 mm.
+  // Plain (smooth) bars: ld twice that of deformed bars (ASCE 41-17). Splice stress (ASCE 41-17 §10.3.5, after Cho & Pincheira 2006):
+  // fs = 1.25·fy·(lb/ld)^(2/3) ≤ 1.25fy (deformation-controlled) — the rebar yield strength of the section is reduced to fs when fs < fy.
+  OS.OldRC = {
+    ld(M, s) {
+      const rb = OS.matByName(M, s.rebarMat) || { fy: 420 }, cm = OS.matByName(M, s.mat) || { fc: 30 }, fy = +rb.fy || 420, fc = +cm.fc || 30;
+      const db = +s.dia || 19, cov = +s.cover || 40, dt = +s.tie || 10, st = +s.sTie || 150, legs = +(s.legsX ?? 2);
+      const lay = OS.rebarLayout(s), faceY = Math.max(...lay.map(p => p[0])), face = lay.filter(p => Math.abs(p[0] - faceY) < 1);
+      const zs = face.map(p => p[1]).sort((a, b) => a - b), gap = zs.length > 1 ? Math.min(...zs.slice(1).map((z, i) => z - zs[i])) : 1e9;
+      const cb = Math.min(cov + dt + db / 2, gap / 2), Ktr = 40 * legs * Math.PI * dt * dt / 4 / (st * Math.max(1, face.length));
+      const conf = Math.min(2.5, (cb + Ktr) / db), psiS = db <= 19 ? 0.8 : 1, psiG = fy <= 420 ? 1 : fy <= 550 ? 1.15 : 1.3;
+      let ld = Math.max(300, fy / (1.1 * Math.min(8.3, Math.sqrt(fc))) * psiS * psiG / conf * db); const plain = s.barType === 'plain';
+      if (plain) ld *= 2;
+      return { ld, fy, fc, db, cb, Ktr, conf, psiS, psiG, plain };
+    },
+    splice(M, s) {
+      const lb = +s.lapLen || 0; if (!(lb > 0) || !['RectRC', 'CircRC'].includes(s.shape)) return null;
+      const d = OS.OldRC.ld(M, s), fs = Math.min(1.25 * d.fy, 1.25 * d.fy * Math.pow(lb / d.ld, 2 / 3));
+      return Object.assign(d, { lb, ratio: lb / d.ld, fs, factor: Math.min(1, fs / d.fy) });
+    },
+    // model and section copies with the reduced rebar (used for fiber sections and automatic hinges)
+    eff(M, s) {
+      const sp = OS.OldRC.splice(M, s); if (!sp || sp.factor >= 0.999) return { M, s, sp };
+      const rb = OS.matByName(M, s.rebarMat) || { name: s.rebarMat, type: 'Rebar', model: 'Steel02', fy: 420, E: 200000 };
+      const nm = `${rb.name}~lap${Math.round(sp.factor * 1000)}`, rb2 = Object.assign({}, rb, { name: nm, fy: +(sp.fy * sp.factor).toFixed(2) });
+      if (rb.fu) rb2.fu = Math.max(+rb.fu * sp.factor, rb2.fy * 1.01);
+      return { M: Object.assign({}, M, { materials: (M.materials || []).concat([rb2]) }), s: Object.assign({}, s, { rebarMat: nm }), sp, rb2 };
+    },
+  };
   const MPA = 1000; // MPa -> kN/m²
 
   // RC sections with Behavior = Hinge and "Automatic IMK from this section": (re)generate IMK_<section> before building
@@ -47,7 +78,9 @@
       const src = o.hingeSrc || ((o.hingeMat && o.hingeMat !== '(choose)' && !((OS.matByName(M, o.hingeMat) || {}).autoFrom)) ? 'Choose a material' : 'Automatic IMK from this section');
       if (src !== 'Automatic IMK from this section') return;
       const dh = OS.hingeDefaults(M, o); if (o.hinNu === undefined) o.hinNu = dh.nu; if (o.hinL === undefined) o.hinL = dh.L;
-      const r = stl ? OS.SecTools.imkSteel(M, o, { L: +o.hinL, Lb: +(o.hinLb || o.hinL), n: +(o.hinN || 10), thu: +(o.hinThu || 0.2) }) : OS.SecTools.imk(M, o, { nu: +o.hinNu, sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +o.hinL, n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
+      const ef = stl ? { M, s: o } : OS.OldRC.eff(M, o);   // short lap splice: reduced rebar strength in the moment–curvature
+      if (ef.sp && ef.sp.factor < 0.999) out.push(`Section ${o.name}: short lap splice (lb/ld = ${ef.sp.ratio.toFixed(2)}) — hinge from rebar stress fs = ${ef.sp.fs.toFixed(0)} MPa (ASCE 41-17 §10.3.5).`);
+      const r = stl ? OS.SecTools.imkSteel(M, o, { L: +o.hinL, Lb: +(o.hinLb || o.hinL), n: +(o.hinN || 10), thu: +(o.hinThu || 0.2) }) : OS.SecTools.imk(ef.M, ef.s, { nu: +o.hinNu, sTie: +(o.sTie || 100), legsX: +(o.legsX || 2), L: +o.hinL, n: +(o.hinN || 10), thu: +(o.hinThu || 0.2), axis: o.hinAxis || 'z' });
       if (r.error) { out.push(`Section ${o.name}: automatic hinge not computed (${r.error})`); return; }
       const nm = 'IMK_' + o.name; let mt = (M.materials || []).find(x => x.name === nm);
       if (!mt) { mt = { name: nm }; M.materials.push(mt); }
@@ -168,7 +201,8 @@
           }
         }
         if (isRC) {
-          const rb = steelMat(getMat(s.rebarMat));
+          const ef = OS.OldRC.eff(M, s), rb = steelMat(ef.rb2 || getMat(s.rebarMat));
+          if (ef.rb2) warnings.push(`Section ${name}: short lap splice (lb/ld = ${ef.sp.ratio.toFixed(2)}${ef.sp.plain ? ', plain bars' : ''}) — rebar strength reduced to fs = ${ef.sp.fs.toFixed(0)} MPa over the whole member (ASCE 41-17 §10.3.5).`);
           OS.rebarBars(s).forEach(([y, z, Ab]) => fibers.push([y * mm, z * mm, Ab * mm * mm, rb]));
         }
         A.sections.push({ tag, name, type: 'Fiber', GJ: Gm * p.J * (mod.J || 1), patches, fibers });

@@ -112,7 +112,7 @@ Tidak diambil (tidak relevan untuk OpenSees): tendon, fire, opsi warna/grafis, a
 |---|---|---|---|
 | X1 | Dinding bata pengisi (infill) sebagai strut diagonal ekuivalen (◐ strut dasar sudah ada) → lebar strut ASCE 41-17 §11.3 (λ1, a = 0,175(λ1·hcol)^-0,4·rinf), bukaan, efek kolom pendek, cek soft story | R/P | ✓ (lebar ASCE 41-17, reduksi bukaan, batas geser bed-joint, infill sebagian → kolom pendek, tabel; soft story di tabel kekakuan tingkat) |
 | X2 | Kegagalan aksial kolom setelah gagal geser (Elwood 2004, limit state aksial) dan kegagalan geser joint tanpa sengkang (pegas geser joint) | R | ✓ |
-| X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ○ |
+| X3 | Detail gedung lama: sambungan lewatan pendek (lap splice, ASCE 41 §10.3.5), bond-slip (B3), tulangan polos | R | ✓ |
 | X4 | Material eksisting: faktor pengetahuan κ ASCE 41 §6.2.4, input hasil uji hammer / core / tarik tulangan → nilai material harapan | P | ○ |
 | X5 | Kriteria penerimaan ASCE 41 per elemen lengkap (lentur, geser, aksial; terkontrol deformasi / gaya) + usulan retrofit (tanpa perbandingan sebelum/sesudah) | P | ○ |
 | X6 | Analisis keruntuhan dengan element removal (= B6) | R/P | ○ |
